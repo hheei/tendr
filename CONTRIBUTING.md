@@ -40,7 +40,7 @@ tsc -p jsconfig.json
 for file in tests/*.test.cjs; do node "$file"; done
 sh tests/install-smoke.sh             # installs into a throwaway HERDR_APP_HOME
 sh tests/agent-ui-install.test.sh
-herdr-app check ~/.config/herdr-app/mods/hheei-status
+herdr-app check ~/.config/herdr-app/mods/tendr
 ~~~
 
 Tests are single-file assert scripts, no framework. Node is a maintainer dependency for tests and type checking only, never for installation. Always try UI changes in an actual Herdr App before marking a Mod release-ready.
