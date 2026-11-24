@@ -78,7 +78,7 @@ export function renderTabs(view) {
     : 10;
   const panel = find(root, "panel"), body = find(root, "panel-body");
   const panels = /** @type {string[] | undefined} */ (shared("workspace.panels"));
-  const enabled = panels ?? ["files", "changes"];
+  const enabled = [...new Set([...(panels ?? ["files", "changes"]), "sftp"])];
   syncPanel(view, space, panel, body, enabled);
   const panelButton = (id, label, icon) => {
     const on = panel && !panel.hidden && body?.active === id;
@@ -97,6 +97,7 @@ export function renderTabs(view) {
     .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
     .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
     .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+    .child(panelButton("sftp", "Sftp", "mods/tendr/icons/sftp.svg"))
     .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
       .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
       .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

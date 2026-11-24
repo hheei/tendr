@@ -166,6 +166,16 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "sftp",
+                      "type": "block",
+                      "content": {
+                        "mod": "tendr",
+                        "props": {
+                          "view": "sftp"
+                        }
+                      }
                     }
                   ]
                 }
