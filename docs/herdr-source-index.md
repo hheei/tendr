@@ -1,9 +1,6 @@
----
-name: herdr-source-index
-description: vendor/herdr-core 与 vendor/herdr-app 源码索引。要确认某个 mod host API 是否存在、app 动作叫什么/收什么参数、layout 与 overlay 怎么渲染、core 怎么把字节写进 PTY、attach 协议长什么样时，用这里定位文件和符号，别猜、别只翻文档。
----
-
 # herdr 源码索引
+
+`vendor/herdr-core` 与 `vendor/herdr-app` 源码索引。要确认某个 mod host API 是否存在、app 动作叫什么/收什么参数、layout 与 overlay 怎么渲染、core 怎么把字节写进 PTY、attach 协议长什么样时，用这里定位文件和符号，别猜、别只翻文档。
 
 仓库里有两份本地参考源码（`vendor/` 被 gitignore，不进 history）：
 

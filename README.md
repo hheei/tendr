@@ -41,7 +41,7 @@ mod/                  single Mod (main.js, mod.json, features/, icons/)
 tendr.json            static personal layout
 scripts/              sh installer (local or piped) and type sync helpers
 tests/                developer checks
-docs/                 UI anatomy reference
+docs/                 UI anatomy & Herdr source index references
 .github/workflows/    CI
 ~~~
 
