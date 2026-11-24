@@ -2,7 +2,7 @@
 
 ![Herdr UI Anatomy](ui-anatomy.png)
 
-對應布局定義：[tendr.json](../tendr.json)（衍生自 Herdr 官方 `main` 布局）。
+對應布局定義：[tendr.json](../tendr.json)（衍生自 Herdr 官方 `main` 布局）。底層原始碼符號對照見 [Herdr 源码索引](herdr-source-index.md)。
 
 ## 區域總表（依圖中框線顏色）
 
