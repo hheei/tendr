@@ -4,13 +4,14 @@ A single custom Mod (`mod/`) and static personal layout (`tendr.json`) for [Herd
 
 ## Architecture
 
-- **Single Mod, separated features**: `mod/main.js` statically routes by `props.view` (`tabs`, `pane`, `launcher-menu`) to independent feature modules under `mod/features/`. No dynamic loading, no `layout.json` declarations, and no layout patching.
+- **Single Mod, separated features**: `mod/main.js` statically routes by `props.view` (`tabs`, `pane`, `launcher-menu`, `sftp`, `sftp-host-menu`) to independent feature modules under `mod/features/`. No dynamic loading, no `layout.json` declarations, and no layout patching.
 - **Native mods stay native**: `workspace-status`, `files`, `changes`, `spaces`, `agents`, and `workspace-chrome` remain Herdr's shipped mods in `tendr.json`.
 
 ### Features
 
 - **Pane Header** (`features/pane.js` + `features/launcher.js`): Herdr's `pane` header cloned with a hover project launcher icon to the left of the pane controls (left click opens that pane's `cwd` in VS Code, Zed, or Finder / File Manager; right click changes the default).
-- **Tab Bar** (`features/tabs.js`): Herdr's `tabs` cloned so custom panel buttons can be added statically when needed.
+- **Tab Bar** (`features/tabs.js`): Herdr's `tabs` cloned with the **Sftp** panel toggle beside Files and Changes.
+- **SFTP Panel** (`features/sftp.js` + `features/sftp-ops.js`): Dual-host SFTP/SCP browser (Host B collapsed by default so Host A doubles as a Files browser; expandable for Host A ↔ Host B drag-and-drop via `scp -3`, OS drag-in upload, clickable path input, and `~/.ssh/config` host switcher).
 
 ## Quick install
 
