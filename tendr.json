@@ -94,7 +94,10 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "tabs"
+            "mod": "tendr",
+            "props": {
+              "view": "tabs"
+            }
           }
         },
         {
@@ -123,7 +126,10 @@
                   },
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "tendr",
+                      "props": {
+                        "view": "pane"
+                      }
                     },
                     "height": 30,
                     "position": "top",

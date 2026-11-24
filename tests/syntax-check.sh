@@ -5,7 +5,7 @@
 set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 # No arguments: every Mod file, so a new one is checked without editing a list.
-if [ "$#" -eq 0 ]; then set -- $(cd "$repo" && find mods -name '*.js' | sort); fi
+if [ "$#" -eq 0 ]; then set -- $(cd "$repo" && find mod -name '*.js' | sort); fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 for file in "$@"; do

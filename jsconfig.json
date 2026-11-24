@@ -13,8 +13,5 @@
     "skipLibCheck": true,
     "paths": { "herdr": ["./types/herdr.d.ts"] }
   },
-  "include": ["mods/**/*.js", "types/*.d.ts"],
-  // bridge/ is the Pi extension: Node, not gpui-shell. agent-manager is mid-rewrite;
-  // both join the check when their own tests are green.
-  "exclude": ["mods/agent-ui/bridge/**", "mods/agent-manager/**"]
+  "include": ["mod/**/*.js", "types/*.d.ts"]
 }
