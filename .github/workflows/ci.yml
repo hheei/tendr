@@ -24,4 +24,5 @@ jobs:
       - name: Tests
         run: |
           for file in tests/*.test.cjs; do node "$file"; done
+          node tests/sftp-transfer.test.mjs
           sh tests/install-smoke.sh

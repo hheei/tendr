@@ -220,11 +220,12 @@ const box = {
       return { code: 0, stdout: "HOME\x00/home/chlo\x00WORK\x00/data/work\x00", stderr: "" };
     }
     if (args[0] === "ssh" && args[1]?.at(-1)?.includes("sftp-env")) {
-      return { code: 0, stdout: "HOME\x00/Users/me\x00WORK\x00/srv/work\x00", stderr: "" };
+      return { code: 0, stdout: "HOME\x00/Users/me\x00WORK\x00/srv/work\x00", stderr: "@exit 0\n" };
     }
     if (args[0] === "ssh" && args[1]?.at(-1)?.includes("sftp")) {
-      return { code: 0, stdout: "f\x00remote.log\x00S\x0015360\n", stderr: "" };
+      return { code: 0, stdout: "f\x00remote.log\x00S\x0015360\n", stderr: "@exit 0\n" };
     }
+    if (args[0] === "ssh" || args[1]?.[2] === "sftp-save") return { code: 0, stdout: "", stderr: "@exit 0\n" };
     return { code: 0, stdout: "", stderr: "" };
   },
   shared: (k) => k === "workspace.panels" ? ["files", "changes"] : preferences[k],
@@ -256,6 +257,7 @@ const bundle = [
   "features/files.js",
   "features/pane.js",
   "features/sftp-ops.js",
+  "features/sftp-transfer.js",
   "features/sftp-icons.js",
   "features/sftp-overlays.js",
   "features/sftp.js",
@@ -274,7 +276,7 @@ const bundle = [
   "main.js",
 ].map((rel) => stripImportsExports(path.join(modDir, rel))).join("\n");
 
-vm.runInNewContext(bundle + "\nthis.Tendr = Tendr; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, buildTransferCommand, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(bundle + "\nthis.Tendr = Tendr; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 async function drain() {
   for (let i = 0; i < 8; i++) {
@@ -367,22 +369,22 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code" && x[1][0] === "/home/user/project with spaces"),
     "uses this pane's own cwd rather than focused()");
 
-  // Right click opens launcher-menu overlay on tendr at the mouse position
-  calls.length = 0;
-  button.handlers["on_mouse_down:right"]({ position: { x: 412, y: 84 } }, cx);
-  assert.equal(calls[0][0], "overlay");
-  assert.equal(calls[0][1].mod, "tendr");
-  assert.equal(calls[0][1].props.view, "launcher-menu");
-  assert.deepEqual({ x: calls[0][1].at?.x, y: calls[0][1].at?.y }, { x: 412, y: 84 }, "pane launcher popup follows mouse coordinates");
-
-  // Launcher menu switches preference without launching (vscode, zed, finder)
-  state.props = { view: "launcher-menu", overlay: "overlay-1" };
-  const menu = paneMod.render(cx);
-  assert.equal(menu.kids.length, 3);
-  menu.kids[1].handlers.on_click(null, cx); // Open in Zed
-  await drain();
+  // The app is chosen in Tendr Settings and nowhere else
+  assert.equal(button.handlers["on_mouse_down:right"], undefined, "no quick setting on the pane launcher");
+  const editorSettings = new box.Tendr();
+  const chooseEditor = async (idx) => {
+    state.props = { view: "settings", overlay: "overlay-editor" };
+    editorSettings.init(state.props, cx);
+    await drain();
+    calls.length = 0;
+    findById(editorSettings.render(cx), `ts-launcher-${idx}`).handlers.on_click(null, cx);
+    await drain();
+    assert.equal(calls.some((x) => ["code", "zed", "xdg-open"].includes(x?.[0])), false, "choosing does not launch");
+    await editorSettings.close();
+    state.props = { view: "pane", pane: "p1", terminal: "term-1" };
+  };
+  await chooseEditor(1);
   assert.equal(preferences["tendr.launcher.last-action"], "zed");
-  assert.equal(calls.some((x) => Array.isArray(x) && x[0] === "zed"), false);
 
   state.props = { view: "pane", pane: "p1", terminal: "term-1" };
   button = findById(paneMod.render(cx), "tendr-launcher-p1");
@@ -392,15 +394,8 @@ async function main() {
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "/home/user/project with spaces"));
 
-  // Switch to Finder
-  calls.length = 0;
-  state.props = { view: "launcher-menu", overlay: "overlay-1b" };
-  paneMod.render(cx).kids[2].handlers.on_click(null, cx);
-  await drain();
-  assert.equal(preferences["tendr.launcher.last-action"], "finder");
-  assert.equal(calls.some((x) => Array.isArray(x) && x[0] === "xdg-open"), false);
-
-  state.props = { view: "pane", pane: "p1", terminal: "term-1" };
+  // Finder
+  await chooseEditor(2);
   button = findById(paneMod.render(cx), "tendr-launcher-p1");
   assert.equal(button.kids[0].icon, "mods/tendr/icons/finder.svg");
   calls.length = 0;
@@ -416,18 +411,14 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "notify" && x[1].title === "Remote folder"));
 
   calls.length = 0;
-  state.props = { view: "launcher-menu", overlay: "overlay-2a" };
-  paneMod.render(cx).kids[1].handlers.on_click(null, cx); // Zed remote
-  state.props = { view: "pane", pane: "p1", terminal: "term-1" };
+  await chooseEditor(1);
   findById(paneMod.render(cx), "tendr-launcher-p1").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed"
     && x[1][0] === "ssh://gpu-server/home/user/project with spaces"));
 
   calls.length = 0;
-  state.props = { view: "launcher-menu", overlay: "overlay-2" };
-  paneMod.render(cx).kids[0].handlers.on_click(null, cx);
-  state.props = { view: "pane", pane: "p1", terminal: "term-1" };
+  await chooseEditor(0);
   findById(paneMod.render(cx), "tendr-launcher-p1").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code"
@@ -716,7 +707,7 @@ async function main() {
   assert.ok(calls.some((c) => c[0] === "close" && c[1] === "sftp-win-1"));
   assert.equal(preferences["tendr.sftpOverlay"], null);
 
-  // 4. SFTP pure helpers (SSH config parsing, env var expansion, breadcrumbs, path normalization, SCP command builder)
+  // 4. SFTP pure helpers (SSH config parsing, env var expansion, breadcrumbs, path normalization)
   assert.deepEqual(Array.from(box.sftpOps.parseSshConfigHosts(state.sshConfig)), ["judy", "mac-mini"]);
   assert.deepEqual(Array.from(box.sftpOps.extractPathVars("$HOME/${WORK}/sub")), ["HOME", "WORK"]);
   assert.equal(box.sftpOps.expandPathWithEnv("$WORK/../logs", { HOME: "/home/chlo", WORK: "/data/work" }), "/data/logs");
@@ -726,19 +717,6 @@ async function main() {
     [{ label: "/", path: "/" }, { label: "home", path: "/home" }, { label: "chlo", path: "/home/chlo" }]
   );
   assert.equal(box.sftpOps.parentPath("/home/chlo/src"), "/home/chlo");
-  assert.equal(box.sftpOps.buildTransferCommand(null, "/a/f", null, "/b").cmd, "cp");
-  assert.deepEqual(
-    Array.from(box.sftpOps.buildTransferCommand(null, "/a/f", "judy", "/dst").args.slice(-2)),
-    ["/a/f", "judy:/dst/"]
-  );
-  assert.deepEqual(
-    Array.from(box.sftpOps.buildTransferCommand("judy", "/src/f", null, "/dst").args.slice(-2)),
-    ["judy:/src/f", "/dst/"]
-  );
-  const cross = box.sftpOps.buildTransferCommand("judy", "/src/f", "mac-mini", "/dst");
-  assert.equal(cross.cmd, "scp");
-  assert.equal(cross.args[0], "-3", "remote-to-remote uses scp -3");
-
   // 4b. Symbols file/folder icons, Yazi size formatting, and LIST_SCRIPT size parser
   assert.equal(box.sftpOps.formatFileSize(0), "0 B");
   assert.equal(box.sftpOps.formatFileSize(512), "512 B");
@@ -810,6 +788,10 @@ async function main() {
   const selTree = sftpMod.render(cx);
   assert.ok(findById(selTree, "sftp-floating-bar"), "Floating transfer pill appears on selection");
   assert.ok(findById(selTree, "sftp-transfer-btn"), "Transfer button renders inside floating pill");
+  const [label, arrowRight] = findById(selTree, "sftp-transfer-btn").kids;
+  assert.deepEqual([label, arrowRight.icon], ["Copy to local", "mods/tendr/icons/arrow-right.svg"], "arrow on the side the files go to");
+  sftpMod.selection = { slot: "b", names: new Set(["notes.txt"]), anchor: "notes.txt" };
+  assert.equal(findById(sftpMod.render(cx), "sftp-transfer-btn").kids[0].icon, "mods/tendr/icons/arrow-left.svg");
   findById(selTree, "sftp-clear-sel").handlers.on_click(null, cx);
   assert.equal(findById(sftpMod.render(cx), "sftp-floating-bar"), null, "Clear button hides floating pill");
   assert.equal(findById(sftpTree1, "sftp-expand-b"), null, "no bottom placeholder in dual-pane mode");
@@ -918,17 +900,16 @@ async function main() {
   assert.ok(itemOverlay, "right-clicking item core opens sftp-item-menu without needing focus first");
   assert.deepEqual({ x: itemOverlay[1].at?.x, y: itemOverlay[1].at?.y }, { x: 245, y: 388 }, "sftp-item-menu uses explicit mouse coordinates (bypasses occluded root pointer)");
   assert.equal(itemOverlay[1].props.path, "/home/chlo/docs/notes.txt", "sftp-item-menu receives full item path");
+  preferences["tendr.launcher.last-action"] = "zed";
   state.props = { ...itemOverlay[1].props, overlay: "overlay-item" };
   const itemMenu = sftpMod.render(cx);
   assert.ok(findById(itemMenu, "sftp-item-open"));
   assert.ok(findById(itemMenu, "sftp-item-rename"));
   assert.ok(findById(itemMenu, "sftp-item-download"));
-  assert.ok(findById(itemMenu, "sftp-item-editor-vscode"), "sftp-item-menu reuses shared Open in VS Code row");
-  assert.ok(findById(itemMenu, "sftp-item-editor-zed"), "sftp-item-menu reuses shared Open in Zed row");
-  assert.ok(findById(itemMenu, "sftp-item-editor-finder"), "sftp-item-menu reuses shared Open in File Manager row");
+  assert.deepEqual(collectText(itemMenu).filter((x) => x.startsWith("Open in")), ["Open in Zed"], "only the app chosen in Settings is offered");
   assert.ok(findById(itemMenu, "sftp-item-archive"));
   calls.length = 0;
-  findById(itemMenu, "sftp-item-editor-zed").handlers.on_click(null, cx);
+  findById(itemMenu, "sftp-item-editor").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "ssh://judy/home/chlo/docs/notes.txt"),
     "sftp-item-menu Open in Zed launches zed on the remote item path");
@@ -1034,23 +1015,84 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "sh" && x[1]?.[2] === "sftp-mv" && x[1][4] === "/tmp/after-cd/renamed.txt"),
     "submitting rename runs mv without overwrite");
 
-  // Quick click does NOT immediately enter drag state (uses pendingDrag delay); dragging into Host B promotes and runs scp -3
+  // Copies: stand in for the engine (tests/sftp-transfer.test.mjs runs the real one) and check the bar.
+  const copies = [];
+  const engine = (job, { changed }) => new Promise((resolve, reject) => copies.push({ job, changed, resolve, reject }));
+  vm.runInContext("runCopy = globalThis.testEngine; followCopy = globalThis.testEngine;", Object.assign(box, { testEngine: engine }));
+  const settle = async () => { for (let i = 0; i < 20; i++) await null; };
+  const barText = () => collectText(findById(sftpMod.render(cx), "sftp-copy-status")).join(" | ");
+  const press = (id) => findById(sftpMod.render(cx), id).handlers.on_click({}, cx);
+
+  // Quick click does NOT immediately enter drag state (uses pendingDrag delay); dragging into Host B promotes and copies
   calls.length = 0;
   const dualTree2 = sftpMod.render(cx);
   findById(dualTree2, "sftp-a-notes.txt").handlers["on_mouse_down:left"]({ click_count: 1 }, cx);
   assert.equal(sftpMod.drag, null, "mouse down starts pendingDrag, not immediate visual drag");
   assert.ok(sftpMod.pendingDrag, "pendingDrag recorded");
   findById(dualTree2, "sftp-drop-b").handlers["on_mouse_up:left"](null, cx);
-  await drain();
-  assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "scp" && x[1].includes("-3") && x[1].includes("ControlMaster=auto") && x[1].includes("judy:/tmp/after-cd/notes.txt")),
-    "dragging from Host A (judy) to Host B (mac-mini) runs multiplexed scp -3");
+  await settle();
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  assert.equal(copies.length, 1, "dropping on Host B starts one copy");
+  let { job, changed, resolve } = copies[0];
+  assert.deepEqual(plain([job.src, job.names, job.dst]),
+    [{ host: "judy", dir: "/tmp/after-cd" }, ["notes.txt"], { host: "mac-mini", dir: "/Users/me" }]);
+  Object.assign(job, { state: "copying", done: 512, total: 1024, route: "relay", work: { dir: "/tmp/job" } });
+  changed();
+  assert.match(barText(), /^Copying notes\.txt to mac-mini \| 512 B of 1 K · through this computer$/);
+  assert.ok(findById(sftpMod.render(cx), "sftp-copy-progress"), "progress bar while copying");
+  assert.equal(preferences["tendr.sftpCopy"].work.dir, "/tmp/job", "the running copy is remembered for the next panel");
+  findById(sftpMod.render(cx), "sftp-drop-b").handlers.on_drop({ paths: ["/tmp/x"] }, cx);
+  await settle();
+  assert.equal(copies.length, 1, "no second copy while one runs");
 
-  // OS file drop onto Host A uploads via scp
-  calls.length = 0;
-  findById(sftpMod.render(cx), "sftp-drop-a").handlers.on_drop({ paths: ["/tmp/local-file.txt"] }, cx);
-  await drain();
-  assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "scp" && x[1].includes("/tmp/local-file.txt") && x[1].includes("judy:/tmp/after-cd/")),
-    "dropping OS file onto Host A uploads via scp");
+  // Files with other contents: nothing is overwritten without an answer.
+  Object.assign(job, { work: null, differ: 2 });
+  resolve("asking");
+  await settle();
+  assert.match(barText(), /^2 files are different \| in mac-mini:\/Users\/me$/);
+  assert.equal(preferences["tendr.sftpCopy"], null, "a copy that is not running is not remembered");
+  press("sftp-copy-keep");
+  await settle();
+  assert.equal(copies[1].job.existing, "keep");
+
+  // A failure stays visible, and Continue runs the same copy again.
+  copies[1].reject(new Error("connection lost"));
+  await settle();
+  assert.match(barText(), /^Copy stopped \| connection lost$/);
+  press("sftp-copy-retry");
+  await settle();
+  assert.equal(copies[2].job, job, "Continue takes the same copy");
+  press("sftp-copy-cancel");
+  await settle();
+  assert.equal(job.cancelled, true, "Cancel reaches the engine");
+  assert.match(barText(), /Stopping/);
+  copies[2].resolve("cancelled");
+  await settle();
+  assert.equal(findById(sftpMod.render(cx), "sftp-copy-status"), null, "the bar goes away after cancelling");
+
+  // Files dropped from the system: one copy per folder they come from, one after the other.
+  findById(sftpMod.render(cx), "sftp-drop-a").handlers.on_drop({ paths: ["/tmp/one.txt", "/tmp/two.txt", "/srv/three.txt"] }, cx);
+  await settle();
+  assert.equal(copies.length, 4);
+  assert.deepEqual(plain([copies[3].job.src, copies[3].job.names, copies[3].job.dst]),
+    [{ host: null, dir: "/tmp" }, ["one.txt", "two.txt"], { host: "judy", dir: "/tmp/after-cd" }]);
+  copies[3].resolve("done");
+  await settle();
+  assert.deepEqual(plain([copies[4].job.src.dir, copies[4].job.names]), ["/srv", ["three.txt"]]);
+  copies[4].resolve("done");
+  await settle();
+  assert.equal(sftpMod.copy, null);
+
+  // A panel opened while a copy runs picks it up.
+  preferences["tendr.sftpCopy"] = { src: { host: null, dir: "/a" }, dst: { host: "judy", dir: "/b" }, names: ["big"], work: { dir: "/tmp/job2" } };
+  const secondPanel = new box.Tendr();
+  secondPanel.init({ view: "sftp" }, cx);
+  await settle();
+  assert.equal(copies[5].job.work.dir, "/tmp/job2");
+  copies[5].job.work = null;
+  copies[5].resolve("done");
+  await settle();
+  assert.equal(preferences["tendr.sftpCopy"], null);
 
   // Reloading SFTP with a stale persisted item-action in shared() must NOT replay it
   calls.length = 0;
@@ -1082,7 +1124,7 @@ async function main() {
     "Cmd+S writes local file with optimistic expected text");
   assert.equal(localPreview.previewDirty, false, "saving clears dirty state");
 
-  // Remote preview: Cmd+S writes temp file + scp to remote + cleans temp file; Zed/VS Code open SSH target
+  // Remote preview: Cmd+S sends old and new text over ssh and removes its temp files; Zed/VS Code open SSH target
   calls.length = 0;
   state.props = { view: "sftp-preview", host: "judy", path: "/srv/app.js", name: "app.js", overlay: "ov-prev-r" };
   const remotePreview = new box.Tendr();
@@ -1093,11 +1135,12 @@ async function main() {
   const remoteTree = remotePreview.render(cx);
   remoteTree.handlers.on_key_down({ key: "s", modifiers: { control: true } }, cx);
   await drain();
-  assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "scp" && x[1].includes("judy:/srv/app.js")),
-    "remote save uploads temp file via multiplexed scp");
-  assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "rm" && x[1][0] === "-f"),
-    "remote save removes local temp file");
-  // Preview Open in aligns with shell launcher (LAST_ACTION_KEY), and uses inline anchored Popup
+  assert.ok(calls.some((x) => x[0] === "writeTextFile" && x[2] === "console.log(1);\n"), "remote save hands over the new text");
+  assert.ok(calls.some((x) => x[0] === "sh" && x[1][2] === "sftp-save" && x[1].includes("judy")), "remote save goes through one ssh command");
+  assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "rm" && x[1][0] === "-rf"),
+    "remote save removes its temp files");
+  assert.equal(remotePreview.previewDirty, false, "remote save clears dirty state");
+  // Preview Open in aligns with shell launcher and has no menu of its own
   preferences["tendr.launcher.last-action"] = "vscode";
   const editorBtn = findById(remotePreview.render(cx), "sftp-preview-open-editor");
   assert.equal(editorBtn.kids[0].icon, "mods/tendr/icons/vscode.svg", "preview editor aligns with shell launcher (VS Code)");
@@ -1106,11 +1149,8 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code" && x[1][1] === "ssh-remote+judy" && x[1][2] === "/srv/app.js"),
     "left-clicking editor button opens remote file in VS Code");
   calls.length = 0;
-  editorBtn.handlers["on_mouse_down:right"](null, cx);
-  assert.equal(calls.some((x) => x[0] === "overlay"), false, "right-clicking editor button opens inline anchored Popup");
-  const edMenu = remotePreview.render(cx);
-  findById(edMenu, "sftp-editor-zed").handlers.on_click(null, cx);
-  assert.equal(preferences["tendr.launcher.last-action"], "zed", "preview menu updates shared shell launcher preference to Zed");
+  assert.equal(editorBtn.handlers["on_mouse_down:right"], undefined, "no quick setting on the preview button");
+  preferences["tendr.launcher.last-action"] = "zed";
   const zedBtn = findById(remotePreview.render(cx), "sftp-preview-open-editor");
   assert.equal(zedBtn.kids[0].icon, "mods/tendr/icons/zed.svg", "button icon updates to Zed");
   zedBtn.handlers.on_click(null, cx);
@@ -1123,7 +1163,7 @@ async function main() {
   state.panes = [{ pane: "p1", tab: "t1", terminal: "term-1", cwd: "/home/user/project", focused: true }];
   state.focused = { space: "s1", pane: "p1", cwd: "/home/user/project", terminal: "term-1" };
   state.props = { view: "files", bare: true };
-  preferences["tendr.launcher.last-action"] = "vscode";
+  preferences["tendr.launcher.last-action"] = "zed";
   const filesMod = new box.Tendr();
   filesMod.init(state.props, cx);
   await drain();
@@ -1147,16 +1187,17 @@ async function main() {
   state.props = { ...filesMenuOverlay[1].props, overlay: "overlay-files-1" };
   const filesMenu = filesMod.render(cx);
   calls.length = 0;
-  findById(filesMenu, "action-zed").handlers.on_click(null, cx);
+  assert.deepEqual(collectText(filesMenu), ["Open in Zed"], "only the app chosen in Settings is offered");
+  findById(filesMenu, "launcher-open").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "/home/user/project/README.md"),
     "clicking Open in Zed on a file launches zed with that file path");
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "close" && x[1] === "overlay-files-1"));
-  assert.equal(preferences["tendr.launcher.last-action"], "vscode",
-    "file context menu launch does not overwrite pane launcher default");
+  assert.equal(preferences["tendr.launcher.last-action"], "zed", "launching never changes the setting");
 
   calls.length = 0;
-  findById(filesMenu, "action-finder").handlers.on_click(null, cx);
+  preferences["tendr.launcher.last-action"] = "finder";
+  findById(filesMod.render(cx), "launcher-open").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "xdg-open" && x[1][0] === "/home/user/project"),
     "clicking Open in File Manager on a local file opens its parent folder on Linux");
@@ -1167,7 +1208,7 @@ async function main() {
   assert.equal(dirMenuOverlay[1].props.isDir, true, "right-clicking a folder marks isDir:true");
   state.props = { ...dirMenuOverlay[1].props, overlay: "overlay-files-dir" };
   calls.length = 0;
-  findById(filesMod.render(cx), "action-finder").handlers.on_click(null, cx);
+  findById(filesMod.render(cx), "launcher-open").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "xdg-open" && x[1][0] === "/home/user/project/src"),
     "clicking Open in File Manager on a local folder opens that folder");
@@ -1185,14 +1226,15 @@ async function main() {
   const remoteMenuOverlay = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "launcher-menu");
   assert.equal(remoteMenuOverlay[1].props.machine, "gpu-server");
   state.props = { ...remoteMenuOverlay[1].props, overlay: "overlay-files-remote" };
-  const remoteFilesMenu = filesMod.render(cx);
   calls.length = 0;
-  findById(remoteFilesMenu, "action-vscode").handlers.on_click(null, cx);
+  preferences["tendr.launcher.last-action"] = "vscode";
+  findById(filesMod.render(cx), "launcher-open").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code" && x[1][1] === "ssh-remote+gpu-server" && x[1][2] === "/srv/app/README.md"),
     "remote file Open in VS Code uses ssh-remote+<machine>");
   calls.length = 0;
-  findById(remoteFilesMenu, "action-finder").handlers.on_click(null, cx);
+  preferences["tendr.launcher.last-action"] = "finder";
+  findById(filesMod.render(cx), "launcher-open").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "notify" && x[1].title === "Remote file"),
     "remote file Open in File Manager warns user");
@@ -1959,7 +2001,7 @@ async function main() {
   await chatApi.closeChat(demoCheck);
 
   // 7. Owned SVG assets have explicit dimensions and currentColor
-  for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "layout", "plugin-settings", "home", "pencil", "trash"]) {
+  for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "arrow-right", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "layout", "plugin-settings", "home", "pencil", "trash"]) {
     const file = path.join(modDir, "icons", `${name}.svg`);
     const svg = fs.readFileSync(file, "utf8");
     assert.match(svg, /width="\d+"/);

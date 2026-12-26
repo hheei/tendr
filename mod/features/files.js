@@ -1,5 +1,5 @@
 // @ts-check
-// Herdr's built-in files panel mod, cloned into tendr with right-click "Open in <editor>" support.
+// Herdr's built-in files panel mod, cloned into tendr with a right-click "Open in <editor>" menu.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";

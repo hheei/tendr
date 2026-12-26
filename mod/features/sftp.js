@@ -1,5 +1,5 @@
 // @ts-check
-// Dual-host SFTP / SCP file browser panel.
+// Dual-host SFTP file browser panel. Copies run in sftp-transfer.js.
 // Host A is fixed to the active Space's host (clicking its badge toggles following focused terminal cwd).
 // Host B defaults to local and can switch to any known SSH host.
 import { div, image, svg } from "gpui-kit";
@@ -8,9 +8,10 @@ import {
   spaces, panes, focused, theme, openOverlay, closeOverlay, shared, setShared, props, notify, pickFolder, home,
 } from "herdr";
 import {
-  archiveItem, baseName, discoverHosts, hostKey, joinPath, listDirectory, orderHosts,
-  parentPath, pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath, transferItem,
+  archiveItem, baseName, discoverHosts, hostKey, joinPath, listDirectory, normalizePath, orderHosts,
+  parentPath, pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
 } from "./sftp-ops.js";
+import { cancelCopy, followCopy, runCopy } from "./sftp-transfer.js";
 import { formatFileSize, lsColorForEntry, resolveEntryIcon } from "./sftp-icons.js";
 import { getTendrPrefs } from "./prefs.js";
 import {
@@ -23,6 +24,8 @@ const DRAG_DELAY_MS = 180;
 const MAX_HISTORY = 30;
 const stopProp = (_e, context) => context.stop_propagation();
 export const SFTP_OVERLAY_KEY = "tendr.sftpOverlay";
+// The running copy, so that a panel opened again finds it: { src, dst, names, kept, work }.
+const SFTP_COPY_KEY = "tendr.sftpCopy";
 
 function activeSpaceLocation() {
   const space = spaces().find((s) => s.active);
@@ -160,7 +163,8 @@ export function initSftp(view, cx) {
   view.pendingDrag = null;
   view.drag = null;
   view.dropTarget = null;
-  view.busy = null;
+  /** The copy in the floating bar: running, asking or failed. */
+  view.copy = null;
   /** @type {Map<string, { total: number, nonHidden: number }>} */
   view.dirCounts = new Map();
   // Baseline seq counter to any persisted shared() value so reloading the mod
@@ -225,6 +229,8 @@ export function initSftp(view, cx) {
   loadHosts(view, cx);
   refreshPane(view, "a", cx, { notifyNow: false });
   refreshPane(view, "b", cx, { notifyNow: false });
+  const left = /** @type {any} */ (shared(SFTP_COPY_KEY));
+  if (left?.work) startCopies(view, [{ ...left }], cx, followCopy);
 }
 
 function loadHosts(view, cx) {
@@ -337,29 +343,179 @@ function openEntry(view, slot, entry, cx, { notifyNow = true } = {}) {
   }
 }
 
-function runTransfer(view, srcHost, srcPaths, dstHost, dstDir, dstSlot, cx, { notifyNow = true } = {}) {
-  if (!srcPaths.length || view.busy) return;
-  const label = srcPaths.length === 1 ? baseName(srcPaths[0]) : `${srcPaths.length} items`;
-  view.busy = `Copying ${label} → ${hostLabel(dstHost)}…`;
-  if (notifyNow) cx.notify();
+const copyRunning = (view) => Boolean(view.copy) && !["asking", "failed"].includes(view.copy.state);
+
+function runTransfer(view, srcHost, srcPaths, dstHost, dstDir, dstSlot, cx) {
+  if (!srcPaths.length || copyRunning(view)) return;
+  // Files dropped from the system can come from several folders; each folder is one copy.
+  const byFolder = new Map();
+  for (const path of srcPaths) {
+    const dir = parentPath(path);
+    byFolder.set(dir, [...(byFolder.get(dir) ?? []), baseName(path)]);
+  }
+  startCopies(view, [...byFolder].map(([dir, names]) => ({
+    src: { host: srcHost, dir }, dst: { host: dstHost, dir: normalizePath(dstDir) }, names, dstSlot,
+  })), cx);
+}
+
+const copyLabel = (job) => (job.names.length === 1 ? job.names[0] : `${job.names.length} items`);
+
+// Runs copies one after the other. One that asks or fails keeps the rest waiting in job.next.
+function startCopies(view, jobs, cx, work = runCopy) {
+  const [job, ...next] = jobs;
+  Object.assign(job, { next, state: "checking", error: null, cancelled: false, stopping: false, done: job.done ?? 0, total: job.total ?? 0, speed: null });
+  view.copy = job;
   cx.spawn(async (context) => {
-    try {
-      for (const sp of srcPaths) {
-        await transferItem(srcHost, sp, dstHost, dstDir);
+    const changed = () => {
+      const now = Date.now();
+      if (job.state !== "copying") job.mark = null;
+      else if (!job.mark) job.mark = { at: now, done: job.done };
+      else if (now - job.mark.at >= 2000) {
+        job.speed = (job.done - job.mark.done) / ((now - job.mark.at) / 1000);
+        job.mark = { at: now, done: job.done };
       }
-      notify({
-        title: "Transfer complete",
-        body: `${label} → ${hostLabel(dstHost)}:${dstDir}`,
-        level: "info",
-      });
-      if (dstSlot) refreshPane(view, dstSlot, context);
-    } catch (err) {
-      notify({ title: "Transfer failed", body: String(err), level: "error" });
-    } finally {
-      view.busy = null;
+      const { src, dst, names, kept } = job;
+      const saved = job.work ? { src, dst, names, kept, work: job.work } : null;
+      if (JSON.stringify(shared(SFTP_COPY_KEY) ?? null) !== JSON.stringify(saved)) setShared(SFTP_COPY_KEY, saved);
       context.notify();
+    };
+    changed();
+    let result = "failed";
+    try {
+      result = await work(job, { sleep: (ms) => context.sleep(ms), changed });
+    } catch (err) {
+      job.error = String(/** @type {any} */ (err)?.message ?? err);
     }
+    changed();
+    if (view.copy !== job) return;
+    job.state = result;
+    for (const slot of ["a", "b"]) {
+      const p = view.panes[slot];
+      if (result !== "asking" && p.host === job.dst.host && p.root === job.dst.dir) refreshPane(view, slot, context);
+    }
+    if (result === "done") {
+      const skipped = job.skipped ? ` (${job.skipped} sockets, pipes or devices left out)` : "";
+      const kept = job.kept?.length ? ` (${job.kept.length} kept as they were)` : "";
+      notify({ title: "Copy complete", body: `${copyLabel(job)} → ${hostLabel(job.dst.host)}:${job.dst.dir}${kept}${skipped}`, level: "success" });
+    }
+    if (result === "failed") notify({ title: "Copy failed", body: job.error, level: "error" });
+    if (result === "done" && job.next.length) { startCopies(view, job.next, context); return; }
+    if (result === "done" || result === "cancelled") view.copy = null;
+    context.notify();
   });
+}
+
+function answerCopy(view, existing, cx) {
+  const job = view.copy;
+  startCopies(view, [Object.assign(job, { existing }), ...job.next], cx);
+}
+
+function stopCopy(view, cx) {
+  const job = view.copy;
+  if (!copyRunning(view)) { view.copy = null; cx.notify(); return; }
+  job.stopping = true;
+  cx.notify();
+  cx.spawn(() => cancelCopy(job));
+}
+
+/** What the bar says about a copy: the main text, and quieter details. */
+function copyStatus(job) {
+  const label = copyLabel(job);
+  const to = hostLabel(job.dst.host);
+  if (job.stopping) return [`Stopping ${label}…`];
+  if (job.state === "checking") return [`Comparing ${label}…`];
+  if (job.state === "verifying") return [`Checking ${label}…`];
+  if (job.state === "asking") return [job.differ === 1 ? "1 file is different" : `${job.differ} files are different`, `in ${to}:${job.dst.dir}`];
+  if (job.state === "failed") return ["Copy stopped", job.error];
+  return [
+    `Copying ${label} to ${to}`,
+    [
+      job.total ? `${formatFileSize(job.done)} of ${formatFileSize(job.total)}` : "",
+      job.speed ? `${formatFileSize(Math.round(job.speed))}/s` : "",
+      job.route === "relay" ? "through this computer" : "",
+    ].filter(Boolean).join(" · "),
+  ];
+}
+
+function barButton(t, id, onClick) {
+  return h_flex()
+    .id(id)
+    .h(26).px(10).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
+    .bg(t.hover).text_color(t.foreground).text_size(12).font_medium()
+    .hover((s) => s.bg(t.selected))
+    .on_mouse_down("left", stopProp)
+    .on_click((_e, context) => { context.stop_propagation(); onClick(context); });
+}
+
+function barClose(t, id, tooltip, onClick) {
+  return div()
+    .id(id)
+    .size(26).flex_none().flex().items_center().justify_center()
+    .rounded(6).cursor_pointer().text_color(t.dim)
+    .tooltip(tooltip)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_mouse_down("left", stopProp)
+    .on_click((_e, context) => { context.stop_propagation(); onClick(context); })
+    .child(svg("mods/pane/close.svg").size(12));
+}
+
+function renderSelectionBar(view, t, bar) {
+  const from = view.selection.slot;
+  const to = from === "a" ? "b" : "a";
+  const dst = view.panes[to];
+  // The arrow is on the side the files go to.
+  const arrow = svg(`mods/tendr/icons/arrow-${to === "a" ? "left" : "right"}.svg`).size(13).flex_none().text_color(t.accent);
+  const button = barButton(t, "sftp-transfer-btn", (context) => {
+    const src = view.panes[from];
+    const paths = Array.from(view.selection.names).map((n) => joinPath(src.root, n));
+    clearSelection(view, from);
+    runTransfer(view, src.host, paths, dst.host, dst.root, to, context);
+  });
+  return bar
+    .child(barClose(t, "sftp-clear-sel", "Clear selection", (context) => { clearSelection(view); context.notify(); }))
+    .child(div().flex_none().pr(6).text_size(12).text_color(t.muted).child(`${view.selection.names.size} selected`))
+    .child(button
+      .when(to === "a", (b) => b.child(arrow))
+      .child(`Copy to ${hostLabel(dst.host)}`)
+      .when(to === "b", (b) => b.child(arrow)));
+}
+
+function renderCopyBar(view, t, bar) {
+  const job = view.copy;
+  const [text, detail] = copyStatus(job);
+  const share = job.state === "copying" && job.total ? Math.min(1, job.done / job.total) : null;
+  const dot = job.state === "failed" ? t.blocked : job.state === "asking" ? t.ansi3 : t.accent;
+  return bar
+    .child(div().size(6).ml(8).mr(4).rounded_full().flex_none().bg(dot))
+    .child(h_flex().id("sftp-copy-status").min_w(0).pr(4).gap(8).items_center().text_size(12)
+      .when(job.state === "failed", (el) => el.tooltip(job.error))
+      .child(div().min_w(0).truncate().text_color(t.foreground).child(text))
+      .when(Boolean(detail), (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(detail))))
+    .when(share !== null, (b) => b.child(
+      div().id("sftp-copy-progress").w(72).h(3).mr(4).flex_none().rounded_full().overflow_hidden().bg(t.selected)
+        .child(div().h(3).w(Math.round(72 * share)).rounded_full().bg(t.accent))))
+    .when(job.state === "asking", (b) => b
+      .child(barButton(t, "sftp-copy-replace", (context) => answerCopy(view, "replace", context)).child("Replace"))
+      .child(barButton(t, "sftp-copy-keep", (context) => answerCopy(view, "keep", context)).child("Keep those")))
+    .when(job.state === "failed", (b) => b
+      .child(barButton(t, "sftp-copy-retry", (context) => startCopies(view, [job, ...job.next], context)).child("Continue")))
+    .when(job.state === "failed", (b) => b
+      .child(barClose(t, "sftp-copy-cancel", "Close", (context) => stopCopy(view, context))))
+    .when(job.state !== "failed" && !job.stopping, (b) => b
+      .child(barButton(t, "sftp-copy-cancel", (context) => stopCopy(view, context)).child("Cancel")));
+}
+
+/** The bar over both panes: the running copy, or what can be done with the selection. */
+function renderActionBar(view, t) {
+  const bar = h_flex()
+    .id("sftp-floating-bar")
+    .max_w_full().h(36).px(4).gap(4).items_center()
+    .rounded(9).bg(t.raised).border_1().border_color(t.border).shadow_lg()
+    .on_mouse_down("left", stopProp);
+  return div()
+    .absolute().bottom(12).left_0().right_0().px(14)
+    .flex().justify_center()
+    .child(view.copy ? renderCopyBar(view, t, bar) : renderSelectionBar(view, t, bar));
 }
 
 function downloadItems(view, slot, absPaths, cx) {
@@ -403,7 +559,7 @@ function openItemMenu(view, slot, entry, event) {
   const names = multi ? [...view.selection.names] : [entry.name];
   openPointerPopup({
     mod: "tendr",
-    width: 192, height: multi ? 84 : 249,
+    width: 192, height: multi ? 84 : 185,
     props: {
       view: "sftp-item-menu",
       slot,
@@ -1021,7 +1177,7 @@ function renderHostDropdown(view, t) {
       if (!e?.paths?.length) return;
       runTransfer(view, null, e.paths, p.host, p.root, slot, context);
     })
-    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().px(6).pt(6).pb(view.selection.names.size > 0 || view.busy ? 56 : 10)
+    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().px(6).pt(6).pb(view.selection.names.size > 0 || view.copy ? 56 : 10)
       .children(renderRows(view, slot, t))
       .when(Boolean(p.error) || !shownEntries.length, (el) =>
         el.child(div().p(8).text_size(12).text_color(t.dim)
@@ -1042,13 +1198,7 @@ export function renderSftp(view, cx) {
   const overlayId = /** @type {any} */ (props())?.overlay ?? view.overlayId ?? null;
   if (overlayId) view.overlayId = overlayId;
 
-  const selSlot = view.selection.slot;
-  const selCount = selSlot ? view.selection.names.size : 0;
-  const canTransfer = Boolean(selSlot && selCount > 0 && !view.busy);
-  const dstSlot = selSlot === "a" ? "b" : "a";
-  const dstHostLabel = hostLabel(view.panes[dstSlot].host);
-  const transferLabel = selSlot === "a" ? `→ Copy to ${dstHostLabel}` : `← Copy to ${dstHostLabel}`;
-  const showFloatingBar = Boolean(view.busy) || selCount > 0;
+  const showActionBar = Boolean(view.copy) || view.selection.names.size > 0;
 
   return v_flex()
     .id("sftp")
@@ -1127,53 +1277,5 @@ export function renderSftp(view, cx) {
       .child(renderHostPane(view, "a", t))
       .child(div().w(1).h_full().flex_none().bg(t.border))
       .child(renderHostPane(view, "b", t)))
-    .when(showFloatingBar, (el) => el.child(
-      div()
-        .absolute().bottom(14).left_0().right_0()
-        .flex().justify_center()
-        .child(
-          h_flex()
-            .id("sftp-floating-bar")
-            .h(34).px(10).gap(8).items_center()
-            .rounded(999).bg(t.raised).border_1().border_color(t.border).shadow_lg()
-            .on_mouse_down("left", stopProp)
-            .when(Boolean(view.busy), (bar) => bar
-              .child(div().size(6).rounded_full().flex_none().bg(t.done))
-              .child(div().text_size(11.5).text_color(t.foreground).child(view.busy)))
-            .when(!view.busy && selCount > 0, (bar) => bar
-              .child(div().pl(2).text_size(11.5).text_color(t.muted).child(`${selCount} selected`))
-              .when(canTransfer, (b) => b.child(
-                div()
-                  .id("sftp-transfer-btn")
-                  .px(10).h(24).flex_none().flex().items_center().rounded(999)
-                  .bg(t.done).text_color(t.accent_foreground).text_size(11.5).font_semibold().cursor_pointer()
-                  .hover((s) => s.opacity(0.9))
-                  .on_mouse_down("left", stopProp)
-                  .on_click((_e, context) => {
-                    context.stop_propagation();
-                    const srcPane = view.panes[selSlot];
-                    const dstPane = view.panes[dstSlot];
-                    const paths = Array.from(view.selection.names).map((n) => joinPath(srcPane.root, n));
-                    clearSelection(view, selSlot);
-                    runTransfer(view, srcPane.host, paths, dstPane.host, dstPane.root, dstSlot, context);
-                  })
-                  .child(transferLabel),
-              ))
-              .child(
-                div()
-                  .id("sftp-clear-sel")
-                  .size(20).flex_none().flex().items_center().justify_center()
-                  .rounded(999).cursor_pointer().text_color(t.dim)
-                  .tooltip("Clear selection")
-                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                  .on_mouse_down("left", stopProp)
-                  .on_click((_e, context) => {
-                    context.stop_propagation();
-                    clearSelection(view);
-                    context.notify();
-                  })
-                  .child(svg("mods/pane/close.svg").size(11)),
-              )),
-        ),
-    ));
+    .when(showActionBar, (el) => el.child(renderActionBar(view, t)));
 }

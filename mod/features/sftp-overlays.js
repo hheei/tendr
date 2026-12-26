@@ -1,7 +1,7 @@
 // @ts-check
 // Overlay popups, preview dialog, and persisted preference helpers for the SFTP panel.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, Popup } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import {
   theme, settings, closeOverlay, shared, setShared, props, notify,
 } from "herdr";
@@ -9,7 +9,7 @@ import {
   baseName, readRemoteText, writeRemoteText,
 } from "./sftp-ops.js";
 import {
-  ICON, LAST_ACTION_KEY, editorLabel, editorMenuRows, lastAction, openExternalTarget,
+  ICON, chosenEditor, editorMenuLabel, editorMenuRow, openExternalTarget,
 } from "./launcher.js";
 
 export const HOST_PREFS_KEY = "tendr.sftp.host-prefs";
@@ -102,20 +102,16 @@ export function renderSftpItemMenu(p) {
     .child(sftpMenuRow(t, "sftp-item-download", "mods/tendr/icons/download.svg", multi ? "Download all" : "Download", fire("download")))
     .when(!multi && Boolean(p.path), (el) => el
       .child(div().h(1).my(2).bg(t.border))
-      .children(editorMenuRows(t, {
-        idPrefix: "sftp-item-editor",
+      .child(editorMenuRow(t, {
+        id: "sftp-item-editor",
+        overlay: p.overlay,
+        path: p.path,
+        machine: p.host ?? null,
+        isDir: Boolean(p.dir),
         height: 30,
         iconSize: 14,
         gap: 9,
         rounded: 6,
-        onSelect: (action) => {
-          void openExternalTarget(action, {
-            path: p.path,
-            machine: p.host ?? null,
-            isDir: Boolean(p.dir),
-          });
-          closeOverlay(p.overlay);
-        },
       })))
     .child(div().h(1).my(2).bg(t.border))
     .child(sftpMenuRow(t, "sftp-item-archive", "mods/tendr/icons/trash.svg", multi ? "Archive all" : "Archive", fire("archive"), true));
@@ -149,7 +145,6 @@ export function initSftpPreview(view, cx) {
   view.previewLoading = true;
   view.previewDirty = false;
   view.previewSaving = false;
-  view.previewEditorMenuOpen = false;
   view.previewTruncated = false;
   view.previewSavedText = null;
   const host = p.host ?? null;
@@ -193,66 +188,30 @@ export function initSftpPreview(view, cx) {
   });
 }
 
-function previewEditor() {
-  return lastAction();
-}
-
 export function renderSftpPreview(view, p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const host = p.host ?? view.previewHost ?? null;
   const filePath = p.path || view.previewPath || "";
-  const editor = previewEditor();
-  const editorName = editorLabel(editor);
+  const editor = chosenEditor();
   const close = () => {
     view.previewCode?.release();
     view.previewCode = null;
     closeOverlay(p.overlay);
   };
-  const editorMenu = v_flex()
-    .id("tendr-sftp-editor-menu")
-    .w(184).mt(4).p(5).gap(2)
-    .rounded(9).border_1().border_color(t.border).bg(t.popover).shadow_lg()
+  const editorButton = div()
+    .id("sftp-preview-open-editor")
+    .size(24).flex_none().flex().items_center().justify_center()
+    .rounded(5).text_color(t.muted).cursor_pointer()
+    .tooltip(editorMenuLabel(editor))
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .on_mouse_down("left", (_e, context) => context.stop_propagation())
-    .on_mouse_down_out((_e, context) => {
-      view.previewEditorMenuOpen = false;
-      view.handle.focus();
-      context.notify();
+    .on_click((_e, context) => {
+      context.stop_propagation();
+      context.spawn(async () => {
+        await openExternalTarget(editor, { path: filePath, machine: host, isDir: false });
+      });
     })
-    .children(editorMenuRows(t, {
-      idPrefix: "sftp-editor",
-      height: 30,
-      iconSize: 14,
-      gap: 9,
-      rounded: 6,
-      onSelect: (id, _e, context) => {
-        setShared(LAST_ACTION_KEY, id);
-        view.previewEditorMenuOpen = false;
-        view.handle.focus();
-        context.notify();
-      },
-    }));
-  const editorButton = Popup.new(
-    "sftp-preview-editor-popup",
-    div()
-      .id("sftp-preview-open-editor")
-      .size(24).flex_none().flex().items_center().justify_center()
-      .rounded(5).text_color(t.muted).cursor_pointer()
-      .tooltip(`Open in ${editorName} · Right-click to switch`)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", (_e, context) => context.stop_propagation())
-      .on_mouse_down("right", (_e, context) => {
-        context.stop_propagation();
-        view.previewEditorMenuOpen = !view.previewEditorMenuOpen;
-        context.notify();
-      })
-      .on_click((_e, context) => {
-        context.stop_propagation();
-        context.spawn(async () => {
-          await openExternalTarget(editor, { path: filePath, machine: host, isDir: false });
-        });
-      })
-      .child(svg(ICON[editor] || ICON.vscode).size(14)),
-  ).when(Boolean(view.previewEditorMenuOpen), (el) => el.content(editorMenu));
+    .child(svg(ICON[editor]).size(14));
 
   return v_flex()
     .id("tendr-sftp-preview")
@@ -263,11 +222,6 @@ export function renderSftpPreview(view, p) {
     .on_key_down((e, context) => {
       if (e.key === "escape") {
         context.stop_propagation();
-        if (view.previewEditorMenuOpen) {
-          view.previewEditorMenuOpen = false;
-          context.notify();
-          return;
-        }
         close();
       } else if ((e.key === "s" || e.key === "S") && (e.modifiers?.platform || e.modifiers?.control)) {
         context.stop_propagation();

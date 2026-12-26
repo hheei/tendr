@@ -39,7 +39,7 @@ Herdr 自带的 Layout 和 Mod 是只读的：每次启动原样覆盖，改过�
 ## 仓库约定
 
 - **单 Mod + 静态导入**：`mod/main.js` 只做 `props.view` 路由，各功能拆在 `mod/features/` 下静态 `import`，不做动态加载、不写 `layout.json` 宣告、不做 awk patch。
-- **静态 Layout**：仓库根的 `tendr.json` 直接维护完整布局；`scripts/install.sh` 只负责把 `mod/` 复制到 `~/.config/herdr-app/mods/tendr/`、`tendr.json` 复制到 `~/.config/herdr-app/layouts/tendr.json`，直接覆盖更新、不做备份。
+- **静态 Layout**：仓库根的 `tendr.json` 直接维护完整布局；`scripts/install.sh` 只负责把 `mod/` 复制到 `~/.config/herdr-app/mods/tendr/`、`tendr.json` 复制到 `~/.config/herdr-app/layouts/tendr.json`，换入前先 `herdr-app check`，失败或中断自动还原，上一版留在 `backups/tendr`（`--previous` 换回）。
 
 ## 类型
 
@@ -48,6 +48,7 @@ Mod 是 JavaScript，`main.js` 是 Herdr 写死的入口，运行时没有 bundl
 ## 测试
 
 `tests/*.test.cjs` 是单文件 assert 脚本，没有框架；`tests/*.test.sh` 跑端到端安装。
+`tests/sftp-transfer.test.mjs [HOST]` 用真的 `tar`/SSH 跑 SFTP 传输；改 `sftp-ops.js` 或 `sftp-transfer.js` 后要带一台 macOS 主机跑一次（bsdtar、bash 与 dash 的差别只在那里出现）。
 改了 installer 或 `scripts/*.awk`，就同时跑：
 
 ```sh

@@ -9,9 +9,12 @@ A single custom Mod (`mod/`) and static personal layout (`tendr.json`) for [Herd
 
 ### Features
 
-- **Pane Header** (`features/pane.js` + `features/launcher.js`): Herdr's `pane` header cloned with a hover project launcher icon to the left of the pane controls (left click opens that pane's `cwd` in VS Code, Zed, or Finder / File Manager; right click changes the default).
+- **Pane Header** (`features/pane.js` + `features/launcher.js`): Herdr's `pane` header cloned with a hover project launcher icon to the left of the pane controls (opens that pane's `cwd`). It, the Files right-click menu, and SFTP all use the one app chosen in Tendr Settings → Panes → **Open in**: VS Code, Zed, or Finder / File Manager.
 - **Tab Bar** (`features/tabs.js`) places **Sftp** and the optional **Skills** button beside Files and Changes.
-- **SFTP Panel** (`features/sftp.js` + `features/sftp-ops.js`): Dual-host SFTP/SCP browser (Host B collapsed by default so Host A doubles as a Files browser; expandable for Host A ↔ Host B drag-and-drop via `scp -3`, OS drag-in upload, clickable path input, and `~/.ssh/config` host switcher).
+- **SFTP Panel** (`features/sftp.js` + `features/sftp-ops.js` + `features/sftp-transfer.js`): Dual-host file browser over SSH (Host B collapsed by default so Host A doubles as a Files browser; expandable for Host A ↔ Host B drag-and-drop, OS drag-in upload, clickable path input, and `~/.ssh/config` host switcher).
+  - **Copies** go through one `tar` stream over SSH, straight from host to host when the source can log in to the destination itself, otherwise through this computer without storing anything there. `tar` is needed on both sides. Files are written under their final names; symlinks, modes and times are kept.
+  - The bar shows progress and has **Cancel**. Copying the same items again continues a stopped copy, also in the middle of files from 32 MiB. Files with other contents are never overwritten without asking (**Replace** / **Keep those**), and every copy is compared with its source at the end. A copy keeps running when the panel is closed, and the next panel shows it again.
+  - Not supported: file names with line breaks or that are not UTF-8. Sockets, pipes and devices are left out.
 
 ## Quick install
 
@@ -27,7 +30,7 @@ From a local checkout:
 sh scripts/install.sh
 ~~~
 
-Add `--no-layout` to install `mod/` without touching `tendr.json`. Existing `tendr` files are replaced in place without creating backups.
+Add `--no-layout` to install `mod/` without touching `tendr.json`. The new version is checked first, and any failure or interruption puts the old one back. The version that was replaced stays in `~/.config/herdr-app/backups/tendr/`; `sh scripts/install.sh --previous` installs it again.
 
 Switch Herdr App to the `tendr` layout:
 
@@ -57,6 +60,7 @@ docs/                 UI anatomy & Herdr source index references
 ~~~sh
 sh tests/syntax-check.sh
 node tests/tendr.test.cjs
+node tests/sftp-transfer.test.mjs        # add an SSH host to test real copies to, from and on it
 sh tests/install-smoke.sh
 tsc -p jsconfig.json
 ~~~

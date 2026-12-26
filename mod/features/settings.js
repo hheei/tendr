@@ -7,7 +7,7 @@ import {
   run, setShared, shared, spaces, theme, updates, window, writeTextFile,
 } from "herdr";
 import { getTendrPrefs, setTendrPrefs } from "./prefs.js";
-import { LAST_ACTION_KEY, lastAction } from "./launcher.js";
+import { EDITOR_KEY, chosenEditor } from "./launcher.js";
 import { getChatConfig, loadChatConfig, setChatConfig } from "./chat-config.js";
 import { openPointerPopup } from "./popup.js";
 
@@ -213,7 +213,7 @@ function renderPanesSection(view, t) {
   const veil = readLayoutOpt(view, "pane_veil", "medium");
   const gap = readLayoutOpt(view, "pane_gap", "6");
   const focusBorder = readLayoutOpt(view, "pane_focus", "off");
-  const launcher = lastAction();
+  const launcher = chosenEditor();
 
   return v_flex().w_full().gap(24)
     .child(group(t, "Split Panes", [
@@ -283,14 +283,14 @@ function renderPanesSection(view, t) {
       ),
       row(
         t,
-        "Project launcher",
-        "Default app opened by the launcher button on each pane header.",
+        "Open in",
+        "The app used by every “Open in” button and menu: pane headers, Files, and SFTP.",
         segmented(t, "ts-launcher", [
           ["vscode", "VS Code"],
           ["zed", "Zed"],
           ["finder", "Finder"],
         ], launcher, (val, context) => {
-          setShared(LAST_ACTION_KEY, val);
+          setShared(EDITOR_KEY, val);
           context.notify();
         }),
       ),

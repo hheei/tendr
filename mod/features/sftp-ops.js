@@ -39,6 +39,8 @@ export const SSH_MUX_ARGS = [
   "-o", "ControlMaster=auto",
   "-o", "ControlPersist=300",
   "-o", "ControlPath=/tmp/tendr-ssh-%C",
+  "-o", "ServerAliveInterval=15",
+  "-o", "ServerAliveCountMax=3",
 ];
 
 /** POSIX single-quote escaping for remote shell arguments. */
@@ -208,14 +210,20 @@ function isHerdrMachine(host) {
   return Boolean(host) && machines().some((m) => m.name === host && m.layout !== "unavailable");
 }
 
+// Some SSH servers do not pass on exit codes (Tailscale's on macOS always says 0), so the far side also
+// writes its code as the last line of stderr.
+const REPORT = 's=$1; t=$2; shift 2; sh -c "$s" "$t" "$@"; echo "@exit $?" >&2';
+
 /** Run a POSIX sh -c snippet locally, on a Herdr machine, or over multiplexed SSH. */
-function runHostShell(host, script, tag, args = []) {
+export async function runHostShell(host, script, tag, args = [], { timeout = undefined } = {}) {
   if (!host || isHerdrMachine(host)) {
-    return exec("sh", ["-c", script, tag, ...args], { on: host ?? null });
+    return exec("sh", ["-c", script, tag, ...args], { on: host ?? null, timeout });
   }
-  const quoted = args.map(shQuote).join(" ");
-  const remoteCmd = `sh -c ${shQuote(script)} ${tag}${quoted ? ` ${quoted}` : ""}`;
-  return exec("ssh", [...SSH_MUX_ARGS, host, remoteCmd]);
+  const remoteCmd = `sh -c ${[REPORT, tag, script, tag, ...args].map(shQuote).join(" ")}`;
+  const r = await exec("ssh", [...SSH_MUX_ARGS, "--", host, remoteCmd], { timeout });
+  const m = /(?:^|\n)@exit (\d+)\s*$/.exec(r.stderr || "");
+  if (m) return { ...r, code: r.code || Number(m[1]), stderr: r.stderr.slice(0, m.index) };
+  return r.code !== 0 ? r : { ...r, code: 255, stderr: `${r.stderr || ""}\nThe connection to ${host} was closed` };
 }
 
 function checkResult(r, fallback) {
@@ -343,25 +351,39 @@ export async function readRemoteText(host, filePath) {
   if (!host || isHerdrMachine(host)) {
     return readTextFile(filePath, { on: host ?? null });
   }
-  const r = await exec("ssh", [...SSH_MUX_ARGS, host, `head -c 400001 ${shQuote(filePath)}`]);
+  const r = await runHostShell(host, 'head -c 400001 "$1"', "sftp-read", [filePath]);
   return r.code === 0 ? r.stdout : null;
 }
 
-/** Write UTF-8 text to a local or remote file (local uses atomic optimistic writeTextFile). */
-export async function writeRemoteText(host, filePath, text, expected = null) {
+// SAVE <file> <size of the text it had> <size of the new text>, both on stdin. Writes only over the text it
+// had, into the same file, so that its mode, owner and links stay.
+const SAVE = `t=$(mktemp) || exit 1; trap 'rm -f "$t"' EXIT
+cat >"$t"
+[ "$(wc -c <"$t")" -eq $(($2 + $3)) ] || { echo "The connection was cut; nothing was saved" >&2; exit 1; }
+head -c "$2" "$t" | cmp -s - "$1" || { echo "The file changed on the host while you edited it. Open it again before saving." >&2; exit 1; }
+tail -c "+$(($2 + 1))" "$t" >"$1" || { head -c "$2" "$t" >"$1"; echo "The host could not write the file" >&2; exit 1; }`;
+
+/** Write UTF-8 text to a local or remote file, only if it still holds `expected`. */
+export async function writeRemoteText(host, filePath, text, expected) {
   if (!host) {
     await writeTextFile(filePath, text, expected);
     return;
   }
-  const tmpPath = `/tmp/tendr-edit-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`;
-  await writeTextFile(tmpPath, text, null);
+  // exec has no stdin, so ssh reads both texts from a file here.
+  const dir = await exec("mktemp", ["-d", "/tmp/tendr-edit.XXXXXX"]);
+  checkResult(dir, "Cannot make a temporary folder");
+  const tmp = dir.stdout.trim();
   try {
-    checkResult(
-      await exec("scp", [...SSH_MUX_ARGS, tmpPath, `${host}:${filePath}`]),
-      "Failed to save remote file",
-    );
+    await writeTextFile(`${tmp}/old`, expected, null);
+    await writeTextFile(`${tmp}/new`, text, null);
+    const remote = `sh -c ${[REPORT, "sftp-save", SAVE, "sftp-save", filePath].map(shQuote).join(" ")}`;
+    const r = await exec("sh", ["-c",
+      'd=$1; cmd=$2; shift 2; n() { wc -c <"$1" | tr -d " "; }; cat "$d/old" "$d/new" | ssh "$@" "$cmd $(n "$d/old") $(n "$d/new")"',
+      "sftp-save", tmp, remote, ...SSH_MUX_ARGS, "--", host]);
+    const m = /(?:^|\n)@exit (\d+)\s*$/.exec(r.stderr || "");
+    checkResult({ code: r.code || (m ? Number(m[1]) : 255), stdout: "", stderr: m ? r.stderr.slice(0, m.index) : r.stderr }, "Failed to save remote file");
   } finally {
-    await exec("rm", ["-f", tmpPath]).catch(() => {});
+    await exec("rm", ["-rf", tmp]).catch(() => {});
   }
 }
 
@@ -381,42 +403,4 @@ export async function archiveItem(host, dirPath, name) {
   if (target === "/") throw new Error("Refusing to archive /");
   const script = 't="$HOME/.Trash"; mkdir -p "$t"; if [ "$1" = "/" ] || [ "$1" = "$HOME" ] || [ "$1" = "$t" ]; then echo "Refusing to archive protected path" >&2; exit 1; fi; base=$(basename -- "$1"); dst="$t/$base"; if [ -e "$dst" ] || [ -L "$dst" ]; then dst="$t/$base.$(date +%s)"; fi; mv -- "$1" "$dst"';
   checkResult(await runHostShell(host, script, "sftp-archive", [target]), "Archive failed");
-}
-
-/** Build the command + args to copy a file or directory between any two hosts using cp / scp. */
-export function buildTransferCommand(srcHost, srcPath, dstHost, dstDir) {
-  const cleanDst = String(dstDir || "/").replace(/\/+$/, "") || "/";
-  if (!srcHost && !dstHost) {
-    return { cmd: "cp", args: ["-R", srcPath, `${cleanDst}/`] };
-  }
-  // OpenSSH 9+ scp uses SFTP by default and does not pass remote paths through a shell,
-  // so wrapping paths in single quotes makes the quotes literal characters.
-  const formatRemote = (h, p) => `${h}:${p}`;
-  const scpFlags = ["-r", "-p", ...SSH_MUX_ARGS];
-  if (!srcHost && dstHost) {
-    return { cmd: "scp", args: [...scpFlags, srcPath, formatRemote(dstHost, `${cleanDst}/`)] };
-  }
-  if (srcHost && !dstHost) {
-    return { cmd: "scp", args: [...scpFlags, formatRemote(srcHost, srcPath), `${cleanDst}/`] };
-  }
-  if (srcHost === dstHost) {
-    return {
-      cmd: "ssh",
-      args: [
-        ...SSH_MUX_ARGS, srcHost,
-        `cp -R ${shQuote(srcPath)} ${shQuote(`${cleanDst}/`)}`,
-      ],
-    };
-  }
-  // Cross-host transfer via local relay (scp -3 supports files & folders natively).
-  return {
-    cmd: "scp",
-    args: ["-3", ...scpFlags, formatRemote(srcHost, srcPath), formatRemote(dstHost, `${cleanDst}/`)],
-  };
-}
-
-/** Execute a file/directory transfer between srcHost and dstHost. */
-export async function transferItem(srcHost, srcPath, dstHost, dstDir) {
-  const { cmd, args } = buildTransferCommand(srcHost, srcPath, dstHost, dstDir);
-  checkResult(await exec(cmd, args), `${cmd} exited with error`);
 }
