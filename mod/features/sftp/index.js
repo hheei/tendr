@@ -7,6 +7,7 @@ import { v_flex, h_flex, InputState, Input, Popup, Scrollbar } from "gpui-base";
 import {
   spaces, panes, focused, theme, closeOverlay, shared, setShared, props, notify, pickFolder, home,
 } from "herdr";
+import { hasOvitoRow } from "../../lib/launcher.js";
 import { baseName, hostLabel, joinPath, normalizePath, parentPath } from "../../lib/hosts.js";
 import { openPreviewDialog } from "../../preview/dialog.js";
 import {
@@ -558,7 +559,7 @@ function openItemMenu(view, slot, entry, event) {
   const names = multi ? [...view.selection.names] : [entry.name];
   openPointerPopup({
     mod: "tendr",
-    width: 192, height: multi ? 84 : 185,
+    width: 192, height: multi ? 84 : hasOvitoRow({ path: entry.name, isDir: entry.dir }) ? 217 : 185,
     props: {
       view: "sftp-item-menu",
       slot,

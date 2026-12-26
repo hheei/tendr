@@ -91,6 +91,12 @@ export async function readRemoteText(host, filePath) {
   return r.code === 0 ? r.stdout : null;
 }
 
+/** The first `bytes` of a text file of any size; null when it cannot be read. */
+export async function readTextHead(host, filePath, bytes) {
+  const r = await runHostShell(host, 'head -c "$2" <"$1"', "read-head", [filePath, String(bytes)], { timeout: 60_000 });
+  return r.code === 0 ? r.stdout : null;
+}
+
 // SAVE <file> <size of the text it had> <size of the new text>, both on stdin. Writes only over the text it
 // had, into the same file, so that its mode, owner and links stay.
 const SAVE = `t=$(mktemp) || exit 1; trap 'rm -f "$t"' EXIT

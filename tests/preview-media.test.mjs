@@ -30,9 +30,9 @@ try {
   for (const d of ["home", "m", "f"]) fs.mkdirSync(`${T}/${d}`);
   fs.writeFileSync(`${T}/m/herdr.mjs`, HERDR);
   fs.writeFileSync(`${T}/m/gpui-kit.mjs`, KIT);
-  for (const f of ["lib/hosts", "preview/error", "preview/media"]) {
+  for (const f of ["lib/hosts", "preview/error", "preview/scratch", "preview/media"]) {
     fs.writeFileSync(`${T}/m/${path.basename(f)}.mjs`, fs.readFileSync(`${root}/mod/${f}.js`, "utf8")
-      .replace(/from "(?:[./\w-]*\/)?(herdr|gpui-kit|hosts|error)(?:\.js)?"/g, 'from "./$1.mjs"'));
+      .replace(/from "(?:[./\w-]*\/)?(herdr|gpui-kit|hosts|error|scratch)(?:\.js)?"/g, 'from "./$1.mjs"'));
   }
   const { mediaPreviewer } = await import(`${T}/m/media.mjs`);
 

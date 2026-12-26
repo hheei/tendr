@@ -5,11 +5,8 @@ import { div, image } from "gpui-kit";
 import { appHome, exec, window } from "herdr";
 import { bringFile, runToFile } from "../lib/hosts.js";
 import { PreviewError } from "./error.js";
+import { scratchName } from "./scratch.js";
 
-// Herdr draws only files in its own folder, so what it shows is put there meanwhile. In layouts/,
-// because Herdr watches that: seeing the file go is what makes it drop the decoded picture (4 bytes a
-// pixel) from memory. The dot keeps it out of the list of layouts.
-const FOLDER = "layouts/.tendr-preview";
 const LIMIT = 16 * 1024 * 1024; // Herdr's own, for one picture
 const COPY_LIMIT = 64 * 1024 * 1024; // for what Quick Look turns into a picture
 
@@ -54,23 +51,20 @@ const WHY = {
 /** @type {import("./index.js").Previewer} */
 export const mediaPreviewer = {
   id: "media",
+  label: "Picture",
+  hasSource: ({ name }) => /\.svg$/i.test(name),
   matches: ({ name }) => DRAWN.test(name) || VIDEO.test(name) || (window()?.platform === "macos" && QUICK_LOOK.test(name)),
   async open(file, { onClose }) {
-    // A new name each time, or Herdr shows the picture it remembers under the old one. Quick Look needs the ending.
-    const name = `${Date.now()}-${Math.random().toString(36).slice(2)}${/\.[^.]+$/.exec(file.name)[0]}`;
-    const folder = `${appHome()}/${FOLDER}`;
-    const full = `${folder}/${name}`;
-    // Also removes what a crash left behind.
-    await exec("sh", ["-c", 'mkdir -p "$1" && find "$1" ! -type d -mmin +1440 -exec rm -f {} +', "preview", folder]);
-    onClose(() => { exec("rm", ["-f", full, `${full}.png`]).catch(() => {}); });
-
-    let shown = `${FOLDER}/${name}`;
+    const place = await scratchName(onClose);
+    const ending = /\.[^.]+$/.exec(file.name)[0]; // Quick Look needs it
+    const full = place.full + ending;
+    let shown = place.shown + ending;
     if (VIDEO.test(file.name)) {
       fail(await runToFile(file.host, full, STILL, "still", [file.path], { timeout: 60_000 }));
     } else if (QUICK_LOOK.test(file.name)) {
       fail(await bringFile(file.host, file.path, full, COPY_LIMIT));
       // It never returns for what it cannot draw.
-      await exec("qlmanage", ["-t", "-s", "1600", "-o", folder, full], { timeout: 10_000 }).catch(() => {});
+      await exec("qlmanage", ["-t", "-s", "1600", "-o", place.folder, full], { timeout: 10_000 }).catch(() => {});
       shown += ".png";
     } else if (file.host && SHRINKS.test(file.name)) {
       fail(await runToFile(file.host, full, SMALLER, "smaller", [file.path, String(LIMIT)], { timeout: 120_000 }));

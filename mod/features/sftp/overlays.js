@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, closeOverlay, shared, setShared } from "herdr";
-import { editorMenuRow } from "../../lib/launcher.js";
+import { editorMenuRow, hasOvitoRow, ovitoMenuRow } from "../../lib/launcher.js";
 
 export const HOST_PREFS_KEY = "tendr.sftp.host-prefs";
 export const SHOW_HIDDEN_KEY = "tendr.sftp.show-hidden";
@@ -76,6 +76,10 @@ export function renderSftpItemMenu(p) {
     closeOverlay(p.overlay);
     setShared(ITEM_ACTION_KEY, { slot: p.slot, name: p.name, names, dir: Boolean(p.dir), action, seq: Date.now() });
   };
+  const open = {
+    overlay: p.overlay, path: p.path, machine: p.host ?? null, isDir: Boolean(p.dir),
+    height: 30, iconSize: 14, gap: 9, rounded: 6,
+  };
   return v_flex()
     .id("tendr-sftp-item-menu")
     .w_full().p(5).gap(2).bg(t.popover)
@@ -85,17 +89,8 @@ export function renderSftpItemMenu(p) {
     .child(sftpMenuRow(t, "sftp-item-download", "mods/tendr/icons/download.svg", multi ? "Download all" : "Download", fire("download")))
     .when(!multi && Boolean(p.path), (el) => el
       .child(div().h(1).my(2).bg(t.border))
-      .child(editorMenuRow(t, {
-        id: "sftp-item-editor",
-        overlay: p.overlay,
-        path: p.path,
-        machine: p.host ?? null,
-        isDir: Boolean(p.dir),
-        height: 30,
-        iconSize: 14,
-        gap: 9,
-        rounded: 6,
-      })))
+      .child(editorMenuRow(t, { ...open, id: "sftp-item-editor" })))
+    .when(!multi && Boolean(p.path) && hasOvitoRow(open), (el) => el.child(ovitoMenuRow(t, { ...open, id: "sftp-item-ovito" })))
     .child(div().h(1).my(2).bg(t.border))
     .child(sftpMenuRow(t, "sftp-item-archive", "mods/tendr/icons/trash.svg", multi ? "Archive all" : "Archive", fire("archive"), true));
 }

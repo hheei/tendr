@@ -29,6 +29,7 @@ flowchart TD
 | `mod/lib/launcher.js` | 「Open in <app>」；用哪個 app 只看 Tendr Settings |
 | `mod/lib/popup.js` | 所有跟著游標的選單都由這裡開（測試會擋其他寫法） |
 | `mod/lib/prefs.js` | Tendr Settings 的值 |
+| `mod/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
 | `mod/preview/` | 顯示一個檔案，見[下一節](#預覽) |
 | `mod/features/files.js` | 右側 Files 面板 |
 | `mod/features/sftp/` | `index` 面板、`ops` 主機清單與檔案操作、`transfer` 複製引擎、`overlays` 選單、`icons` 圖示與大小 |
@@ -36,7 +37,7 @@ flowchart TD
 | `mod/features/skillshare/` | `index` 視窗、`model` 純運算與腳本、`loader` 讀取、`operations` 動作、`jobs` 長時間工作、`channel` 視窗間溝通 |
 | `mod/features/{tabs,pane,sidebar,settings}.js` | 分頁列、pane 頂條、側欄、設定視窗與底部列 |
 
-`mod/icons/`、`themes/` 是素材；`types/herdr.d.ts` 是 Herdr 產生的，不要手改。
+`mod/icons/`、`themes/` 是素材；`mod/vendor/` 是別人的程式碼，由 `scripts/vendor-3dmol.sh` 產生，不要手改；`types/herdr.d.ts` 是 Herdr 產生的，不要手改。
 
 ## 預覽
 
@@ -52,6 +53,9 @@ closePreview(view.preview);    // 換檔案或關面板時；讀到一半也安�
 | --- | --- |
 | `index.js` | 介面的型別、`PREVIEWERS` 清單、開啟／顯示／儲存／關閉 |
 | `media.js` | 圖片、影片、PDF。不自己解碼，見[下面](#圖片與影片借什麼來顯示) |
+| `structure.js` | 原子結構的 3D 畫面與操作，見[下面](#原子結構) |
+| `structure-model.js` | 上面用的純運算：認格式、切開每一步、讀成同一種 `Model`、投影 |
+| `scratch.js` | 顯示期間要用的暫存檔名，關閉就刪 |
 | `text.js` | 文字與程式碼，什麼都接，所以排最後 |
 | `dialog.js` | 獨立視窗（`view: "preview"`）：標題列、Cmd/Ctrl+S、Open in。SFTP 用它；別的面板呼叫 `openPreviewDialog(file)` 就有 |
 | `error.js` | `PreviewError`：丟出它，使用者會看到裡面的文字 |
@@ -87,6 +91,15 @@ Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
 
 Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫存檔），做的時候就交給 `onClose(() => …)`；讀到一半就關掉也會執行。能編輯的 previewer 另外提供 `dirty` 和 `save()`，視窗的未儲存圓點和 Cmd/Ctrl+S 就會生效；要遵守傳進來的 `editable`。
 
+檔案本身就是文字的類型，加上 `label` 和 `hasSource: () => true`，上方就會有「<label>／Text」切換；`open` 失敗時也會自動改為顯示文字。`startsAsSource` 決定一開始顯示哪個。有未儲存的修改時不能切換。
+
+### 原子結構
+
+- 讀檔用 3Dmol.js 的 parser（`mod/vendor/3dmol-parsers.js`），鍵結也是它算的。它的幾個錯處在 `structure-model.js` 修正：POSCAR 的斜晶格是轉置的、extxyz 的 `Properties` 不看、CIF 對稱會產生重複原子。
+- Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG，由遠到近疊起來；鍵和晶胞是 `paint_path`。原子比線便宜得多，所以拖動時超過 700 條鍵就先不畫。
+- 上限：8000 個原子、4 MiB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
+- 加一種格式：在 `structure-model.js` 的 `STRUCTURES` 加一行；3Dmol 有但沒有打包的，改 `scripts/vendor-3dmol.sh`。檢查放 `tests/structure.test.mjs`。
+
 ### 圖片與影片借什麼來顯示
 
 | 類型 | 由誰處理 | 顯示什麼 |
@@ -103,7 +116,7 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 
 ### 其他類型要先知道的事
 
-- **Markdown**：會取代現在的文字編輯，SFTP 就不能直接改 `.md` 了。要先決定是否做「內容／原始碼」切換。SVG 現在就是這樣：顯示圖，不顯示原始碼。
+- **Markdown**：會取代現在的文字編輯，SFTP 就不能直接改 `.md` 了。給它 `hasSource`，就能切到文字來改，SVG 就是這樣。
 - **壓縮檔、試算表這類**：在檔案所在的主機上跑指令，只取回文字結果（`runHostShell`）。`exec` 的輸出是文字，最多 8 MiB；二進位內容用 `runToFile` 寫到檔案。
 - `readRemoteText` 讀文字最多約 400 KB（SSH 主機）或 1 MiB（本機與 Herdr machine），超過會截斷或報錯。
 - `window()` 在視窗剛建立時是 `null`。

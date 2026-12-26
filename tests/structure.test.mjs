@@ -1,0 +1,130 @@
+// Reads small structures of each format with the vendored parsers, and checks atoms, bonds, cell and view.
+//   node tests/structure.test.mjs [FILE...]    reads those files too, and says what it found
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const T = fs.mkdtempSync(path.join(os.tmpdir(), "tendr-structure."));
+let m;
+try {
+  // .mjs, as the repository has no package.json that says the files are modules
+  fs.copyFileSync(`${root}/mod/vendor/3dmol-parsers.js`, `${T}/3dmol-parsers.mjs`);
+  fs.writeFileSync(`${T}/model.mjs`, fs.readFileSync(`${root}/mod/preview/structure-model.js`, "utf8").replace("../vendor/3dmol-parsers.js", "./3dmol-parsers.mjs"));
+  m = await import(`${T}/model.mjs`);
+} finally { fs.rmSync(T, { recursive: true, force: true }); }
+
+const ok = (what) => console.log(`ok   ${what}`);
+const round = (v) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "number" ? Math.round(x * 1000) / 1000 + 0 : x)));
+const sorted = (l) => l.map((x) => JSON.stringify(round(x))).sort();
+// The 12 edges of a cell, from its vectors
+const box = ([a, b, c], o = [0, 0, 0]) => {
+  const at = (i, j, k) => [0, 1, 2].map((d) => o[d] + i * a[d] + j * b[d] + k * c[d]);
+  return [0, 1].flatMap((p) => [0, 1].flatMap((q) => [[at(0, p, q), at(1, p, q)], [at(p, 0, q), at(p, 1, q)], [at(p, q, 0), at(p, q, 1)]]));
+};
+const skew = [[5, 0, 0], [1, 6, 0], [0.5, 2, 7]];
+const flat = skew.flat().join(" ");
+const water = [["O", 0, 0, 0], ["H", 0.76, 0.59, 0], ["H", -0.76, 0.59, 0]];
+const isWater = (r, what) => {
+  assert.deepEqual(round(r.atoms.map((a) => [a.elem, ...a.at])), water, what);
+  assert.deepEqual(r.bonds, [[0, 1], [0, 2]], `${what}: bonds`);
+};
+const isBox = (r, vectors, what, origin) => assert.deepEqual(sorted(r.edges), sorted(box(vectors, origin)), `${what}: cell`);
+const rows = water.map((a) => a.join(" ")).join("\n");
+
+for (const [name, kind] of Object.entries({ "POSCAR": "vasp", "CONTCAR-relaxed": "vasp", "POSCAR.01x01x01": "vasp", "a.vasp": "vasp", "a.XYZ": "xyz", "a.extxyz": "xyz", "a.cif": "cif", "a.cube": "cube", "POSCAR_gen.py": null, "a.xyz.py": null, "xyz": null, "a.md": null })) {
+  assert.equal(m.structureKind(name), kind, name);
+}
+ok("which files are structures");
+
+let r = m.readModel("xyz", `3\nwater\n${rows}\n`);
+isWater(r, "xyz"); assert.equal(r.edges.length, 0); ok("xyz");
+r = m.readModel("xyz", `3\nLattice="${flat}" Properties=species:S:1:pos:R:3 pbc="T T T"\n${rows}\n`);
+isWater(r, "extxyz"); isBox(r, skew, "extxyz"); ok("extended xyz with a skew cell");
+r = m.readModel("xyz", `3\nLattice="${flat}" Properties=id:I:1:forces:R:3:pos:R:3:species:S:1\n${water.map(([e, ...p], i) => `${i} 9 9 9 ${p.join(" ")} ${e}`).join("\n")}\n`);
+isWater(r, "other columns"); isBox(r, skew, "other columns"); ok("extended xyz with other columns");
+
+const vasp = (scale, lines, mode) => `t\n${scale}\n${skew.map((v) => v.map((x) => x / scale).join(" ")).join("\n")}\nO H\n1 2\nSelective dynamics\n${mode}\n${lines.map((l) => `${l} T T F`).join("\n")}\n`;
+r = m.readModel("vasp", vasp(2, water.map(([, ...p]) => p.map((x) => x / 2).join(" ")), "Cartesian"));
+isWater(r, "POSCAR"); isBox(r, skew, "POSCAR"); ok("POSCAR: scale, cartesian, selective dynamics");
+r = m.readModel("vasp", vasp(1, ["0 0 0", "0.5 0.5 0.5", "0 0 0.5"], "Direct"));
+assert.deepEqual(round(r.atoms.map((a) => a.at)), [[0, 0, 0], [3.25, 4, 3.5], [0.25, 1, 3.5]]); ok("POSCAR: direct, skew cell");
+
+r = m.readModel("cif", `data_nacl
+_cell_length_a 5.64
+_cell_length_b 5.64
+_cell_length_c 5.64
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_symmetry_equiv_pos_as_xyz
+'x,y,z'
+'x,y+1/2,z+1/2'
+'x+1/2,y,z+1/2'
+'x+1/2,y+1/2,z'
+'-x,-y,-z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+Na1 Na 0 0 0
+Cl1 Cl 0.5 0.5 0.5
+`);
+assert.deepEqual(r.atoms.map((a) => a.elem).sort().join(), "Cl,Cl,Cl,Cl,Na,Na,Na,Na", "the whole cell, each atom once");
+isBox(r, [[5.64, 0, 0], [0, 5.64, 0], [0, 0, 5.64]], "cif"); ok("CIF: symmetry fills the cell");
+
+const B = 0.529177;
+const cube = (v) => `a\nb\n3 1 0 0\n${v.map((x) => `10 ${x.map((y) => y / B / 10).join(" ")}`).join("\n")}\n${water.map(([e, ...p]) => `${e === "O" ? 8 : 1} 0 ${p.map((x) => x / B).join(" ")}`).join("\n")}\n1 2 3 4 5 6\n`;
+for (const v of [skew, [[5, 0, 0], [0, 6, 0], [0, 0, 7]]]) {
+  r = m.readModel("cube", cube(v));
+  isWater(r, "cube"); isBox(r, v, "cube", [B, 0, 0]);
+}
+ok("cube: atoms and cell, upright and skew");
+
+const frame = (z) => `3\nstep ${z}\n${water.map(([e, x, y]) => `${e} ${x} ${y} ${z}`).join("\n")}\n`;
+const three = frame(1) + frame(2) + frame(3);
+assert.deepEqual(m.splitFrames("xyz", three, false), [frame(1), frame(2), frame(3)]);
+assert.equal(m.splitFrames("xyz", three.trimEnd(), false).length, 3, "no newline at the end");
+assert.equal(m.splitFrames("xyz", three.trimEnd(), true).length, 2, "a last step that may be cut is left out");
+assert.equal(m.splitFrames("xyz", three.slice(0, -30), false).length, 2);
+assert.equal(m.readModel("xyz", m.splitFrames("xyz", three, false)[1]).atoms[0].at[2], 2);
+const dump = (z) => `ITEM: TIMESTEP\n${z}\nITEM: NUMBER OF ATOMS\n1\nITEM: BOX BOUNDS pp pp pp\n0 5\n0 5\n0 5\nITEM: ATOMS id type element x y z\n1 1 O 0 0 ${z}\n`;
+const steps = m.splitFrames("lammpstrj", dump(1) + dump(2), false);
+assert.deepEqual([steps.length, m.readModel("lammpstrj", steps[1]).atoms[0].at[2]], [2, 2]);
+ok("steps of a trajectory");
+
+for (const [kind, text] of [["xyz", "hello\nworld\n"], ["vasp", "INCAR\nENCUT = 400\n"], ["cif", "data_x\n_a 1\n"], ["xyz", ""]]) {
+  assert.throws(() => m.readModel(kind, m.splitFrames(kind, text, false)[0] ?? ""), undefined, `${kind}: ${text}`);
+}
+ok("what is no structure is refused");
+
+r = m.readModel("xyz", "3\n\nO 0 0 0\nO 4 0 0\nO 0 0 4\n");
+const camera = { scale: 10, x: 100, y: 100, width: 200, height: 200, bonds: true };
+const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [r.atoms.findIndex((_a, k) => { const p = m.project({ ...r, atoms: [r.atoms[k]], bonds: [] }, { ...camera, view })[0]; return Math.abs(p.x - i.x) + Math.abs(p.y - i.y) + Math.abs(p.depth - i.depth) < 1e-6; }), [Math.round(i.x), Math.round(i.y), n]]));
+assert.deepEqual([at(m.VIEWS.y)[1][0] < at(m.VIEWS.y)[0][0], at(m.VIEWS.y)[2][1] < at(m.VIEWS.y)[0][1]], [true, true], "from +y: x to the left, z up");
+assert.deepEqual([at(m.VIEWS.z)[1][0] > at(m.VIEWS.z)[0][0], at(m.VIEWS.z)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+let view = m.VIEWS.start;
+for (let i = 0; i < 1000; i++) view = m.turn(view, 0.03, -0.02);
+for (const v of [view, ...Object.values(m.VIEWS)]) {
+  assert.deepEqual(round([dot(v[0], v[0]), dot(v[1], v[1]), dot(v[2], v[2]), dot(v[0], v[1]), dot(v[1], v[2]), dot(v[2], v[0])]), [1, 1, 1, 0, 0, 0], "a turn stays a turn");
+  const [a, b, c] = v; // right-handed, or the structure would show mirrored
+  assert.equal(Math.round(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c)), 1);
+}
+const near = { atoms: [{ elem: "O", at: [0, 0, 1], radius: 1 }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
+const [before] = m.project(near, { ...camera, view: m.VIEWS.z }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.z, 0.1, 0.1) });
+assert.ok(after.x > before.x && after.y > before.y, "the near side follows the pointer");
+assert.equal(m.project(near, { ...camera, view: m.VIEWS.z, x: -50 }).length, 0, "what is outside is left out");
+ok("the view");
+
+for (const file of process.argv.slice(2)) {
+  const kind = m.structureKind(path.basename(file)), t0 = performance.now();
+  const frames = m.splitFrames(kind, fs.readFileSync(file, "utf8"), false), s = m.readModel(kind, frames[0]);
+  console.log(`${path.basename(file)}: ${frames.length} steps, ${s.atoms.length} atoms, ${s.bonds.length} bonds, ${s.edges.length ? "cell" : "no cell"}, ${Math.round(performance.now() - t0)} ms`);
+}
+console.log("PASS");

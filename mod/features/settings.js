@@ -330,6 +330,17 @@ function renderSftpSection(t) {
           context.notify();
         }),
       ),
+    ]))
+    .child(group(t, "Previews", [
+      row(
+        t,
+        "Atomic structures in 3D",
+        "Open POSCAR, XYZ, CIF and the like as atoms you can turn. Off: as text. Either way the preview can switch.",
+        toggle(t, "ts-structures-3d", prefs.structures3d, (_e, context) => {
+          setTendrPrefs({ structures3d: !prefs.structures3d });
+          context.notify();
+        }),
+      ),
     ]));
 }
 

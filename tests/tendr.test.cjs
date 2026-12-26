@@ -25,7 +25,7 @@ function node(kind = "div") {
   proxy = new Proxy(state, {
     get(target, name) {
       if (name in target) return target[name];
-      if (name === "on_click" || name === "on_mouse_down" || name === "on_mouse_up" || name === "on_hover" || name === "on_drop" || name === "on_key_down" || name === "on_mouse_down_out" || name === "on_size_change" || name === "on_scroll_wheel") {
+      if (name === "on_click" || name === "on_mouse_down" || name === "on_mouse_up" || name === "on_hover" || name === "on_drop" || name === "on_key_down" || name === "on_mouse_down_out" || name === "on_size_change" || name === "on_window_mouse_move" || name === "on_scroll_wheel") {
         return (...args) => { handlers[name + (args.length === 2 ? ":" + args[0] : "")] = args.at(-1); return proxy; };
       }
       if (name === "tooltip") return (value) => { target.tip = value; return proxy; };
@@ -232,6 +232,7 @@ const box = {
     if (args[0] === "ssh" && args[1]?.at(-1)?.includes("sftp")) {
       return { code: 0, stdout: "f\x00remote.log\x00S\x0015360\n", stderr: "@exit 0\n" };
     }
+    if (args[1]?.[2] === "read-head") return { code: 0, stdout: state.text, stderr: "" };
     if (args[0] === "od") return { code: 0, stdout: state.head, stderr: "" };
     if (args[0] === "ssh" || args[1]?.[2] === "sftp-save" || ["bring", "to-file"].includes(args[1]?.[2])) return { code: 0, stdout: "", stderr: "@exit 0\n" };
     return { code: 0, stdout: "", stderr: "" };
@@ -262,9 +263,13 @@ const bundle = [
   "lib/prefs.js",
   "lib/popup.js",
   "lib/hosts.js",
+  "lib/ovito.js",
   "lib/launcher.js",
   "preview/error.js",
+  "preview/scratch.js",
   "preview/media.js",
+  "preview/structure-model.js",
+  "preview/structure.js",
   "preview/text.js",
   "preview/index.js",
   "preview/dialog.js",
@@ -290,7 +295,12 @@ const bundle = [
   "main.js",
 ].map((rel) => stripImportsExports(path.join(modDir, rel))).join("\n");
 
-vm.runInNewContext(bundle + "\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+// Third-party, with many names of its own.
+const parsers = `const { bondLength, conversionMatrix3, elementColor, parsers } = (() => {
+${fs.readFileSync(path.join(modDir, "vendor/3dmol-parsers.js"), "utf8").replace(/^export \{[\s\S]*?\};?\s*$/m, "return { bondLength, conversionMatrix3, elementColor, parsers };")}
+})();\n`;
+
+vm.runInNewContext(parsers + bundle + "\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -1296,7 +1306,7 @@ async function main() {
     const full = `/home/user/.config/herdr-app/${shown}`;
     assert.equal(ran("bring")[1].at(-1), full, "a file on this computer is linked there");
     here.close();
-    assert.ok(calls.some((x) => x[0] === "rm" && x[1].includes(full)), "and removed when the preview closes");
+    assert.ok(full.startsWith(ran("preview-free")[1].at(-1)), "and removed when the preview closes");
     const there = await picture("judy", "b.jpg");
     assert.ok(ran("to-file")[1].includes("judy"), "one on another host is fetched over ssh");
     assert.ok(ran("to-file")[1].at(-1).includes("libwebp"), "made smaller there first");
@@ -1323,6 +1333,74 @@ async function main() {
     const pointer = await picture(null, "lfs.png");
     assert.ok(collectText(pointer.render(cx)).includes("This file cannot be shown as a picture"), "a file that only has the name of a picture says so");
     assert.equal(imageIn(pointer.render(cx)), undefined);
+
+    // Structures: in 3D or as text, and in OVITO
+    box.window.paint_path = () => node("path");
+    box.PathBuilder = { stroke: () => node("stroke") };
+    box.Background = { solid: (c) => c };
+    const each = (n, out = []) => { if (n?.kids) { out.push(n); n.kids.forEach((k) => each(k, out)); } return out; };
+    const water = "3\nstep\nO 0 0 0\nH .76 .59 0\nH -.76 .59 0\n";
+    state.text = water + water;
+    const atoms = await picture("judy", "w.xyz");
+    const scene = () => findById(atoms.render(cx), "structure-scene");
+    scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
+    const balls = () => each(scene()).filter((n) => n.kind === "image").length;
+    assert.deepEqual([balls(), each(scene()).filter((n) => n.kind === "path").length], [3, 2], "three atoms and two bonds");
+    assert.ok(collectText(atoms.render(cx)).includes("1 / 2"));
+    findById(atoms.render(cx), "structure-next").handlers.on_click(null, cx);
+    await drain();
+    assert.ok(collectText(atoms.render(cx)).includes("2 / 2"), "steps through a trajectory");
+    const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
+    scene().handlers["on_mouse_down:left"](pointer1(10), cx);
+    scene().handlers.on_window_mouse_move(pointer1(60), cx);
+    scene().handlers.on_window_mouse_move(pointer1(60, { pressed_button: undefined }), cx);
+    scene().handlers["on_mouse_down:right"](pointer1(10), cx);
+    scene().handlers.on_window_mouse_move(pointer1(5000), cx);
+    assert.equal(balls(), 0, "the right button moves it, here out of sight");
+    findById(atoms.render(cx), "structure-reset").handlers.on_click(null, cx);
+    assert.equal(balls(), 3, "Reset brings it back");
+    scene().handlers.on_scroll_wheel({ delta: { x: 0, y: 2000 }, local_position: { x: 0, y: 0 } }, cx);
+    assert.equal(balls(), 0, "zooming keeps what is under the pointer, so the middle leaves");
+    calls.length = 0;
+    findById(atoms.render(cx), "preview-ovito").handlers.on_click(null, cx);
+    await drain();
+    assert.equal(ran("ovito")[1].at(-1), "sftp://judy/srv/w.xyz", "OVITO fetches a remote file itself");
+    calls.length = 0;
+    findById(atoms.render(cx), "preview-as-text").handlers.on_click(null, cx);
+    assert.ok(ran("preview-free"), "the balls are removed");
+    await drain();
+    assert.equal(findById(atoms.render(cx), "structure-scene"), null, "the same file as text");
+    assert.equal(editors.at(-1).opts.readonly, false, "and editable");
+    atoms.preview.body.dirty = true;
+    findById(atoms.render(cx), "preview-as-structure").handlers.on_click(null, cx);
+    assert.ok(atoms.preview.body.dirty, "unsaved text is not thrown away");
+    atoms.preview.body.dirty = false;
+    findById(atoms.render(cx), "preview-as-structure").handlers.on_click(null, cx);
+    await drain();
+    assert.ok(findById(atoms.render(cx), "structure-scene"), "and back");
+    atoms.close();
+    state.text = "not a structure\n";
+    assert.equal(findById((await picture("judy", "POSCAR")).render(cx), "structure-scene"), null, "what cannot be read shows as text");
+    state.text = water;
+    box.settingsApi.setTendrPrefs({ structures3d: false });
+    const plainly = await picture("judy", "w.xyz");
+    assert.equal(findById(plainly.render(cx), "structure-scene"), null, "Settings can turn 3D off");
+    findById(plainly.render(cx), "preview-as-structure").handlers.on_click(null, cx);
+    await drain();
+    assert.ok(findById(plainly.render(cx), "structure-scene"), "the switch still offers it");
+    box.settingsApi.setTendrPrefs({ structures3d: true });
+    assert.equal(findById((await picture("judy", "notes.txt")).render(cx), "preview-bar"), null, "other files have no bar");
+    state.platform = "macos";
+    calls.length = 0;
+    state.props = { view: "launcher-menu", path: "/tmp/水 #1.cif", machine: "judy", isDir: false, overlay: "ov-menu" };
+    const menu = new box.Tendr();
+    menu.init(state.props, cx);
+    findById(menu.render(cx), "launcher-ovito").handlers.on_click(null, cx);
+    await drain();
+    assert.deepEqual(plain(calls.find((x) => x[0] === "open")[1]), ["-n", "-a", "Ovito", "--args", "sftp://judy/tmp/%E6%B0%B4%20%231.cif"]);
+    state.props = { ...state.props, path: "/tmp/a.md" };
+    assert.equal(findById(menu.render(cx), "launcher-ovito"), null);
+    state.platform = "linux";
     state.props = { view: "files", bare: true };
   }
 
