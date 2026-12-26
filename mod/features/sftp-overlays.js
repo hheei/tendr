@@ -1,15 +1,17 @@
 // @ts-check
 // Overlay popups, preview dialog, and persisted preference helpers for the SFTP panel.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, Editor, EditorState } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, Popup } from "gpui-base";
 import {
-  theme, settings, openOverlay, closeOverlay, shared, setShared, props, notify,
+  theme, settings, closeOverlay, shared, setShared, props, notify,
 } from "herdr";
 import {
-  baseName, hostKey, openExternalEditor, orderHosts, readRemoteText, reorderHostKeys, writeRemoteText,
+  baseName, readRemoteText, writeRemoteText,
 } from "./sftp-ops.js";
+import {
+  ICON, LAST_ACTION_KEY, editorLabel, editorMenuRows, lastAction, openExternalTarget,
+} from "./launcher.js";
 
-export const HOST_PICK_KEY = "tendr.sftp.host-pick";
 export const HOST_PREFS_KEY = "tendr.sftp.host-prefs";
 export const SHOW_HIDDEN_KEY = "tendr.sftp.show-hidden";
 export const ITEM_ACTION_KEY = "tendr.sftp.item-action";
@@ -52,14 +54,6 @@ export function toggleShowHidden(slot) {
   const next = { a: raw?.a !== false, b: raw?.b !== false };
   next[slot] = !next[slot];
   setShared(SHOW_HIDDEN_KEY, next);
-}
-
-export function openHostContextMenu() {
-  openOverlay({
-    mod: "tendr", kind: "popup", at: "pointer",
-    width: 196, height: 42,
-    props: { view: "sftp-host-context-menu" },
-  });
 }
 
 function sftpMenuRow(t, id, iconPath, label, onClick, danger = false) {
@@ -106,124 +100,25 @@ export function renderSftpItemMenu(p) {
       .child(sftpMenuRow(t, "sftp-item-open", p.dir ? "mods/files/folder.svg" : "mods/tendr/icons/eye.svg", "Open", fire("open")))
       .child(sftpMenuRow(t, "sftp-item-rename", "mods/tendr/icons/pencil.svg", "Rename", fire("rename"))))
     .child(sftpMenuRow(t, "sftp-item-download", "mods/tendr/icons/download.svg", multi ? "Download all" : "Download", fire("download")))
+    .when(!multi && Boolean(p.path), (el) => el
+      .child(div().h(1).my(2).bg(t.border))
+      .children(editorMenuRows(t, {
+        idPrefix: "sftp-item-editor",
+        height: 30,
+        iconSize: 14,
+        gap: 9,
+        rounded: 6,
+        onSelect: (action) => {
+          void openExternalTarget(action, {
+            path: p.path,
+            machine: p.host ?? null,
+            isDir: Boolean(p.dir),
+          });
+          closeOverlay(p.overlay);
+        },
+      })))
     .child(div().h(1).my(2).bg(t.border))
     .child(sftpMenuRow(t, "sftp-item-archive", "mods/tendr/icons/trash.svg", multi ? "Archive all" : "Archive", fire("archive"), true));
-}
-
-export function initSftpHostMenu(view) {
-  view.pressedHost = null;
-  view.hoveredHost = null;
-  view.dragOverHost = null;
-}
-
-export function renderSftpHostContextMenu(p) {
-  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-  const prefs = getHostPrefs();
-  return v_flex()
-    .id("tendr-sftp-host-context-menu")
-    .w_full().p(5).gap(2).bg(t.popover)
-    .child(sftpMenuRow(
-      t,
-      "sftp-toggle-hidden-hosts",
-      `mods/tendr/icons/${prefs.showHidden ? "eye-off" : "eye"}.svg`,
-      prefs.showHidden ? "Hide hidden" : "Show hidden",
-      () => {
-        closeOverlay(p.overlay);
-        saveHostPrefs({ ...prefs, showHidden: !prefs.showHidden });
-      },
-    ));
-}
-
-export function renderSftpHostMenu(view, p) {
-  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-  const rawHosts = Array.isArray(p.hosts) && p.hosts.length ? p.hosts : [null];
-  const prefs = getHostPrefs();
-  const hiddenSet = new Set(prefs.hidden);
-  const hosts = orderHosts(rawHosts, prefs.order, prefs.hidden, prefs.showHidden);
-  const allKeys = orderHosts(rawHosts, prefs.order, [], true).map(hostKey);
-  // Popup overlays use fit_content(true), so the root needs an explicit height
-  // for the absolute-positioned scroll container + Scrollbar to size properly.
-  const height = Math.min(320, Math.max(1, hosts.length) * 32 + 12);
-  return div()
-    .id("tendr-sftp-host-menu")
-    .w_full().h(height).relative().bg(t.popover)
-    .on_mouse_up("left", (_e, context) => {
-      if (view.pressedHost) {
-        view.pressedHost = null;
-        view.dragOverHost = null;
-        context.notify();
-      }
-    })
-    .child(v_flex()
-      .id("sftp-host-scroll")
-      .absolute().inset_0().overflow_y_scroll().p(5).gap(2)
-      .children(hosts.map((host, i) => {
-        const key = hostKey(host);
-        const active = (p.current ?? null) === (host ?? null);
-        const isHidden = hiddenSet.has(key);
-        const isHovered = view.hoveredHost === key;
-        const isDragging = view.pressedHost === key && view.dragOverHost && view.dragOverHost !== key;
-        const isDropTarget = view.pressedHost && view.pressedHost !== key && view.dragOverHost === key;
-        return h_flex()
-          .id(`sftp-pick-host-${i}`)
-          .h(30).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
-          .border_1().border_color(isDropTarget ? t.accent : SFTP_TRANSPARENT)
-          .bg(active ? t.selected : t.popover)
-          .text_size(12).text_color(t.foreground)
-          .when(isHidden || isDragging, (el) => el.opacity(0.55))
-          .hover((s) => s.bg(t.hover))
-          .on_hover((hovered, context) => {
-            if (hovered) view.hoveredHost = key;
-            else if (view.hoveredHost === key) view.hoveredHost = null;
-            if (view.pressedHost) {
-              view.dragOverHost = hovered ? key : (view.dragOverHost === key ? null : view.dragOverHost);
-            }
-            context.notify();
-          })
-          .on_mouse_down("right", (_e, context) => {
-            context.stop_propagation();
-            openHostContextMenu();
-          })
-          .on_mouse_down("left", (_e, context) => {
-            context.stop_propagation();
-            view.pressedHost = key;
-            view.dragOverHost = key;
-          })
-          .on_mouse_up("left", (_e, context) => {
-            context.stop_propagation();
-            const from = view.pressedHost;
-            view.pressedHost = null;
-            view.dragOverHost = null;
-            if (from && from !== key) {
-              saveHostPrefs({ ...prefs, order: reorderHostKeys(allKeys, from, key) });
-              context.notify();
-              return;
-            }
-            closeOverlay(p.overlay);
-            setShared(HOST_PICK_KEY, { slot: p.slot, host: host ?? null, seq: Date.now() });
-          })
-          .child(svg(`mods/workspace-chrome/${host ? "server" : "monitor"}.svg`).size(13).flex_none().text_color(t.muted))
-          .child(div().flex_1().min_w(0).truncate().child(hostLabel(host)))
-          .when(host !== null && isHovered && !view.pressedHost, (el) => el
-            .child(div()
-              .id(`sftp-hide-host-${key}`)
-              .size(20).flex_none().flex().items_center().justify_center()
-              .rounded(4).text_color(t.muted).cursor_pointer()
-              .tooltip(isHidden ? "Unhide host" : "Hide host")
-              .hover((s) => s.bg(t.raised).text_color(t.foreground))
-              .on_mouse_down("left", (_e, context) => context.stop_propagation())
-              .on_mouse_up("left", (_e, context) => context.stop_propagation())
-              .on_click((_e, context) => {
-                context.stop_propagation();
-                const nextHidden = new Set(prefs.hidden);
-                if (nextHidden.has(key)) nextHidden.delete(key);
-                else nextHidden.add(key);
-                saveHostPrefs({ ...prefs, hidden: [...nextHidden] });
-                context.notify();
-              })
-              .child(svg(`mods/tendr/icons/${isHidden ? "eye" : "eye-off"}.svg`).size(12))));
-      })))
-    .child(Scrollbar.vertical("sftp-host-scroll").absolute().inset_0());
 }
 
 function savePreview(view, cx) {
@@ -254,6 +149,7 @@ export function initSftpPreview(view, cx) {
   view.previewLoading = true;
   view.previewDirty = false;
   view.previewSaving = false;
+  view.previewEditorMenuOpen = false;
   view.previewTruncated = false;
   view.previewSavedText = null;
   const host = p.host ?? null;
@@ -297,40 +193,81 @@ export function initSftpPreview(view, cx) {
   });
 }
 
+function previewEditor() {
+  return lastAction();
+}
+
 export function renderSftpPreview(view, p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const host = p.host ?? view.previewHost ?? null;
   const filePath = p.path || view.previewPath || "";
+  const editor = previewEditor();
+  const editorName = editorLabel(editor);
   const close = () => {
     view.previewCode?.release();
     view.previewCode = null;
     closeOverlay(p.overlay);
   };
-  const openIn = (editor, label) => div()
-    .id(`sftp-preview-open-${editor}`)
-    .size(24).flex_none().flex().items_center().justify_center()
-    .rounded(5).text_color(t.muted).cursor_pointer()
-    .tooltip(`Open in ${label}`)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_click((_e, context) => {
-      context.stop_propagation();
-      context.spawn(async () => {
-        try {
-          await openExternalEditor(editor, host, filePath);
-        } catch (err) {
-          notify({ title: `Cannot open in ${label}`, body: String(err), level: "error" });
-        }
-      });
+  const editorMenu = v_flex()
+    .id("tendr-sftp-editor-menu")
+    .w(184).mt(4).p(5).gap(2)
+    .rounded(9).border_1().border_color(t.border).bg(t.popover).shadow_lg()
+    .on_mouse_down("left", (_e, context) => context.stop_propagation())
+    .on_mouse_down_out((_e, context) => {
+      view.previewEditorMenuOpen = false;
+      view.handle.focus();
+      context.notify();
     })
-    .child(svg(`mods/tendr/icons/${editor}.svg`).size(14));
+    .children(editorMenuRows(t, {
+      idPrefix: "sftp-editor",
+      height: 30,
+      iconSize: 14,
+      gap: 9,
+      rounded: 6,
+      onSelect: (id, _e, context) => {
+        setShared(LAST_ACTION_KEY, id);
+        view.previewEditorMenuOpen = false;
+        view.handle.focus();
+        context.notify();
+      },
+    }));
+  const editorButton = Popup.new(
+    "sftp-preview-editor-popup",
+    div()
+      .id("sftp-preview-open-editor")
+      .size(24).flex_none().flex().items_center().justify_center()
+      .rounded(5).text_color(t.muted).cursor_pointer()
+      .tooltip(`Open in ${editorName} · Right-click to switch`)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, context) => context.stop_propagation())
+      .on_mouse_down("right", (_e, context) => {
+        context.stop_propagation();
+        view.previewEditorMenuOpen = !view.previewEditorMenuOpen;
+        context.notify();
+      })
+      .on_click((_e, context) => {
+        context.stop_propagation();
+        context.spawn(async () => {
+          await openExternalTarget(editor, { path: filePath, machine: host, isDir: false });
+        });
+      })
+      .child(svg(ICON[editor] || ICON.vscode).size(14)),
+  ).when(Boolean(view.previewEditorMenuOpen), (el) => el.content(editorMenu));
 
   return v_flex()
     .id("tendr-sftp-preview")
-    .size_full().min_h(0).bg(t.background).text_color(t.foreground)
+    .size_full().min_h(0).rounded(11).overflow_hidden()
+    .border_1().border_color(t.border).shadow_lg()
+    .bg(t.popover).text_color(t.foreground)
     .track_focus(view.handle)
     .on_key_down((e, context) => {
       if (e.key === "escape") {
         context.stop_propagation();
+        if (view.previewEditorMenuOpen) {
+          view.previewEditorMenuOpen = false;
+          context.notify();
+          return;
+        }
         close();
       } else if ((e.key === "s" || e.key === "S") && (e.modifiers?.platform || e.modifiers?.control)) {
         context.stop_propagation();
@@ -338,26 +275,14 @@ export function renderSftpPreview(view, p) {
       }
     })
     .child(h_flex()
-      .h(42).flex_none().px(14).gap(8).items_center()
-      .bg(t.chrome).border_b(1).border_color(t.border)
-      .child(svg("mods/files/file.svg").size(14).flex_none().text_color(t.muted))
+      .id("sftp-preview-header")
+      .h(40).flex_none().px(14).gap(8).items_center()
+      .rounded_t(10).bg(t.popover).border_b(1).border_color(t.border)
+      .when(Boolean(view.previewDirty), (el) => el.child(div().id("sftp-preview-dirty").size(7).rounded(4).flex_none().bg(t.accent)))
       .child(div().font_semibold().text_size(13).child(p.name || baseName(filePath)))
-      .when(Boolean(view.previewDirty), (el) => el.child(div().size(6).rounded(3).flex_none().bg(t.accent)))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim)
         .child(`${hostLabel(host)}:${filePath}`))
-      .when(Boolean(!view.previewTruncated && (view.previewDirty || view.previewSaving)), (el) => el
-        .child(div()
-          .id("sftp-preview-save")
-          .h(22).px(8).flex_none().flex().items_center().justify_center()
-          .rounded(5).bg(t.accent).text_size(11.5).font_medium().text_color(t.background).cursor_pointer()
-          .tooltip("Save (Cmd+S)")
-          .on_click((_e, context) => {
-            context.stop_propagation();
-            savePreview(view, context);
-          })
-          .child(view.previewSaving ? "Saving…" : "Save")))
-      .child(openIn("zed", "Zed"))
-      .child(openIn("vscode", "VS Code"))
+      .child(editorButton)
       .child(div()
         .id("sftp-preview-close")
         .size(24).flex_none().flex().items_center().justify_center()

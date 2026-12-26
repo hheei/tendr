@@ -32,6 +32,8 @@ mod_src="$repo_dir/mod"
 mod_dst="$home_dir/mods/$mod"
 layout_src="$repo_dir/tendr.json"
 layout_dst="$home_dir/layouts/$layout.json"
+themes_src="$repo_dir/themes"
+themes_dst="$home_dir/themes"
 
 printf '\n  %stendr%s\n\n' "$bold" "$off"
 
@@ -51,9 +53,26 @@ else
   layout_changed=yes
 fi
 
+themes_changed=no
+themes_count=0
+if [ -d "$themes_src" ]; then
+  for tf in "$themes_src"/*.json; do
+    [ -f "$tf" ] || continue
+    themes_count=$((themes_count + 1))
+    tname=$(basename "$tf")
+    if [ ! -f "$themes_dst/$tname" ] || ! cmp -s "$tf" "$themes_dst/$tname"; then
+      themes_changed=yes
+    fi
+  done
+  if [ "$themes_count" -gt 0 ] && [ "$themes_changed" = no ]; then
+    step "themes unchanged ($themes_count) ${dim}→ $themes_dst${off}"
+  fi
+fi
+
 changes=0
 [ "$mod_changed" = yes ] && changes=$((changes + 1))
 [ "$layout_changed" = yes ] && changes=$((changes + 1))
+[ "$themes_changed" = yes ] && changes=$((changes + 1))
 if [ "$changes" -eq 0 ]; then
   exit 0
 fi
@@ -90,4 +109,18 @@ if [ "$layout_changed" = yes ]; then
   step "layout $layout $verb"
   printf '  %s→%s switch Herdr App to layout %s%s%s  %s·  herdr-app check "%s"\n\n' \
     "$dim" "$off" "$bold" "$layout" "$off" "$dim" "$mod_dst"
+fi
+
+if [ "$themes_changed" = yes ]; then
+  mkdir -p "$themes_dst"
+  updated_themes=0
+  for tf in "$themes_src"/*.json; do
+    [ -f "$tf" ] || continue
+    tname=$(basename "$tf")
+    if [ ! -f "$themes_dst/$tname" ] || ! cmp -s "$tf" "$themes_dst/$tname"; then
+      cp "$tf" "$themes_dst/$tname"
+      updated_themes=$((updated_themes + 1))
+    fi
+  done
+  step "themes synced ($updated_themes updated / $themes_count total) ${dim}→ $themes_dst${off}"
 fi

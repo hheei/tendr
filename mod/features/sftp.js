@@ -2,23 +2,27 @@
 // Dual-host SFTP / SCP file browser panel.
 // Host A is fixed to the active Space's host (clicking its badge toggles following focused terminal cwd).
 // Host B defaults to local and can switch to any known SSH host.
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { div, image, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Popup, Scrollbar } from "gpui-base";
 import {
-  spaces, panes, focused, theme, openOverlay, shared, notify, pickFolder, home,
+  spaces, panes, focused, theme, openOverlay, closeOverlay, shared, setShared, props, notify, pickFolder, home,
 } from "herdr";
 import {
-  archiveItem, baseName, discoverHosts, joinPath, listDirectory, orderHosts,
-  parentPath, pathBreadcrumbs, renameItem, resolveHostHome, resolveHostPath, transferItem,
+  archiveItem, baseName, discoverHosts, hostKey, joinPath, listDirectory, orderHosts,
+  parentPath, pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath, transferItem,
 } from "./sftp-ops.js";
+import { formatFileSize, lsColorForEntry, resolveEntryIcon } from "./sftp-icons.js";
+import { getTendrPrefs } from "./prefs.js";
 import {
-  HOST_PICK_KEY, ITEM_ACTION_KEY, SFTP_TRANSPARENT,
-  getHostPrefs, hostLabel, openHostContextMenu, showHiddenFor,
+  ITEM_ACTION_KEY, SFTP_TRANSPARENT,
+  getHostPrefs, saveHostPrefs, hostLabel, showHiddenFor,
 } from "./sftp-overlays.js";
+import { openPointerPopup } from "./popup.js";
 
 const DRAG_DELAY_MS = 180;
 const MAX_HISTORY = 30;
 const stopProp = (_e, context) => context.stop_propagation();
+export const SFTP_OVERLAY_KEY = "tendr.sftpOverlay";
 
 function activeSpaceLocation() {
   const space = spaces().find((s) => s.active);
@@ -36,7 +40,7 @@ function makePaneState(slot, host, root) {
     slot,
     host,
     root,
-    follow: slot === "a",
+    followSynced: true,
     lastFollowedCwd: root,
     history: /** @type {string[]} */ ([]),
     crumbsExpanded: false,
@@ -130,13 +134,25 @@ function promoteDragIfCrossPane(view, targetSlot) {
 
 export function initSftp(view, cx) {
   const loc = activeSpaceLocation();
+  const overlayId = /** @type {any} */ (props())?.overlay ?? null;
+  view.overlayId = overlayId;
+  if (overlayId) setShared(SFTP_OVERLAY_KEY, overlayId);
   view.handle = cx.focus_handle();
   view.panes = {
     a: makePaneState("a", loc.host, loc.cwd),
     b: makePaneState("b", null, home()),
   };
-  view.showB = false;
   view.hosts = [null];
+  view.hostMenuOpen = false;
+  view.hostFilter = "";
+  view.hostFilterInput = InputState.new({ placeholder: "Filter hosts…" });
+  view.hostFilterInput.on("change", (_e, context) => {
+    view.hostFilter = view.hostFilterInput.value();
+    context.notify();
+  });
+  view.hoveredHost = null;
+  view.pressedHost = null;
+  view.dragOverHost = null;
   view.hoveredRow = null;
   view.selection = { slot: null, names: new Set(), anchor: null };
   view.renaming = null;
@@ -145,9 +161,10 @@ export function initSftp(view, cx) {
   view.drag = null;
   view.dropTarget = null;
   view.busy = null;
-  // Baseline seq counters to any persisted shared() values so reloading the mod
-  // never replays a stale host-pick or item-action command from shared.json.
-  view.lastHostPickSeq = Number(/** @type {any} */ (shared(HOST_PICK_KEY))?.seq) || 0;
+  /** @type {Map<string, { total: number, nonHidden: number }>} */
+  view.dirCounts = new Map();
+  // Baseline seq counter to any persisted shared() value so reloading the mod
+  // never replays a stale item-action command from shared.json.
   view.lastItemActionSeq = Number(/** @type {any} */ (shared(ITEM_ACTION_KEY))?.seq) || 0;
 
   // Promote pendingDrag -> drag after a short hold delay so normal clicks never flicker.
@@ -207,6 +224,7 @@ export function initSftp(view, cx) {
 
   loadHosts(view, cx);
   refreshPane(view, "a", cx, { notifyNow: false });
+  refreshPane(view, "b", cx, { notifyNow: false });
 }
 
 function loadHosts(view, cx) {
@@ -268,6 +286,7 @@ function switchPaneHost(view, slot, nextHost, cx, { notifyNow = true } = {}) {
       const entries = await listDirectory(nextHost, nextRoot);
       if (p.seq !== seq) return;
       p.entries = entries;
+      recordDirCount(view, nextHost, nextRoot, entries);
       p.error = null;
     } catch (err) {
       if (p.seq === seq) p.error = String(err);
@@ -292,6 +311,7 @@ function refreshPane(view, slot, cx, { notifyNow = true } = {}) {
       const entries = await listDirectory(p.host, p.root);
       if (p.seq !== seq) return;
       p.entries = entries;
+      recordDirCount(view, p.host, p.root, entries);
       p.error = null;
     } catch (err) {
       if (p.seq === seq) p.error = String(err);
@@ -311,7 +331,7 @@ function openEntry(view, slot, entry, cx, { notifyNow = true } = {}) {
     navigatePane(view, slot, abs, cx, { notifyNow });
   } else {
     openOverlay({
-      mod: "tendr", kind: "dialog", width: 760, height: 560,
+      mod: "tendr", kind: "dialog", frame: "none", width: 760, height: 560,
       props: { view: "sftp-preview", host: p.host, path: abs, name: entry.name },
     });
   }
@@ -369,31 +389,31 @@ function archiveEntries(view, slot, names, cx) {
   });
 }
 
-function openDirMenu(slot) {
-  openOverlay({
-    mod: "tendr", kind: "popup", at: "pointer",
+function openDirMenu(slot, event) {
+  openPointerPopup({
+    mod: "tendr",
     width: 196, height: 42,
     props: { view: "sftp-dir-menu", slot, showHidden: showHiddenFor(slot) },
-  });
+  }, event);
 }
 
-function openItemMenu(view, slot, entry) {
+function openItemMenu(view, slot, entry, event) {
+  const p = view.panes[slot];
   const multi = isSelected(view, slot, entry.name) && view.selection.names.size > 1;
   const names = multi ? [...view.selection.names] : [entry.name];
-  openOverlay({
-    mod: "tendr", kind: "popup", at: "pointer",
-    width: 184, height: multi ? 84 : 146,
-    props: { view: "sftp-item-menu", slot, name: entry.name, names, dir: entry.dir },
-  });
-}
-
-function syncHostPick(view, cx) {
-  const pick = /** @type {{ slot?: string, host?: string | null, seq?: number } | undefined} */ (shared(HOST_PICK_KEY));
-  if (!pick || !pick.seq || pick.seq <= view.lastHostPickSeq) return;
-  view.lastHostPickSeq = pick.seq;
-  if (pick.slot === "b") {
-    switchPaneHost(view, "b", pick.host ?? null, cx, { notifyNow: false });
-  }
+  openPointerPopup({
+    mod: "tendr",
+    width: 192, height: multi ? 84 : 249,
+    props: {
+      view: "sftp-item-menu",
+      slot,
+      host: p.host,
+      path: joinPath(p.root, entry.name),
+      name: entry.name,
+      names,
+      dir: entry.dir,
+    },
+  }, event);
 }
 
 function syncItemAction(view, cx) {
@@ -410,6 +430,7 @@ function syncItemAction(view, cx) {
   } else if (act.action === "rename") {
     view.renaming = { slot, name: entry.name };
     view.renameInput.set_value(entry.name);
+    view.renameInput.focus();
   } else if (act.action === "download") {
     downloadItems(view, slot, names.map((n) => joinPath(p.root, n)), cx);
   } else if (act.action === "archive") {
@@ -432,9 +453,11 @@ function syncAutoFollow(view, cx) {
     refreshPane(view, "a", cx, { notifyNow: false });
     return;
   }
-  // When follow is enabled, track focused terminal pane switches and `cd` changes.
-  if (a.follow && loc.cwd && loc.cwd !== a.lastFollowedCwd) {
+  // When follow is enabled in Tendr Settings, track focused terminal pane switches and `cd` changes.
+  const follow = getTendrPrefs().sftpFollowTerminal;
+  if (follow && loc.cwd && (loc.cwd !== a.lastFollowedCwd || loc.cwd !== a.root && !a.followSynced)) {
     a.lastFollowedCwd = loc.cwd;
+    a.followSynced = true;
     if (loc.cwd !== a.root) {
       const prev = a.root;
       a.root = loc.cwd;
@@ -444,6 +467,8 @@ function syncAutoFollow(view, cx) {
       clearSelection(view, "a");
       refreshPane(view, "a", cx, { notifyNow: false });
     }
+  } else if (!follow) {
+    a.followSynced = false;
   }
 }
 
@@ -478,12 +503,18 @@ function pathBarButton(t, id, tip, child, onClick) {
     .child(child);
 }
 
+export function closeSftp(view) {
+  if (view?.overlayId && shared(SFTP_OVERLAY_KEY) === view.overlayId) {
+    setShared(SFTP_OVERLAY_KEY, null);
+  }
+}
+
 function headerIconButton(t, id, iconName, tip, active, onClick) {
   return div()
     .id(id)
     .size(24).flex_none().flex().items_center().justify_center()
     .rounded(5).cursor_pointer()
-    .bg(active ? t.selected : t.background)
+    .bg(active ? t.selected : SFTP_TRANSPARENT)
     .text_color(active ? t.foreground : t.muted)
     .tooltip(tip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -492,8 +523,26 @@ function headerIconButton(t, id, iconName, tip, active, onClick) {
     .child(svg(`mods/tendr/icons/${iconName}.svg`).size(13));
 }
 
+function recordDirCount(view, host, dirPath, entries) {
+  const nonHidden = entries.filter((e) => !e.name.startsWith(".")).length;
+  view.dirCounts.set(`${hostKey(host)}:${dirPath}`, { total: entries.length, nonHidden });
+}
+
+function yaziLinemode(view, slot, entry, prefs) {
+  const p = view.panes[slot];
+  if (entry.dir) {
+    if (!prefs.sftpDirCounts) return "";
+    const abs = joinPath(p.root, entry.name);
+    const cached = view.dirCounts.get(`${hostKey(p.host)}:${abs}`);
+    if (!cached) return "";
+    return String(showHiddenFor(slot) ? cached.total : cached.nonHidden);
+  }
+  return formatFileSize(entry.size);
+}
+
 function renderRows(view, slot, t) {
   const p = view.panes[slot];
+  const prefs = getTendrPrefs();
   const list = visibleEntries(p);
   const dragBg = /** @type {import("gpui-kit").Color} */ (`${t.accent}28`);
   const dropBg = /** @type {import("gpui-kit").Color} */ (`${t.accent}18`);
@@ -532,12 +581,12 @@ function renderRows(view, slot, t) {
       : h_flex()
         .id(`sftp-item-${slot}-${entry.name}`)
         .h_full().gap(7).min_w(0).items_center()
-        .on_mouse_down("right", (_e, context) => {
+        .on_mouse_down("right", (e, context) => {
           context.stop_propagation();
-          openItemMenu(view, slot, entry);
+          openItemMenu(view, slot, entry, e);
         })
-        .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(isDraggingSelf ? t.accent : t.muted))
-        .child(div().min_w(0).truncate().child(entry.name))
+        .child(image(resolveEntryIcon(entry)).size(15).flex_none())
+        .child(div().min_w(0).truncate().text_color(isDraggingSelf ? t.accent : prefs.sftpLsColors ? lsColorForEntry(entry, t) : t.foreground).child(entry.name))
         .when(isDraggingSelf, (el) => el.child(div().text_size(10).text_color(t.accent)
           .child(view.drag.names.length > 1 ? `↗${view.drag.names.length}` : "↗")));
 
@@ -578,7 +627,7 @@ function renderRows(view, slot, t) {
         const plain = !mods?.shift && !mods?.platform && !mods?.control;
         const keepMulti = plain && isSelected(view, slot, entry.name) && view.selection.names.size > 1;
         if (!keepMulti) updateSelection(view, slot, entry.name, mods);
-        if (view.showB && plain) {
+        if (plain) {
           const dragNames = isSelected(view, slot, entry.name) && view.selection.names.size > 0
             ? [...view.selection.names]
             : [entry.name];
@@ -603,10 +652,16 @@ function renderRows(view, slot, t) {
       .when(!isRenaming, (el) => el.child(div()
         .id(`sftp-space-${slot}-${entry.name}`)
         .flex_1().h_full().min_w(8)
-        .on_mouse_down("right", (_e, context) => {
+        .on_mouse_down("right", (e, context) => {
           context.stop_propagation();
-          openDirMenu(slot);
+          openDirMenu(slot, e);
         })))
+      .when(!showHoverActions && !isRenaming, (el) => {
+        const meta = yaziLinemode(view, slot, entry, prefs);
+        return meta
+          ? el.child(div().flex_none().text_size(11).text_color(t.dim).child(meta))
+          : el;
+      })
       .when(showHoverActions && !entry.dir, (el) => el
         .child(iconAction(t, `sftp-preview-${slot}-${entry.name}`, "eye", "Preview", (context) => {
           openEntry(view, slot, entry, context);
@@ -672,6 +727,14 @@ function renderBreadcrumbs(view, slot, p, t) {
   return items;
 }
 
+function closeHostDropdown(view) {
+  view.hostMenuOpen = false;
+  view.hostFilter = "";
+  view.pressedHost = null;
+  view.dragOverHost = null;
+  view.hoveredHost = null;
+}
+
 function renderHostPane(view, slot, t) {
   const p = view.panes[slot];
   const scrollId = `sftp-tree-${slot}`;
@@ -726,6 +789,7 @@ function renderHostPane(view, slot, t) {
         p.editingPath = true;
         p.pathHovered = false;
         p.pathInput.set_value(p.root || "/");
+        p.pathInput.focus();
         context.notify();
       })
       .child(crumbStrip)
@@ -741,67 +805,196 @@ function renderHostPane(view, slot, t) {
           pathBarButton(t, `sftp-up-${slot}`, "Parent directory", "↑", (context) => navigatePane(view, slot, parentPath(p.root), context)),
         )));
 
-  // Host A badge toggles following focused terminal cwd; Host B badge opens SSH host picker.
+function renderHostDropdown(view, t) {
+  const rawHosts = view.hosts.length ? view.hosts : [null];
+  const prefs = getHostPrefs();
+  const hiddenSet = new Set(prefs.hidden);
+  const allOrdered = orderHosts(rawHosts, prefs.order, prefs.hidden, prefs.showHidden);
+  const allKeys = orderHosts(rawHosts, prefs.order, [], true).map(hostKey);
+  const q = String(view.hostFilter || "").trim().toLowerCase();
+  const hosts = q ? allOrdered.filter((h) => hostLabel(h).toLowerCase().includes(q)) : allOrdered;
+  const current = view.panes.b.host ?? null;
+  const hiddenCount = prefs.hidden.filter((k) => allKeys.includes(k)).length;
+  const showSearch = allOrdered.length > 6 || Boolean(q);
+  const listHeight = Math.min(248, Math.max(1, hosts.length) * 30 + 8);
+
+  return v_flex()
+    .id("tendr-sftp-host-menu")
+    .w(224).mt(4)
+    .rounded(9).border_1().border_color(t.border).bg(t.popover).shadow_lg()
+    .on_mouse_down("left", stopProp)
+    .on_mouse_down_out((_e, context) => {
+      closeHostDropdown(view);
+      view.handle.focus();
+      context.notify();
+    })
+    .on_mouse_up("left", (_e, context) => {
+      if (view.pressedHost) {
+        view.pressedHost = null;
+        view.dragOverHost = null;
+        context.notify();
+      }
+    })
+    .on_scroll_wheel((_e, context) => context.stop_propagation())
+    .when(showSearch, (el) => el.child(
+      div()
+        .px(8).py(7).border_b(1).border_color(t.border)
+        .child(
+          div()
+            .id("sftp-host-filter")
+            .h(26).px(8).flex().items_center()
+            .rounded(6).border_1().border_color(t.border).bg(t.background)
+            .child(Input.new(view.hostFilterInput).h_full().text_size(12).text_color(t.foreground)),
+        ),
+    ))
+    .child(
+      v_flex()
+        .id("sftp-host-scroll")
+        .w_full().max_h(listHeight).overflow_y_scrollbar().p(4).gap(2)
+        .when(hosts.length === 0, (el) => el.child(
+          div().py(10).text_center().text_size(12).text_color(t.dim).child("No matching hosts"),
+        ))
+        .children(hosts.map((host, i) => {
+          const key = hostKey(host);
+          const active = current === (host ?? null);
+          const isHidden = hiddenSet.has(key);
+          const isHovered = view.hoveredHost === key;
+          const isDragging = view.pressedHost === key && view.dragOverHost && view.dragOverHost !== key;
+          const isDropTarget = view.pressedHost && view.pressedHost !== key && view.dragOverHost === key;
+          return h_flex()
+            .id(`sftp-pick-host-${i}`)
+            .h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
+            .border_1().border_color(isDropTarget ? t.accent : SFTP_TRANSPARENT)
+            .bg(active ? t.selected : SFTP_TRANSPARENT)
+            .text_size(12).text_color(active ? t.foreground : t.muted)
+            .when(isHidden || isDragging, (el) => el.opacity(0.55))
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_hover((hovered, context) => {
+              const prevHovered = view.hoveredHost;
+              const prevDragOver = view.dragOverHost;
+              if (hovered) view.hoveredHost = key;
+              else if (view.hoveredHost === key) view.hoveredHost = null;
+              if (view.pressedHost) {
+                view.dragOverHost = hovered ? key : (view.dragOverHost === key ? null : view.dragOverHost);
+              }
+              if (view.hoveredHost !== prevHovered || view.dragOverHost !== prevDragOver) {
+                context.notify();
+              }
+            })
+            .on_mouse_down("left", (_e, context) => {
+              context.stop_propagation();
+              view.pressedHost = key;
+              view.dragOverHost = key;
+            })
+            .on_mouse_up("left", (_e, context) => {
+              context.stop_propagation();
+              const from = view.pressedHost;
+              view.pressedHost = null;
+              view.dragOverHost = null;
+              if (from && from !== key) {
+                saveHostPrefs({ ...prefs, order: reorderHostKeys(allKeys, from, key) });
+                context.notify();
+                return;
+              }
+              closeHostDropdown(view);
+              view.handle.focus();
+              switchPaneHost(view, "b", host ?? null, context);
+            })
+            .child(svg(`mods/workspace-chrome/${host ? "server" : "monitor"}.svg`).size(13).flex_none().text_color(active ? t.accent : t.dim))
+            .child(div().flex_1().min_w(0).truncate().child(hostLabel(host)))
+            .when(active && !isHovered, (el) => el.child(div().size(5).flex_none().rounded_full().bg(t.accent)))
+            .when(host !== null && isHovered && !view.pressedHost, (el) => el.child(
+              div()
+                .id(`sftp-hide-host-${key}`)
+                .size(20).flex_none().flex().items_center().justify_center()
+                .rounded(4).text_color(t.muted).cursor_pointer()
+                .tooltip(isHidden ? "Unhide host" : "Hide host")
+                .hover((s) => s.bg(t.raised).text_color(t.foreground))
+                .on_mouse_down("left", stopProp)
+                .on_mouse_up("left", stopProp)
+                .on_click((_e, context) => {
+                  context.stop_propagation();
+                  const nextHidden = new Set(prefs.hidden);
+                  if (nextHidden.has(key)) nextHidden.delete(key);
+                  else nextHidden.add(key);
+                  saveHostPrefs({ ...prefs, hidden: [...nextHidden] });
+                  context.notify();
+                })
+                .child(svg(`mods/tendr/icons/${isHidden ? "eye" : "eye-off"}.svg`).size(12)),
+            ));
+        })),
+    )
+    .when(hiddenCount > 0 || prefs.showHidden, (el) => el.child(
+      h_flex()
+        .id("sftp-toggle-hidden-hosts")
+        .h(28).px(10).gap(6).items_center().cursor_pointer()
+        .border_t(1).border_color(t.border)
+        .text_size(11.5).text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", stopProp)
+        .on_click((_e, context) => {
+          context.stop_propagation();
+          saveHostPrefs({ ...prefs, showHidden: !prefs.showHidden });
+          context.notify();
+        })
+        .child(svg(`mods/tendr/icons/${prefs.showHidden ? "eye-off" : "eye"}.svg`).size(12).flex_none())
+        .child(prefs.showHidden ? "Hide hidden hosts" : `Show hidden (${hiddenCount})`),
+    ));
+}
+
+  // Host A follows the active Space's host (follow-cwd toggle lives in Tendr Settings); Host B opens anchored host dropdown.
+  const followTerminal = getTendrPrefs().sftpFollowTerminal;
   const hostBadge = slot === "a"
     ? h_flex()
       .id("sftp-host-a")
-      .px(7).py(2).gap(5).items_center().rounded(5).flex_none().cursor_pointer()
+      .h(24).px(8).gap(6).items_center().rounded(6).flex_none()
       .bg(t.raised).border_1().border_color(t.border)
-      .text_size(11).font_medium().text_color(t.foreground)
-      .tooltip(p.follow ? "Following terminal cwd · Click to unfollow" : "Not following terminal · Click to follow")
-      .hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stopProp)
-      .on_click((_e, context) => {
-        context.stop_propagation();
-        p.follow = !p.follow;
-        if (p.follow) {
-          const loc = activeSpaceLocation();
-          p.lastFollowedCwd = loc.cwd;
-          if (loc.cwd && loc.cwd !== p.root) {
-            navigatePane(view, "a", loc.cwd, context);
-            return;
-          }
-        }
-        context.notify();
-      })
-      .child(div().size(5).rounded(3).bg(p.follow ? t.accent : t.dim))
+      .text_size(11.5).font_medium().text_color(t.foreground)
+      .tooltip(followTerminal
+        ? "Following focused terminal cwd · Configure in Tendr Settings"
+        : "Not following terminal cwd · Configure in Tendr Settings")
+      .child(svg(`mods/workspace-chrome/${p.host ? "server" : "monitor"}.svg`).size(12).flex_none().text_color(followTerminal ? t.accent : t.dim))
       .child(hostLabel(p.host))
-    : div()
-      .id("sftp-host-b")
-      .px(7).py(2).rounded(5).flex_none().cursor_pointer()
-      .bg(t.raised).border_1().border_color(t.border)
-      .text_size(11).font_medium().text_color(t.foreground)
-      .tooltip("Switch Host B")
-      .hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stopProp)
-      .on_mouse_down("right", (_e, context) => {
-        context.stop_propagation();
-        openHostContextMenu();
-      })
-      .on_click((_e, context) => {
-        context.stop_propagation();
-        const hosts = view.hosts.length ? view.hosts : [null];
-        const prefs = getHostPrefs();
-        const visibleCount = orderHosts(hosts, prefs.order, prefs.hidden, prefs.showHidden).length;
-        const height = Math.min(320, Math.max(1, visibleCount) * 32 + 12);
-        openOverlay({
-          mod: "tendr", kind: "popup", at: "pointer",
-          width: 224, height,
-          props: { view: "sftp-host-menu", slot: "b", current: p.host, hosts, height },
-        });
-      })
-      .child(hostLabel(p.host));
+    : Popup.new(
+      "sftp-host-b-popup",
+      h_flex()
+        .id("sftp-host-b")
+        .h(24).px(8).gap(6).items_center().rounded(6).flex_none().cursor_pointer()
+        .bg(t.raised).border_1().border_color(view.hostMenuOpen ? t.accent : t.border)
+        .text_size(11.5).font_medium().text_color(t.foreground)
+        .tooltip("Switch Host B")
+        .hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", stopProp)
+        .on_click((_e, context) => {
+          context.stop_propagation();
+          if (view.hostMenuOpen) {
+            closeHostDropdown(view);
+            view.handle.focus();
+          } else {
+            view.hostMenuOpen = true;
+            view.hostFilter = "";
+            view.hostFilterInput.set_value("");
+            if (view.hosts.length > 6) view.hostFilterInput.focus();
+          }
+          context.notify();
+        })
+        .child(svg(`mods/workspace-chrome/${p.host ? "server" : "monitor"}.svg`).size(12).flex_none().text_color(t.muted))
+        .child(hostLabel(p.host))
+        .child(svg("mods/workspace-chrome/chevron-down.svg").size(11).flex_none().text_color(t.dim)),
+    ).when(view.hostMenuOpen, (el) => el.content(renderHostDropdown(view, t)));
 
-  const subHeader = h_flex()
-    .h(34).flex_none().px(8).gap(6).items_center()
-    .bg(t.chrome).border_b(1).border_color(t.border)
-    .child(pathBox)
-    .child(hostBadge);
+  const paneHeader = h_flex()
+    .id(`sftp-pane-header-${slot}`)
+    .h(36).flex_none().px(12).gap(8).items_center()
+    .bg(t.popover).border_b(1).border_color(t.border)
+    .on_mouse_down("left", stopProp)
+    .child(hostBadge)
+    .child(pathBox);
 
   const body = div()
     .id(`sftp-drop-${slot}`)
     .flex_1().min_h(0).relative()
-    .border_1().border_color(isDropPane ? t.accent : SFTP_TRANSPARENT)
+    .border_1().border_color(isDropPane ? t.done : SFTP_TRANSPARENT)
     .on_hover((hovered, context) => {
       promoteDragIfCrossPane(view, slot);
       if (!view.drag || view.drag.from === slot) return;
@@ -811,14 +1004,15 @@ function renderHostPane(view, slot, t) {
       }
     })
     .on_mouse_down("left", (_e, context) => {
+      context.stop_propagation();
       if (view.selection.slot === slot) {
         clearSelection(view, slot);
         context.notify();
       }
     })
-    .on_mouse_down("right", (_e, context) => {
+    .on_mouse_down("right", (e, context) => {
       context.stop_propagation();
-      openDirMenu(slot);
+      openDirMenu(slot, e);
     })
     .on_mouse_up("left", (_e, context) => {
       finishDrag(view, slot, p.root, context);
@@ -827,7 +1021,7 @@ function renderHostPane(view, slot, t) {
       if (!e?.paths?.length) return;
       runTransfer(view, null, e.paths, p.host, p.root, slot, context);
     })
-    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().p(5)
+    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().px(6).pt(6).pb(view.selection.names.size > 0 || view.busy ? 56 : 10)
       .children(renderRows(view, slot, t))
       .when(Boolean(p.error) || !shownEntries.length, (el) =>
         el.child(div().p(8).text_size(12).text_color(t.dim)
@@ -836,26 +1030,42 @@ function renderHostPane(view, slot, t) {
 
   return v_flex()
     .id(`sftp-pane-${slot}`)
-    .flex_1().min_h(0)
-    .child(subHeader)
+    .flex_1().h_full().min_w(0).min_h(0)
+    .child(paneHeader)
     .child(body);
 }
 
 export function renderSftp(view, cx) {
-  syncHostPick(view, cx);
   syncItemAction(view, cx);
   syncAutoFollow(view, cx);
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+  const overlayId = /** @type {any} */ (props())?.overlay ?? view.overlayId ?? null;
+  if (overlayId) view.overlayId = overlayId;
+
+  const selSlot = view.selection.slot;
+  const selCount = selSlot ? view.selection.names.size : 0;
+  const canTransfer = Boolean(selSlot && selCount > 0 && !view.busy);
+  const dstSlot = selSlot === "a" ? "b" : "a";
+  const dstHostLabel = hostLabel(view.panes[dstSlot].host);
+  const transferLabel = selSlot === "a" ? `→ Copy to ${dstHostLabel}` : `← Copy to ${dstHostLabel}`;
+  const showFloatingBar = Boolean(view.busy) || selCount > 0;
 
   return v_flex()
     .id("sftp")
-    .size_full().min_h(0).rounded(10).overflow_hidden()
-    .bg(t.background).border_1().border_color(t.border)
+    .relative()
+    .size_full().min_h(0).rounded(11).overflow_hidden()
+    .border_1().border_color(t.border)
+    .when(Boolean(overlayId), (el) => el.shadow_lg())
+    .bg(t.popover)
     .text_color(t.foreground).text_size(12.5)
     .track_focus(view.handle)
     .on_key_down((e, context) => {
       if (e.key !== "escape") return;
       let changed = false;
+      if (view.hostMenuOpen) {
+        closeHostDropdown(view);
+        changed = true;
+      }
       if (view.renaming) {
         view.renaming = null;
         changed = true;
@@ -870,6 +1080,10 @@ export function renderSftp(view, cx) {
           changed = true;
         }
       }
+      if (!changed && view.selection.names.size > 0) {
+        clearSelection(view);
+        changed = true;
+      }
       if (changed) {
         view.handle.focus();
         context.stop_propagation();
@@ -880,33 +1094,86 @@ export function renderSftp(view, cx) {
       if (resetDrag(view).wasDragging) context.notify();
     })
     .child(h_flex()
-      .h(42).flex_none().px(12).gap(6).items_center()
-      .border_b(1).border_color(t.border)
-      .child(div().font_semibold().child("Sftp"))
+      .h(32).flex_none().px(12).gap(7).items_center()
+      .rounded_t(10)
+      .bg(t.popover)
+      .child(div().size(6).rounded_full().flex_none().bg(t.done))
+      .child(div().text_size(11.5).font_semibold().text_color(t.muted).child("SFTP"))
       .child(div().flex_1())
       .child(headerIconButton(t, "sftp-refresh", "refresh", "Refresh", false, (_e, context) => {
         loadHosts(view, context);
         refreshPane(view, "a", context);
-        if (view.showB) refreshPane(view, "b", context);
+        refreshPane(view, "b", context);
       }))
-      .child(headerIconButton(
-        t, "sftp-toggle-b", "split-hosts",
-        view.showB ? "Single host" : "Compare two hosts",
-        view.showB,
-        (_e, context) => {
-          view.showB = !view.showB;
-          if (view.showB && !view.panes.b.entries.length) refreshPane(view, "b", context);
-          context.notify();
-        },
+      .when(Boolean(overlayId), (el) => el.child(
+        div()
+          .id("sftp-close")
+          .size(24).flex_none().flex().items_center().justify_center()
+          .rounded(5).cursor_pointer()
+          .bg(SFTP_TRANSPARENT).text_color(t.muted)
+          .tooltip("Close Sftp")
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", stopProp)
+          .on_click((_e, context) => {
+            context.stop_propagation();
+            if (shared(SFTP_OVERLAY_KEY) === overlayId) setShared(SFTP_OVERLAY_KEY, null);
+            closeOverlay(overlayId);
+          })
+          .child(svg("mods/pane/close.svg").size(13)),
       )))
-    .child(renderHostPane(view, "a", t))
-    .when(view.showB, (el) => el
-      .child(div().h(1).flex_none().bg(t.border))
+    .child(div()
+      .id("sftp-panes")
+      .flex().flex_row().items_stretch().flex_1().w_full().min_w(0).min_h(0)
+      .child(renderHostPane(view, "a", t))
+      .child(div().w(1).h_full().flex_none().bg(t.border))
       .child(renderHostPane(view, "b", t)))
-    .when(Boolean(view.busy), (el) => el
-      .child(h_flex()
-        .h(26).flex_none().px(10).items_center()
-        .bg(t.raised).border_t(1).border_color(t.border)
-        .text_size(11).text_color(t.muted)
-        .child(view.busy)));
+    .when(showFloatingBar, (el) => el.child(
+      div()
+        .absolute().bottom(14).left_0().right_0()
+        .flex().justify_center()
+        .child(
+          h_flex()
+            .id("sftp-floating-bar")
+            .h(34).px(10).gap(8).items_center()
+            .rounded(999).bg(t.raised).border_1().border_color(t.border).shadow_lg()
+            .on_mouse_down("left", stopProp)
+            .when(Boolean(view.busy), (bar) => bar
+              .child(div().size(6).rounded_full().flex_none().bg(t.done))
+              .child(div().text_size(11.5).text_color(t.foreground).child(view.busy)))
+            .when(!view.busy && selCount > 0, (bar) => bar
+              .child(div().pl(2).text_size(11.5).text_color(t.muted).child(`${selCount} selected`))
+              .when(canTransfer, (b) => b.child(
+                div()
+                  .id("sftp-transfer-btn")
+                  .px(10).h(24).flex_none().flex().items_center().rounded(999)
+                  .bg(t.done).text_color(t.accent_foreground).text_size(11.5).font_semibold().cursor_pointer()
+                  .hover((s) => s.opacity(0.9))
+                  .on_mouse_down("left", stopProp)
+                  .on_click((_e, context) => {
+                    context.stop_propagation();
+                    const srcPane = view.panes[selSlot];
+                    const dstPane = view.panes[dstSlot];
+                    const paths = Array.from(view.selection.names).map((n) => joinPath(srcPane.root, n));
+                    clearSelection(view, selSlot);
+                    runTransfer(view, srcPane.host, paths, dstPane.host, dstPane.root, dstSlot, context);
+                  })
+                  .child(transferLabel),
+              ))
+              .child(
+                div()
+                  .id("sftp-clear-sel")
+                  .size(20).flex_none().flex().items_center().justify_center()
+                  .rounded(999).cursor_pointer().text_color(t.dim)
+                  .tooltip("Clear selection")
+                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .on_mouse_down("left", stopProp)
+                  .on_click((_e, context) => {
+                    context.stop_propagation();
+                    clearSelection(view);
+                    context.notify();
+                  })
+                  .child(svg("mods/pane/close.svg").size(11)),
+              )),
+        ),
+    ));
 }

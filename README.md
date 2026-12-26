@@ -10,7 +10,7 @@ A single custom Mod (`mod/`) and static personal layout (`tendr.json`) for [Herd
 ### Features
 
 - **Pane Header** (`features/pane.js` + `features/launcher.js`): Herdr's `pane` header cloned with a hover project launcher icon to the left of the pane controls (left click opens that pane's `cwd` in VS Code, Zed, or Finder / File Manager; right click changes the default).
-- **Tab Bar** (`features/tabs.js`): Herdr's `tabs` cloned with the **Sftp** panel toggle beside Files and Changes.
+- **Tab Bar** (`features/tabs.js`) places **Sftp** and the optional **Skills** button beside Files and Changes.
 - **SFTP Panel** (`features/sftp.js` + `features/sftp-ops.js`): Dual-host SFTP/SCP browser (Host B collapsed by default so Host A doubles as a Files browser; expandable for Host A ↔ Host B drag-and-drop via `scp -3`, OS drag-in upload, clickable path input, and `~/.ssh/config` host switcher).
 
 ## Quick install
@@ -34,6 +34,12 @@ Switch Herdr App to the `tendr` layout:
 ~~~sh
 herdr-app do layout.switch '{"name":"tendr"}'
 ~~~
+
+### Skillshare
+
+Skillshare UI is bundled directly inside Tendr (`mod/features/skillshare/`) and opens as a floating window (`860 × 580`, styled to match SFTP) from the top-right **Skills** button. Each machine you manage only needs the `skillshare` CLI.
+
+**Skills** follows the active space and machine, supports both native `.skillshare/config.yaml` projects and global `projects:` targets (with a dedicated **Projects** tab, `All / Project / Global` scope switcher, and read-only T3 Code project auto-detection with one-click local registration), and hides hosts without `skillshare` installed in **Machines**.
 
 ## Repository layout
 

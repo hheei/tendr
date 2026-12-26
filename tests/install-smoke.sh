@@ -11,9 +11,11 @@ cp "$repo/scripts/install.sh" "$tmp/repo/scripts/install.sh"
 cp "$repo/scripts/tui.sh" "$tmp/repo/scripts/tui.sh"
 cp "$repo/tendr.json" "$tmp/repo/tendr.json"
 cp -R "$repo/mod" "$tmp/repo/mod"
+cp -R "$repo/themes" "$tmp/repo/themes"
 
 install() { sh "$tmp/repo/scripts/install.sh" --yes "$@" >/dev/null; }
 layout="$HERDR_APP_HOME/layouts/tendr.json"
+theme="$HERDR_APP_HOME/themes/tendr-abyss.json"
 
 # Without a terminal and without --yes it reports and writes nothing.
 out=$(sh "$tmp/repo/scripts/install.sh" 2>&1 || true)
@@ -26,11 +28,16 @@ install
 [ -f "$HERDR_APP_HOME/mods/tendr/features/launcher.js" ]
 [ -f "$layout" ]
 cmp -s "$tmp/repo/tendr.json" "$layout"
+[ -f "$theme" ]
+cmp -s "$tmp/repo/themes/tendr-abyss.json" "$theme"
+[ -f "$HERDR_APP_HOME/themes/abyssal-trench.json" ]
+cmp -s "$tmp/repo/themes/abyssal-trench.json" "$HERDR_APP_HOME/themes/abyssal-trench.json"
 
 # Re-running is idempotent: reports unchanged, creates no backups.
 out=$(sh "$tmp/repo/scripts/install.sh" 2>&1)
 case "$out" in *"mod unchanged"*) ;; *) echo "FAIL: second run did not report mod unchanged"; exit 1 ;; esac
 case "$out" in *"layout unchanged"*) ;; *) echo "FAIL: second run did not report layout unchanged"; exit 1 ;; esac
+case "$out" in *"themes unchanged"*) ;; *) echo "FAIL: second run did not report themes unchanged"; exit 1 ;; esac
 [ ! -e "$HERDR_APP_HOME/backups/tendr" ]
 [ ! -e "$layout.bak" ]
 

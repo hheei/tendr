@@ -3,7 +3,34 @@
 import { exec, home, machines, readTextFile, writeTextFile } from "herdr";
 
 const PER_FOLDER = 500;
-const LIST_SCRIPT = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
+const LIST_SCRIPT = [
+  'dir=$1; shift',
+  'test -d "$dir" || exit 1',
+  'n=0',
+  'for p in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do',
+  '  [ -e "$p" ] || [ -L "$p" ] || continue',
+  '  name=${p##*/}',
+  '  [ "$name" = .git ] && continue',
+  '  if [ -L "$p" ]; then',
+  '    if [ ! -e "$p" ]; then kind=or',
+  '    elif [ -d "$p" ]; then kind=ld',
+  '    elif [ -f "$p" ]; then kind=lf; set -- "$@" "$p"',
+  '    else kind=lo; fi',
+  '  elif [ -d "$p" ]; then kind=d',
+  '  elif [ -f "$p" ]; then',
+  '    set -- "$@" "$p"',
+  '    if [ -x "$p" ]; then kind=x; else kind=f; fi',
+  '  else kind=o; fi',
+  '  printf "%s\\0%s\\0" "$kind" "$name"',
+  '  n=$((n+1)); [ "$n" -ge 500 ] && break',
+  'done',
+  'printf "S\\0"',
+  'if [ "$#" -gt 0 ]; then',
+  '  if stat -Lc %s /dev/null >/dev/null 2>&1; then stat -Lc %s -- "$@" 2>/dev/null || true',
+  '  elif stat -Lf %z /dev/null >/dev/null 2>&1; then stat -Lf %z -- "$@" 2>/dev/null || true',
+  '  fi',
+  'fi',
+].join("\n");
 
 // Reuse a single multiplexed SSH connection per host (5 min idle timeout) across ssh & scp.
 export const SSH_MUX_ARGS = [
@@ -261,19 +288,54 @@ export async function resolveHostPath(host, rawPath, currentRoot = "/") {
   return expandPathWithEnv(raw, env, env.HOME || currentRoot || "/");
 }
 
-/** List entries in a directory on local (host=null), Herdr machine, or SSH host. */
-export async function listDirectory(host, dirPath) {
-  const r = await runHostShell(host, LIST_SCRIPT, "sftp", [dirPath]);
-  checkResult(r, "Cannot list directory");
-  const fields = r.stdout.split("\0");
-  /** @type {{ name: string, dir: boolean }[]} */
+/** Parse NUL-delimited LIST_SCRIPT output into sorted directory entries with ls metadata and sizes. */
+export function parseListOutput(stdout) {
+  const fields = String(stdout || "").split("\0");
+  /** @type {{ name: string, kind: string, dir: boolean, link: boolean, broken: boolean, exec: boolean, size: number | null }[]} */
   const out = [];
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    out.push({ name: fields[i + 1], dir: fields[i] === "d" });
+  /** @type {number[]} */
+  const fileIndices = [];
+  let sizeBlock = "";
+  let i = 0;
+  while (i < fields.length) {
+    const kind = fields[i];
+    if (kind === "S") {
+      sizeBlock = fields[i + 1] || "";
+      break;
+    }
+    if (i + 1 >= fields.length) break;
+    const name = fields[i + 1];
+    if (name) {
+      const dir = kind === "d" || kind === "ld";
+      const link = kind === "ld" || kind === "lf" || kind === "lo" || kind === "or";
+      const broken = kind === "or";
+      const exec = kind === "x";
+      if (kind === "f" || kind === "x" || kind === "lf") fileIndices.push(out.length);
+      out.push({ name, kind, dir, link, broken, exec, size: null });
+    }
+    i += 2;
+  }
+  if (sizeBlock && fileIndices.length) {
+    const rawSizes = sizeBlock.trim().split(/\r?\n/).filter(Boolean);
+    if (rawSizes.length === fileIndices.length) {
+      const parsed = rawSizes.map((s) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN));
+      if (parsed.every((n) => Number.isFinite(n))) {
+        for (let k = 0; k < fileIndices.length; k++) {
+          out[fileIndices[k]].size = parsed[k];
+        }
+      }
+    }
   }
   return out
     .slice(0, PER_FOLDER)
     .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+}
+
+/** List entries in a directory on local (host=null), Herdr machine, or SSH host. */
+export async function listDirectory(host, dirPath) {
+  const r = await runHostShell(host, LIST_SCRIPT, "sftp", [dirPath]);
+  checkResult(r, "Cannot list directory");
+  return parseListOutput(r.stdout);
 }
 
 /** Read a text file on local, Herdr machine, or SSH host (bounded to 400 KB). */
@@ -301,19 +363,6 @@ export async function writeRemoteText(host, filePath, text, expected = null) {
   } finally {
     await exec("rm", ["-f", tmpPath]).catch(() => {});
   }
-}
-
-/** Open a local or remote file in Zed or VS Code. */
-export async function openExternalEditor(editor, host, filePath) {
-  if (editor === "zed") {
-    const targetArg = host
-      ? `ssh://${host}${filePath.startsWith("/") ? filePath : `/${filePath}`}`
-      : filePath;
-    checkResult(await exec("zed", [targetArg]), "zed exited with error");
-    return;
-  }
-  const args = host ? ["--remote", `ssh-remote+${host}`, filePath] : [filePath];
-  checkResult(await exec("code", args), "code exited with error");
 }
 
 /** Rename a file or folder in place (refuses to overwrite an existing target). */
