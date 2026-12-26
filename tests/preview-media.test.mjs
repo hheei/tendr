@@ -1,5 +1,5 @@
 // Runs the media previewer with the real tools of this computer, and checks what Herdr would be given to draw.
-//   node tests/preview-media.test.mjs [HOST]    also a video on HOST (needs ffmpeg there)
+//   node tests/preview-media.test.mjs [HOST]    also a video and large pictures on HOST (needs ffmpeg there)
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -65,9 +65,8 @@ try {
     const mp4 = `${T}/f/it's 影片.mp4`;
     execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=5:s=1920x1080:r=30", "-pix_fmt", "yuv420p", mp4]);
     const isStill = (b) => {
-      assert.equal(b.toString("latin1", 1, 4), "PNG");
-      assert.equal(b.toString("latin1", b.length - 8, b.length - 4), "IEND", "the picture is complete");
-      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], [1280, 720]);
+      assert.deepEqual([b.toString("hex", 0, 3), b.toString("hex", b.length - 2)], ["ffd8ff", "ffd9"], "a complete JPEG");
+      assert.equal(b.readUInt32BE(b.indexOf(Buffer.from("ffc00011", "hex")) + 5), (720 << 16) + 1280);
     };
     const still = await show(null, mp4);
     isStill(still); ok(`video: its first frame, ${Math.round(still.length / 1024)} KB`);
@@ -79,6 +78,29 @@ try {
       try {
         ssh(`cat >${dir}/v.mp4`, fs.readFileSync(mp4));
         isStill(await show(host, `${dir}/v.mp4`)); ok(`video on ${host}`);
+
+        // Large pictures: smaller where its ffmpeg makes WebP, else as they are.
+        const webp = ssh('PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; ffmpeg -hide_banner -encoders 2>/dev/null | grep -c libwebp_anim || :') === "1";
+        const make = (f, src, ...more) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", src, ...more, `file:${T}/f/${f}`]);
+        const noise = "color=red@0.4:s=2000x1000:r=10,format=rgba,noise=alls=60";
+        make("p.png", noise, "-frames:v", "1");
+        fs.renameSync(`${T}/f/p.png`, `${T}/f/100%d.png`); // ffmpeg would take %d for a number
+        make("p.jpg", noise, "-frames:v", "1", "-q:v", "1", "-pix_fmt", "yuvj444p");
+        make("t.tiff", noise, "-frames:v", "1");
+        make("g.GIF", "testsrc2=s=2000x1000:r=10,noise=alls=30", "-frames:v", "4");
+        fs.writeFileSync(`${T}/f/broken.png`, Buffer.concat([Buffer.from("89504e47", "hex"), Buffer.alloc(2 << 20, 7)]));
+        const names = ["100%d.png", "p.jpg", "t.tiff", "g.GIF", "broken.png"];
+        ssh(`cd ${dir} && tar -xf -`, execFileSync("tar", ["-C", `${T}/f`, "-cf", "-", ...names], { maxBuffer: 1 << 28 }));
+        for (const f of names) {
+          const was = fs.readFileSync(`${T}/f/${f}`), got = await show(host, `${dir}/${f}`);
+          if (!webp || f === "broken.png") { assert.ok(got.equals(was)); ok(`${f} on ${host}: as it is`); continue; }
+          assert.ok(was.length > 1 << 20, `${f} is large`);
+          assert.equal(got.toString("latin1", 8, 12), "WEBP");
+          assert.ok(got.length < was.length / 2, `${f}: ${was.length} -> ${got.length}`);
+          if (f.endsWith(".png")) assert.ok(got.includes("ALPH"), "still transparent");
+          if (f === "g.GIF") assert.equal(got.toString("latin1").split("ANMF").length - 1, 4, "still moves");
+          ok(`${f} on ${host}: ${Math.round(was.length / 1024)} KB, sent as ${Math.round(got.length / 1024)} KB`);
+        }
       } finally { ssh(`rm -rf ${dir}`); }
     }
   } else console.log("skip video: no ffmpeg");

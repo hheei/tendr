@@ -91,10 +91,11 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 
 | 類型 | 由誰處理 | 顯示什麼 |
 | --- | --- | --- |
-| PNG、JPG、GIF、WebP、BMP、ICO、TIFF、SVG | Herdr 內建 | 原圖，GIF 與 WebP 會動；最多 16 MiB |
-| MP4、MOV、MKV、WebM、AVI 等 | 檔案所在主機的 `ffmpeg` | 第一格，不播放；不用下載整部影片 |
+| PNG、JPG、GIF、WebP、BMP、ICO、TIFF、SVG | Herdr 內建 | GIF 與 WebP 會動；最多 16 MiB。本機是原圖，遠端見下 |
+| MP4、MOV、MKV、WebM、AVI 等 | 檔案所在主機的 `ffmpeg` | 第一格（JPEG），不播放；不用下載整部影片 |
 | HEIC、AVIF、PSD、PDF | macOS 的 Quick Look（`qlmanage`） | 一張圖；PDF 只有第一頁。App 在 Linux 上時不處理 |
 
+- 遠端圖片超過 1 MiB 時，先在那台用 `ffmpeg` 縮到最長邊 1600 像素的 WebP 再傳（透明與動畫都保留）。那台沒有 `ffmpeg`、`ffmpeg` 沒有 WebP（Homebrew 的就沒有）或讀不了那張圖（會動的 WebP），就傳原檔。
 - 要多支援一種格式，通常只是在 `media.js` 的 `VIDEO` 或 `QUICK_LOOK` 加副檔名。Quick Look 畫不出來時會一直不返回，所以有 10 秒期限。
 - Herdr 沒有影片或網頁元件，面板裡不能真的播放（聲音、拖進度）。
 - Herdr 只畫自己資料夾裡的檔案，所以顯示期間放在 `~/.config/herdr-app/layouts/.tendr-preview`：本機檔案是連結，遠端是複本，關閉就刪。一定要在 `layouts/` 下：Herdr 看到那裡的檔案消失，才會釋放解碼後的圖。

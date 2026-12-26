@@ -1299,6 +1299,9 @@ async function main() {
     assert.ok(calls.some((x) => x[0] === "rm" && x[1].includes(full)), "and removed when the preview closes");
     const there = await picture("judy", "b.jpg");
     assert.ok(ran("to-file")[1].includes("judy"), "one on another host is fetched over ssh");
+    assert.ok(ran("to-file")[1].at(-1).includes("libwebp"), "made smaller there first");
+    await picture("judy", "b.svg");
+    assert.ok(!ran("to-file")[1].at(-1).includes("libwebp"), "a drawing is sent as it is");
     assert.notEqual(imageIn(there.render(cx)).src, shown, "under a name of its own");
     state.head = " 47 49 46 38 39 61\n";
     const still = await picture("judy", "c.mp4");
