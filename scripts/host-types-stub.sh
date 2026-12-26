@@ -16,14 +16,8 @@ declare module "gpui-kit" {
 // gpui-shell's window, not the browser's. Loose on purpose: it keeps a stray shell
 // call from being the one error CI reports while everything else is stubbed.
 interface Window { [key: string]: any }
-declare module "gpui-base" {
-  export const h_flex: (...args: any[]) => any;
-  export const v_flex: (...args: any[]) => any;
-  export const TextView: any;
-  export const TextareaState: any;
-  export const Textarea: any;
-  export const Scrollbar: any;
-  export const Editor: any;
-  export const EditorState: any;
-}
+// Shorthand: any import from these passes, so a newly used component needs no entry here.
+// gpui-kit above keeps its list because its Color is used as a type.
+declare module "gpui-base";
+declare module "websocket";
 TYPES

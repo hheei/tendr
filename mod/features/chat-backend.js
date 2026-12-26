@@ -616,6 +616,7 @@ async function postChatGatewayJson(baseUrl, path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  /** @type {any} */
   let payload = null;
   try { payload = await res.json(); } catch { payload = null; }
   if (!res.ok) {
@@ -631,6 +632,7 @@ async function postChatGatewayJson(baseUrl, path, body) {
 /** @param {string} baseUrl @param {string} path */
 async function getChatGatewayJson(baseUrl, path) {
   const res = await fetch(`${baseUrl}${path}`);
+  /** @type {any} */
   let payload = null;
   try { payload = await res.json(); } catch { payload = null; }
   if (!res.ok) {
