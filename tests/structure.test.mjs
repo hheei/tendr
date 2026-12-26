@@ -106,8 +106,8 @@ ok("what is no structure is refused");
 r = m.readModel("xyz", "3\n\nO 0 0 0\nO 4 0 0\nO 0 0 4\n");
 const camera = { scale: 10, x: 100, y: 100, width: 200, height: 200, bonds: true };
 const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [r.atoms.findIndex((_a, k) => { const p = m.project({ ...r, atoms: [r.atoms[k]], bonds: [] }, { ...camera, view })[0]; return Math.abs(p.x - i.x) + Math.abs(p.y - i.y) + Math.abs(p.depth - i.depth) < 1e-6; }), [Math.round(i.x), Math.round(i.y), n]]));
-assert.deepEqual([at(m.VIEWS.y)[1][0] < at(m.VIEWS.y)[0][0], at(m.VIEWS.y)[2][1] < at(m.VIEWS.y)[0][1]], [true, true], "from +y: x to the left, z up");
-assert.deepEqual([at(m.VIEWS.z)[1][0] > at(m.VIEWS.z)[0][0], at(m.VIEWS.z)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
+assert.deepEqual([at(m.VIEWS.back)[1][0] < at(m.VIEWS.back)[0][0], at(m.VIEWS.back)[2][1] < at(m.VIEWS.back)[0][1]], [true, true], "from +y: x to the left, z up");
+assert.deepEqual([at(m.VIEWS.top)[1][0] > at(m.VIEWS.top)[0][0], at(m.VIEWS.top)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 let view = m.VIEWS.start;
 for (let i = 0; i < 1000; i++) {
@@ -122,9 +122,9 @@ for (const v of [view, ...Object.values(m.VIEWS)]) {
   assert.equal(Math.round(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c)), 1);
 }
 const near = { atoms: [{ elem: "O", at: [1, 0, 0], radius: 1 }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
-const [before] = m.project(near, { ...camera, view: m.VIEWS.x }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.x, 0.1, 0.1) });
+const [before] = m.project(near, { ...camera, view: m.VIEWS.right }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.right, 0.1, 0.1) });
 assert.ok(after.x > before.x && after.y > before.y, "the near side follows the pointer");
-assert.equal(m.project(near, { ...camera, view: m.VIEWS.z, x: -50 }).length, 0, "what is outside is left out");
+assert.equal(m.project(near, { ...camera, view: m.VIEWS.top, x: -50 }).length, 0, "what is outside is left out");
 ok("the view");
 
 for (const file of process.argv.slice(2)) {

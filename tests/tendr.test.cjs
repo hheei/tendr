@@ -1336,7 +1336,7 @@ async function main() {
 
     // Structures: in 3D or as text, and in OVITO
     box.window.paint_path = () => node("path");
-    box.PathBuilder = { stroke: () => node("stroke") };
+    box.PathBuilder = { stroke: () => node("stroke"), fill: () => node("fill") };
     box.Background = { solid: (c) => c };
     const sliders = [];
     box.SliderState = { new: (o) => { const s = { o, at: o.value, set_value: (v) => { s.at = v; }, on: (_n, f) => { s.change = f; }, release: () => { s.released = true; } }; sliders.push(s); return s; } };
@@ -1348,7 +1348,7 @@ async function main() {
     const scene = () => findById(atoms.render(cx), "structure-scene");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
     const balls = () => each(scene()).filter((n) => n.kind === "image").length;
-    assert.deepEqual([balls(), each(scene()).filter((n) => n.kind === "path").length], [3, 2], "three atoms and two bonds");
+    assert.deepEqual([balls(), each(scene()).filter((n) => n.kind === "path").length - each(findById(scene(), "structure-axes")).filter((n) => n.kind === "path").length], [3, 2], "three atoms and two bonds");
     assert.ok(collectText(atoms.render(cx)).includes("1 / 9"));
     findById(atoms.render(cx), "structure-next").handlers.on_click(null, cx);
     await drain();
@@ -1364,7 +1364,18 @@ async function main() {
     scene().handlers["on_mouse_down:right"](pointer1(10), cx);
     scene().handlers.on_window_mouse_move(pointer1(5000), cx);
     assert.equal(balls(), 0, "the right button moves it, here out of sight");
-    findById(atoms.render(cx), "structure-reset").handlers.on_click(null, cx);
+    const pick = (id) => {
+      findById(atoms.render(cx), "structure-view").handlers.on_click(null, cx);
+      findById(atoms.render(cx), `structure-view-${id}`).handlers.on_click(null, cx);
+      assert.equal(findById(atoms.render(cx), `structure-view-${id}`), null, "the list closes");
+    };
+    pick("top");
+    assert.ok(collectText(atoms.render(cx)).includes("Top"));
+    scene().handlers["on_mouse_down:left"](pointer1(10), cx);
+    scene().handlers.on_window_mouse_move(pointer1(60), cx);
+    scene().handlers["on_mouse_up:left"](null, cx);
+    assert.ok(collectText(atoms.render(cx)).includes("Ortho"), "a chosen view can still be turned");
+    pick("start");
     assert.equal(balls(), 3, "Reset brings it back");
     scene().handlers.on_scroll_wheel({ delta: { x: 0, y: 2000 }, local_position: { x: 0, y: 0 } }, cx);
     assert.equal(balls(), 0, "zooming keeps what is under the pointer, so the middle leaves");

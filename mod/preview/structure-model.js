@@ -169,12 +169,15 @@ export function readModel(kind, frame) {
 }
 
 // A view is three rows: which way in the structure is right, up, and towards the viewer. Right is always level.
-/** @type {Record<"start" | "x" | "y" | "z", Vec[]>} */
+/** The names are OVITO's: "front" looks along +y. @type {Record<"start" | "top" | "bottom" | "front" | "back" | "left" | "right", Vec[]>} */
 export const VIEWS = {
   start: turn([[1, 0, 0], [0, 0, 1], [0, -1, 0]], 0.5, 0.3),
-  x: [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
-  y: [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-  z: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  bottom: [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
+  front: [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
+  back: [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+  left: [[0, -1, 0], [0, 0, 1], [-1, 0, 0]],
+  right: [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
 };
 
 /** Turns around the z axis of the structure (`dx`) and tips it towards the viewer (`dy`), in radians. As in

@@ -98,6 +98,7 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 - 讀檔用 3Dmol.js 的 parser（`mod/vendor/3dmol-parsers.js`），鍵結也是它算的。它的幾個錯處在 `structure-model.js` 修正：POSCAR 的斜晶格是轉置的、extxyz 的 `Properties` 不看、CIF 對稱會產生重複原子。
 - Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG，由遠到近疊起來；鍵和晶胞是 `paint_path`。原子比線便宜得多，所以拖動時超過 700 條鍵就先不畫。
 - 轉動像 OVITO：z 軸不會向左右傾斜，到正上方或正下方就停（`turn`）。軌跡每一步都用第一步的中心和大小，畫面才不會跳；拖動條只追最後要的那一步。
+- 左上選視圖（名稱同 OVITO），選了仍可自由轉動，轉動後名稱變回 Ortho；左下是 xyz 方向；軌跡的拖動條浮在底部中間，面板窄時方向標會讓到它上面。
 - 上限：8000 個原子、8 MB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
 - 加一種格式：在 `structure-model.js` 的 `STRUCTURES` 加一行；3Dmol 有但沒有打包的，改 `scripts/vendor-3dmol.sh`。檢查放 `tests/structure.test.mjs`。
 

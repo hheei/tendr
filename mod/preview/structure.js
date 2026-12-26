@@ -2,7 +2,7 @@
 // Atoms: turn by dragging, move with Shift or the right button, zoom with the wheel or a pinch. A
 // trajectory has a slider.
 // Herdr has no 3D, so the atoms are pictures of balls laid over each other, the farthest first.
-import { Background, PathBuilder, div, image } from "gpui-kit";
+import { Background, PathBuilder, div, image, svg } from "gpui-kit";
 import { Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack, h_flex, v_flex } from "gpui-base";
 import { exec, theme } from "herdr";
 import { readTextHead } from "../lib/hosts.js";
@@ -15,6 +15,8 @@ const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
 const MOST_ATOMS = 8000; // more turn too slowly
 const MOST_LINES_MOVING = 700; // more bonds are left out while the pointer drags
+const AXES = /** @type {const} */ ([["x", "#ef4444"], ["y", "#22b455"], ["z", "#3b82f6"]]);
+const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
 
 /** @type {import("./index.js").Previewer} */
 export const structurePreviewer = {
@@ -59,18 +61,21 @@ export const structurePreviewer = {
     await show(0);
 
     let view = VIEWS.start, zoom = 1, moved = { x: 0, y: 0 }, size = { width: 0, height: 0 };
+    let choosing = false; // the list of views is open
     let drag = /** @type {{ x: number, y: number, moves: boolean } | null} */ (null);
     const look = (next, cx) => { view = next; zoom = 1; moved = { x: 0, y: 0 }; cx.notify(); };
+    const below = frames.length > 1 ? 52 : 0; // kept free for the timeline
     const zoomBy = (factor, at, cx) => {
       const next = Math.min(40, Math.max(0.2, zoom * factor));
       // What is under the pointer stays there.
-      const px = (at?.x ?? size.width / 2) - size.width / 2, py = (at?.y ?? size.height / 2) - size.height / 2;
+      const px = (at?.x ?? size.width / 2) - size.width / 2, middle = (size.height - below) / 2, py = (at?.y ?? middle) - middle;
       moved = { x: px - (px - moved.x) * next / zoom, y: py - (py - moved.y) * next / zoom };
       zoom = next;
       cx.notify();
     };
     const grab = (moves) => (e, cx) => {
       cx.stop_propagation();
+      choosing = false;
       if (e.click_count === 2) return look(VIEWS.start, cx);
       drag = { x: e.position.x, y: e.position.y, moves: moves || Boolean(e.modifiers?.shift) };
       cx.notify();
@@ -105,11 +110,11 @@ export const structurePreviewer = {
     const scene = (t) => {
       const { width, height } = size;
       if (!width || !height) return [];
-      const scale = 0.47 * Math.min(width, height) / model.reach * zoom;
+      const scale = 0.47 * Math.min(width, height - below) / model.reach * zoom;
       const line = (item, thick, color) => div().absolute().left(0).top(0).size_full()
         .child(globalThis.window.paint_path(PathBuilder.stroke(thick).move_to(item.x, item.y).line_to(item.x2, item.y2).build(), Background.solid(color)).size_full());
       return project(model, {
-        view, scale, x: width / 2 + moved.x, y: height / 2 + moved.y, width, height,
+        view, scale, x: width / 2 + moved.x, y: (height - below) / 2 + moved.y, width, height,
         bonds: !drag || model.bonds.length <= MOST_LINES_MOVING,
       }).map((item) => {
         if (item.kind === "atom") return image(balls.get(item.elem)).absolute().left(item.x - item.r).top(item.y - item.r).w(2 * item.r).h(2 * item.r);
@@ -117,45 +122,100 @@ export const structurePreviewer = {
       });
     };
 
+    /** Which way x, y and z point, in the corner. @param {any} t @param {boolean} raised above the timeline */
+    const tripod = (t, raised) => {
+      const middle = 38, reach = 25;
+      const shape = (path, color) => div().absolute().left(0).top(0).size_full()
+        .child(globalThis.window.paint_path(path.build(), Background.solid(color)).size_full());
+      const arms = AXES.map(([name, color], i) => ({ name, color, x: view[0][i], y: -view[1][i], depth: view[2][i] }))
+        .sort((a, b) => a.depth - b.depth);
+      return div().id("structure-axes").absolute().left(6).bottom(raised ? 58 : 6).size(2 * middle)
+        .children(arms.flatMap(({ name, color, x, y }) => {
+          const long = Math.hypot(x, y), end = (f) => middle + f * reach;
+          const parts = [];
+          if (long > 0.12) { // else it points at the viewer
+            const [ux, uy] = [x / long, y / long], neck = Math.max(0, long - 0.3), wide = 0.13;
+            parts.push(
+              shape(PathBuilder.stroke(2).move_to(middle, middle).line_to(end(ux * neck), end(uy * neck)), color),
+              shape(PathBuilder.fill().move_to(end(x), end(y))
+                .line_to(end(ux * neck - uy * wide), end(uy * neck + ux * wide))
+                .line_to(end(ux * neck + uy * wide), end(uy * neck - ux * wide)).close(), color));
+          }
+          // The name goes past the tip; one that points at the viewer has its name between the others' backs.
+          const others = arms.filter((a) => a.name !== name);
+          const [nx, ny] = long > 0.12 ? [x, y] : [-others[0].x - others[1].x, -others[0].y - others[1].y];
+          const away = (Math.max(long, 0.12) + 0.32) / Math.hypot(nx, ny);
+          return [...parts, div().absolute().left(end(nx * away) - 7).top(end(ny * away) - 8).w(14).h(16)
+            .flex().items_center().justify_center().text_size(11).font_semibold().text_color(color).child(name)];
+        }));
+    };
+
+    const viewMenu = (t) => {
+      const row = (id, label, act) => div().id(`structure-view-${id}`).h(26).px(8).flex().items_center().rounded(5)
+        .text_size(12).text_color(view === VIEWS[id] ? t.foreground : t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { choosing = false; act(cx); }).child(label);
+      const name = NAMES.find(([id]) => view === VIEWS[id])?.[1] ?? "Ortho";
+      return v_flex().id("structure-views").absolute().left(8).top(8).items_start()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(h_flex().id("structure-view").h(24).pl(8).pr(5).gap(3).items_center().rounded(6).cursor_pointer()
+          .text_size(12).text_color(t.muted).when(choosing, (el) => el.bg(t.hover))
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { choosing = !choosing; cx.notify(); })
+          .child(name)
+          .child(svg("mods/tendr/icons/chevron-down.svg").size(12)))
+        .when(choosing, (el) => el.child(v_flex().mt(4).w(120).p(4).rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
+          .children(NAMES.map(([id, label]) => row(id, label, (cx) => look(VIEWS[id], cx))))
+          .child(div().h(1).my(4).bg(t.border))
+          .child(row("start", "Reset", (cx) => look(VIEWS.start, cx)))));
+    };
+
+    const timelineBar = (t, width) => {
+      const button = (id, icon, act) => div().id(`structure-${id}`).size(24).flex_none().flex().items_center().justify_center().rounded(12)
+        .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => act(cx)).child(svg(`mods/tendr/icons/${icon}.svg`).size(14));
+      return div().absolute().left((size.width - width) / 2).bottom(14).w(width)
+        .child(h_flex().id("structure-timeline").w_full().h(38).px(7).gap(2).items_center()
+          .rounded(19).border_1().border_color(t.border).bg(t.popover).shadow_lg()
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(button("back", "chevron-left", (cx) => goBy(-1, cx)))
+          .child(button("next", "chevron-right", (cx) => goBy(1, cx)))
+          .child(div().flex_1().min_w(0).px(10).child(Slider.new(timeline).w_full()
+            .child(SliderTrack.new(timeline).flex().items_center().h(24).w_full().cursor_pointer()
+              .child(SliderIndicator.new(timeline).relative().w_full().h(4).rounded(2).bg(t.border)
+                .range_style((fill) => fill.rounded(2).bg(t.accent))
+                .child(SliderThumb.new(timeline).size(14).rounded(7).bg(t.accent).border(2).border_color(t.popover).shadow_md().ml(-7).mt(-5))))))
+          .child(div().flex_none().w(26 + 14 * String(frames.length).length).text_right().pr(8).text_size(11.5).text_color(t.muted)
+            .child(`${step + 1} / ${frames.length}${cut ? "+" : ""}`)));
+    };
+
     return {
       render() {
         const t = /** @type {Record<string, any>} */ (theme());
-        const button = (id, label, act) => div().id(`structure-${id}`).h(22).px(7).flex().items_center().rounded(5)
-          .text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => act(cx)).child(label);
-        return v_flex().size_full().min_h(0)
-          .child(div().id("structure-scene").relative().flex_1().min_h(0).overflow_hidden()
-            .on_size_change((next, cx) => { size = next; cx.notify(); })
-            .on_mouse_down("left", grab(false))
-            .on_mouse_down("right", grab(true))
-            .on_mouse_down("middle", grab(true))
-            .on_mouse_up("left", drop).on_mouse_up("right", drop).on_mouse_up("middle", drop)
-            .on_window_mouse_move((e, cx) => {
-              if (!drag) return;
-              if (!e.pressed_button) return drop(e, cx); // let go outside
-              const dx = e.position.x - drag.x, dy = e.position.y - drag.y;
-              if (drag.moves) moved = { x: moved.x + dx, y: moved.y + dy };
-              else view = turn(view, dx * 0.01, dy * 0.01);
-              drag = { ...drag, x: e.position.x, y: e.position.y };
-              cx.notify();
-            })
-            .on_scroll_wheel((e, cx) => { cx.stop_propagation(); zoomBy(Math.exp(e.delta.y * 0.004), e.local_position, cx); })
-            .on_pinch((e, cx) => { cx.stop_propagation(); zoomBy(1 + e.delta, e.local_position, cx); })
-            .children(scene(t)))
-          .when(timeline !== null, (el) => el.child(h_flex().id("structure-timeline").h(30).flex_none().px(8).gap(4).items_center().border_t(1).border_color(t.border)
-            .child(button("back", "‹", (cx) => goBy(-1, cx)))
-            .child(div().flex_1().min_w(0).px(6).child(Slider.new(timeline).w_full()
-              .child(SliderTrack.new(timeline).flex().items_center().h(24).w_full().cursor_pointer()
-                .child(SliderIndicator.new(timeline).relative().w_full().h(4).rounded(2).bg(t.border)
-                  .range_style((fill) => fill.rounded(2).bg(t.accent))
-                  .child(SliderThumb.new(timeline).size(12).rounded(6).bg(t.accent).ml(-6).mt(-4))))))
-            .child(button("next", "›", (cx) => goBy(1, cx)))
-            .child(div().flex_none().w(26 + 14 * String(frames.length).length).text_right().px(6).text_size(11.5).text_color(t.muted).child(`${step + 1} / ${frames.length}${cut ? "+" : ""}`))))
-          .child(h_flex().h(30).flex_none().px(8).gap(2).items_center().border_t(1).border_color(t.border)
-            .children(/** @type {const} */ (["x", "y", "z"]).map((axis) => button(axis, axis, (cx) => look(VIEWS[axis], cx))))
-            .child(button("reset", "Reset", (cx) => look(VIEWS.start, cx)))
-            .child(div().flex_1())
-            .child(div().px(6).text_size(11.5).text_color(t.dim).child(`${model.atoms.length} atoms`)));
+        const barWidth = Math.min(480, size.width - 24);
+        const shown = timeline !== null && barWidth > 0;
+        return div().id("structure-scene").relative().size_full().min_h(0).overflow_hidden()
+          .on_size_change((next, cx) => { size = next; cx.notify(); })
+          .on_mouse_down("left", grab(false))
+          .on_mouse_down("right", grab(true))
+          .on_mouse_down("middle", grab(true))
+          .on_mouse_up("left", drop).on_mouse_up("right", drop).on_mouse_up("middle", drop)
+          .on_window_mouse_move((e, cx) => {
+            if (!drag) return;
+            if (!e.pressed_button) return drop(e, cx); // let go outside
+            const dx = e.position.x - drag.x, dy = e.position.y - drag.y;
+            if (drag.moves) moved = { x: moved.x + dx, y: moved.y + dy };
+            else view = turn(view, dx * 0.01, dy * 0.01);
+            drag = { ...drag, x: e.position.x, y: e.position.y };
+            cx.notify();
+          })
+          .on_scroll_wheel((e, cx) => { cx.stop_propagation(); zoomBy(Math.exp(e.delta.y * 0.004), e.local_position, cx); })
+          .on_pinch((e, cx) => { cx.stop_propagation(); zoomBy(1 + e.delta, e.local_position, cx); })
+          .children(scene(t))
+          .child(tripod(t, shown && size.width - barWidth < 180))
+          .child(div().absolute().right(14).top(12).text_size(11.5).text_color(t.dim).child(`${model.atoms.length} atoms`))
+          .when(shown, (el) => el.child(timelineBar(t, barWidth)))
+          .child(viewMenu(t));
       },
     };
   },

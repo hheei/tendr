@@ -17,7 +17,7 @@ export const ICON = {
   vscode: "mods/tendr/icons/vscode.svg",
   zed: "mods/tendr/icons/zed.svg",
   finder: "mods/tendr/icons/finder.svg",
-  ovito: "mods/tendr/icons/atom.svg",
+  ovito: "mods/tendr/icons/ovito.svg",
 };
 
 function editorLabel(action) {
