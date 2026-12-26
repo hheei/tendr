@@ -2,8 +2,8 @@
 // Flat, low-noise Chat message & action components (no nested box-in-box clutter).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, Input } from "gpui-base";
-import { getAgentCapabilities } from "./chat-backend.js";
-import { openChatMessageMenuOverlay } from "./chat-overlays.js";
+import { getAgentCapabilities } from "./backend.js";
+import { openChatMessageMenuOverlay } from "./overlays.js";
 import {
   extractTaskChecklist,
   extractToolDiff,
@@ -14,7 +14,7 @@ import {
   toolResultOf,
   toolStateOf,
   toolTargetSummary,
-} from "./chat-model.js";
+} from "./model.js";
 
 /** @typedef {Record<string, import("gpui-kit").Color>} ChatTheme */
 

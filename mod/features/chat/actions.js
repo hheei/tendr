@@ -3,8 +3,8 @@
 // transport (handling Pi's argument autocomplete), composer submission, file attach/drop,
 // composer suggestions, approvals, plans, questions, rewind, and interrupt.
 import { panes, hc, exec, run, window } from "herdr";
-import { baseName, shQuote, SSH_MUX_ARGS } from "./sftp-ops.js";
-import { createLocalEcho, detectComposerTrigger } from "./chat-model.js";
+import { baseName, shQuote, SSH_MUX_ARGS } from "../../lib/hosts.js";
+import { createLocalEcho, detectComposerTrigger } from "./model.js";
 import {
   activeFocusTarget,
   chatState,
@@ -12,7 +12,7 @@ import {
   currentChatResolution,
   probeCodexFallback,
   resolveMachineSshTarget,
-} from "./chat-session.js";
+} from "./session.js";
 
 /**
  * Switch the main canvas back to the terminal surface and focus the matching pane if it exists.

@@ -3,10 +3,10 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, spaces, props, run, shared, theme, home } from "herdr";
-import { launcherButton } from "./launcher.js";
-import { CHAT_DETECTED_KEY } from "./chat-overlays.js";
-import { resolveWorkspaceAgent } from "./chat-backend.js";
-import { getTendrPrefs } from "./prefs.js";
+import { launcherButton } from "../lib/launcher.js";
+import { CHAT_DETECTED_KEY } from "./chat/overlays.js";
+import { resolveWorkspaceAgent } from "./chat/backend.js";
+import { getTendrPrefs } from "../lib/prefs.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;

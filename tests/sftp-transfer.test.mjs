@@ -19,9 +19,10 @@ const sh = (script, ...args) => execFileSync("sh", ["-c", script, "sh", ...args]
 
 // The modules, with Herdr's exec imitated: no stdin, its own session, group ended on return, a deadline.
 fs.mkdirSync(`${T}/mod`);
-for (const f of ["sftp-ops.js", "sftp-transfer.js"]) {
-  fs.writeFileSync(`${T}/mod/${f.replace(".js", ".mjs")}`, fs.readFileSync(`${root}/mod/features/${f}`, "utf8")
-    .replace('from "herdr"', 'from "./herdr.mjs"').replace('"./sftp-ops.js"', '"./sftp-ops.mjs"'));
+const MODULES = { hosts: "lib/hosts.js", ops: "features/sftp/ops.js", transfer: "features/sftp/transfer.js" };
+for (const [name, file] of Object.entries(MODULES)) {
+  fs.writeFileSync(`${T}/mod/${name}.mjs`, fs.readFileSync(`${root}/mod/${file}`, "utf8")
+    .replace('from "herdr"', 'from "./herdr.mjs"').replace('"../../lib/hosts.js"', '"./hosts.mjs"'));
 }
 fs.writeFileSync(`${T}/mod/herdr.mjs`, `export const exec = (...a) => globalThis.herdr.exec(...a);
 export const readTextFile = (...a) => globalThis.herdr.readTextFile(...a);
@@ -48,8 +49,8 @@ globalThis.herdr = {
     fs.writeFileSync(p, text);
   },
 };
-const ops = await import(`${T}/mod/sftp-ops.mjs`);
-const { runCopy, followCopy, cancelCopy } = await import(`${T}/mod/sftp-transfer.mjs`);
+const ops = { ...await import(`${T}/mod/hosts.mjs`), ...await import(`${T}/mod/ops.mjs`) };
+const { runCopy, followCopy, cancelCopy } = await import(`${T}/mod/transfer.mjs`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let failed = 0, count = 0;

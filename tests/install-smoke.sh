@@ -38,7 +38,7 @@ case "$out" in *"re-run with --yes"*) ;; *) echo "FAIL: no-terminal run did not 
 # Fresh install copies mod and static layout.
 install
 [ -f "$HERDR_APP_HOME/mods/tendr/main.js" ]
-[ -f "$HERDR_APP_HOME/mods/tendr/features/launcher.js" ]
+[ -f "$HERDR_APP_HOME/mods/tendr/lib/launcher.js" ]
 [ -f "$layout" ]
 cmp -s "$tmp/repo/tendr.json" "$layout"
 [ -f "$theme" ]
@@ -119,9 +119,9 @@ HOME="$tmp/newhome" sh "$tmp/repo/scripts/install.sh" --yes >/dev/null
 [ -f "$tmp/newhome/.config/herdr-app/layouts/tendr.json" ]
 
 # Piped one-liner stages the archive it was given.
-mkdir -p "$tmp/src/tendr-main" "$tmp/pipehome"
-cp -R "$tmp/repo/." "$tmp/src/tendr-main/"
-tar -czf "$tmp/src.tgz" -C "$tmp/src" tendr-main
+mkdir -p "$tmp/src/herdr-mods-main" "$tmp/pipehome"
+cp -R "$tmp/repo/." "$tmp/src/herdr-mods-main/"
+tar -czf "$tmp/src.tgz" -C "$tmp/src" herdr-mods-main
 HERDR_APP_HOME="$tmp/pipehome" TENDR_ARCHIVE_URL="file://$tmp/src.tgz" \
   sh -s -- --yes < "$tmp/repo/scripts/install.sh" >/dev/null 2>&1
 [ -f "$tmp/pipehome/mods/tendr/main.js" ]

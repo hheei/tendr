@@ -5,9 +5,9 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, shared, setShared, theme } from "herdr";
-import { getAgentCapabilities } from "./chat-backend.js";
-import { formatDurationMs } from "./chat-model.js";
-import { openPointerPopup } from "./popup.js";
+import { getAgentCapabilities } from "./backend.js";
+import { formatDurationMs } from "./model.js";
+import { openPointerPopup } from "../../lib/popup.js";
 
 export const CHAT_DETECTED_KEY = "tendr.chat.detected";
 export const CHAT_ACTION_KEY = "tendr.chat.action";

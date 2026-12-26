@@ -6,10 +6,10 @@ import {
   agents, appHome, closeOverlay, keys, layout, layoutOptions, notify, openOverlay, props, readTextFile,
   run, setShared, shared, spaces, theme, updates, window, writeTextFile,
 } from "herdr";
-import { getTendrPrefs, setTendrPrefs } from "./prefs.js";
-import { EDITOR_KEY, chosenEditor } from "./launcher.js";
-import { getChatConfig, loadChatConfig, setChatConfig } from "./chat-config.js";
-import { openPointerPopup } from "./popup.js";
+import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
+import { EDITOR_KEY, chosenEditor } from "../lib/launcher.js";
+import { getChatConfig, loadChatConfig, setChatConfig } from "./chat/config.js";
+import { openPointerPopup } from "../lib/popup.js";
 
 export const SETTINGS_OVERLAY_KEY = "tendr.settingsOverlay";
 const TRANSPARENT = /** @type {import("gpui-kit").Color} */ ("#00000000");

@@ -11,18 +11,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Static checks
-        run: |
-          sh tests/syntax-check.sh
-          for file in tests/*.cjs; do node --check "$file"; done
-          node -e "const f = require('fs'); for (const p of ['mod/mod.json', 'tendr.json']) JSON.parse(f.readFileSync(p))"
-          for file in scripts/*.sh; do sh -n "$file"; done
-      - name: Types
+      - name: Checks
         run: |
           [ -f types/gpui-kit.d.ts ] || sh scripts/host-types-stub.sh > types/gpui-kit.d.ts
-          npx -y -p typescript@5 tsc -p jsconfig.json
-      - name: Tests
-        run: |
-          for file in tests/*.test.cjs; do node "$file"; done
-          node tests/sftp-transfer.test.mjs
-          sh tests/install-smoke.sh
+          sh tests/all.sh

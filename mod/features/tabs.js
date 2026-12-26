@@ -3,12 +3,12 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, spaces, panes, run, openOverlay, closeOverlay, theme, window, shared, setShared, layout, settings } from "herdr";
-import { initChatDetector, syncChatDetector } from "./chat.js";
-import { SFTP_OVERLAY_KEY } from "./sftp.js";
+import { initChatDetector, syncChatDetector } from "./chat/index.js";
+import { SFTP_OVERLAY_KEY } from "./sftp/index.js";
 import { SKILLSHARE_OVERLAY_KEY } from "./skillshare/index.js";
 import { SETTINGS_OVERLAY_KEY } from "./settings.js";
 import { isSidebarFolded, toggleSidebar } from "./sidebar.js";
-import { openPointerPopup } from "./popup.js";
+import { openPointerPopup } from "../lib/popup.js";
 
 function find(node, id) {
   if (node?.id === id) return node;

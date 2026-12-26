@@ -24,9 +24,9 @@ if [ ! -f "$repo_dir/mod/main.js" ]; then
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT HUP INT TERM
   printf '  fetching tendr\n'
-  curl -fLsS "${TENDR_ARCHIVE_URL:-https://github.com/hheei/tendr/archive/refs/heads/main.tar.gz}" -o "$stage/src.tgz"
+  curl -fLsS "${TENDR_ARCHIVE_URL:-https://github.com/hheei/herdr-mods/archive/refs/heads/main.tar.gz}" -o "$stage/src.tgz"
   tar -xzf "$stage/src.tgz" -C "$stage"
-  sh "$stage/tendr-main/scripts/install.sh" "$@"
+  sh "$stage"/*/scripts/install.sh "$@"
   exit 0
 fi
 . "$script_dir/tui.sh"

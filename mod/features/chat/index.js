@@ -1,12 +1,12 @@
 // @ts-check
 // Main-canvas Chat View shell for tendr.
-// Composes dedicated modules for session lifecycle (chat-session.js), command/IO actions (chat-actions.js),
-// viewport/minimap geometry (chat-minimap.js), feed cards (chat-cards.js), and pointer popups (chat-overlays.js).
+// Composes dedicated modules for session lifecycle (session.js), command/IO actions (actions.js),
+// viewport/minimap geometry (minimap.js), feed cards (cards.js), and pointer popups (overlays.js).
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
 import { panes, shared, theme, notify } from "herdr";
-import { getChatConfig, loadChatConfig } from "./chat-config.js";
-import { getAgentCapabilities, stripMachinePrefix } from "./chat-backend.js";
+import { getChatConfig, loadChatConfig } from "./config.js";
+import { getAgentCapabilities, stripMachinePrefix } from "./backend.js";
 import {
   buildTurnNavItems,
   createSampleChatSession,
@@ -15,21 +15,21 @@ import {
   groupChatItems,
   groupFeedByTurns,
   thinkingLevelBars,
-} from "./chat-model.js";
+} from "./model.js";
 import {
   CHAT_ACTION_KEY,
   openChatActivityOverlay,
   openChatMenuOverlay,
   openChatModelOverlay,
   openChatSessionOverlay,
-} from "./chat-overlays.js";
-import { chatAlpha, chatPill, renderChatActionDock, renderChatFeedItem } from "./chat-cards.js";
+} from "./overlays.js";
+import { chatAlpha, chatPill, renderChatActionDock, renderChatFeedItem } from "./cards.js";
 import {
   computeVisibleTurnIds,
   handleFeedScrollWheel,
   renderChatMinimap,
   syncMinimapViewport,
-} from "./chat-minimap.js";
+} from "./minimap.js";
 import {
   activeFocusTarget,
   chatState,
@@ -43,7 +43,7 @@ import {
   syncChatDetector,
   syncChatSubscriptions,
   syncDraftForSession,
-} from "./chat-session.js";
+} from "./session.js";
 import {
   applyComposerSuggestion,
   applyModelOrEffortChange,
@@ -58,7 +58,7 @@ import {
   refreshComposerSuggestions,
   submitChatComposer,
   switchToTerminalSurface,
-} from "./chat-actions.js";
+} from "./actions.js";
 
 export { initChatDetector, syncChatDetector, closeChatDetector, closeChat };
 

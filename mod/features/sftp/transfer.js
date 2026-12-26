@@ -7,7 +7,7 @@
 // calls hang for ever once it closes. So the whole copy is one detached sh script here; the panel only
 // reads its small log. A panel opened later picks it up again (followCopy).
 import { exec, writeTextFile } from "herdr";
-import { SSH_MUX_ARGS, joinPath, runHostShell, shQuote } from "./sftp-ops.js";
+import { SSH_MUX_ARGS, joinPath, runHostShell, shQuote } from "../../lib/hosts.js";
 
 // Files from this size on go as plain bytes, one by one, so that a cut one can continue where it
 // stopped. The rest goes in one tar stream, and at most one file of it has to be sent again.

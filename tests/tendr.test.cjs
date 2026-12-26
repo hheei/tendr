@@ -1,8 +1,11 @@
 // Headless behavior checks for the unified tendr mod (pane header + launcher, tabs, sftp).
-const assert = require("node:assert/strict");
+const strict = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
+
+// The Mod runs in a context of its own, so its objects have other prototypes than the ones written here.
+const assert = { ...strict, deepEqual: (actual, expected, message) => strict.deepEqual(structuredClone(actual), expected, message) };
 
 const root = path.join(__dirname, "..");
 const modDir = path.join(root, "mod");
@@ -97,6 +100,8 @@ const state = {
   sshConfig: "Host *\n  AddKeysToAgent yes\nHost judy\n  HostName 10.0.0.1\nHost mac-mini\n  HostName 10.0.0.2\n",
 };
 
+// Every EditorState made, newest last.
+const editors = [];
 const box = {
   View: class {},
   div: () => node("div"), h_flex: () => node("h_flex"), v_flex: () => node("v_flex"),
@@ -131,7 +136,9 @@ const box = {
     new: (opts) => {
       const st = makeInputState();
       st.set_value(opts?.value ?? "");
-      return { ...st, opts, release() {} };
+      const editor = { ...st, opts, released: false, release() { editor.released = true; } };
+      editors.push(editor);
+      return editor;
     },
   },
   Editor: { new: () => node() },
@@ -251,37 +258,41 @@ const box = {
 };
 
 const bundle = [
-  "features/prefs.js",
-  "features/popup.js",
-  "features/launcher.js",
+  "lib/prefs.js",
+  "lib/popup.js",
+  "lib/hosts.js",
+  "lib/launcher.js",
+  "preview/error.js",
+  "preview/text.js",
+  "preview/index.js",
+  "preview/dialog.js",
   "features/files.js",
   "features/pane.js",
-  "features/sftp-ops.js",
-  "features/sftp-transfer.js",
-  "features/sftp-icons.js",
-  "features/sftp-overlays.js",
-  "features/sftp.js",
-  "features/chat-config.js",
-  "features/chat-backend.js",
-  "features/chat-model.js",
-  "features/chat-overlays.js",
-  "features/chat-cards.js",
-  "features/chat-minimap.js",
-  "features/chat-session.js",
-  "features/chat-actions.js",
-  "features/chat.js",
+  "features/sftp/ops.js",
+  "features/sftp/transfer.js",
+  "features/sftp/icons.js",
+  "features/sftp/overlays.js",
+  "features/sftp/index.js",
+  "features/chat/config.js",
+  "features/chat/backend.js",
+  "features/chat/model.js",
+  "features/chat/overlays.js",
+  "features/chat/cards.js",
+  "features/chat/minimap.js",
+  "features/chat/session.js",
+  "features/chat/actions.js",
+  "features/chat/index.js",
   "features/settings.js",
   "features/sidebar.js",
   "features/tabs.js",
   "main.js",
 ].map((rel) => stripImportsExports(path.join(modDir, rel))).join("\n");
 
-vm.runInNewContext(bundle + "\nthis.Tendr = Tendr; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(bundle + "\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
+// Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
-  for (let i = 0; i < 8; i++) {
-    await Promise.all(calls.filter((x) => x && typeof x.then === "function"));
-  }
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
 function findById(rootNode, id) {
@@ -731,8 +742,8 @@ async function main() {
   assert.equal(box.sftpOps.resolveEntryIcon({ name: "backup.tar.gz", dir: false }), "mods/tendr/icons/symbols/files/compressed.svg");
   assert.equal(box.sftpOps.resolveEntryIcon({ name: "main.rs", dir: false }), "mods/tendr/icons/symbols/files/rust.svg");
   assert.equal(box.sftpOps.resolveEntryIcon({ name: "mystery", dir: false }), "mods/tendr/icons/symbols/files/document.svg");
-  // Verify every Symbols SVG referenced in sftp-icons.js actually exists on disk
-  const iconsSrc = fs.readFileSync(path.join(modDir, "features/sftp-icons.js"), "utf8");
+  // Verify every Symbols SVG referenced in sftp/icons.js actually exists on disk
+  const iconsSrc = fs.readFileSync(path.join(modDir, "features/sftp/icons.js"), "utf8");
   for (const m of iconsSrc.matchAll(/:\s*"(folder-[a-z-]+|folder)"/g)) {
     assert.ok(fs.existsSync(path.join(modDir, "icons/symbols/folders", `${m[1]}.svg`)), `missing folder icon ${m[1]}.svg`);
   }
@@ -932,7 +943,7 @@ async function main() {
   assert.ok(findById(hoveredTree, "sftp-dl-a-notes.txt"), "download button appears on file hover");
   calls.length = 0;
   eyeBtn.handlers.on_click(null, cx);
-  const previewOverlay = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "sftp-preview");
+  const previewOverlay = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "preview");
   assert.ok(previewOverlay && previewOverlay[1].kind === "dialog", "eye opens preview dialog");
 
   findById(hoveredTree, "sftp-a-docs").handlers.on_hover(true, cx);
@@ -1106,32 +1117,32 @@ async function main() {
 
   // Preview editor: editable by default, Cmd+S saves to local/remote, Zed & VS Code buttons open externally
   calls.length = 0;
-  state.props = { view: "sftp-preview", host: null, path: "/home/user/notes.txt", name: "notes.txt", overlay: "ov-prev" };
+  state.props = { view: "preview", host: null, path: "/home/user/notes.txt", name: "notes.txt", overlay: "ov-prev" };
   const localPreview = new box.Tendr();
   localPreview.init(state.props, cx);
   await drain();
-  assert.equal(localPreview.previewCode.opts.readonly, false, "normal file opens editable");
-  assert.equal(findById(localPreview.render(cx), "sftp-preview-dirty"), null, "dirty dot hidden when clean");
-  localPreview.previewCode.set_value("hello updated\n");
-  localPreview.previewCode.emit("change", cx);
-  assert.equal(localPreview.previewDirty, true, "editing marks preview dirty");
+  assert.equal(editors.at(-1).opts.readonly, false, "normal file opens editable");
+  assert.equal(findById(localPreview.render(cx), "preview-dirty"), null, "dirty dot hidden when clean");
+  editors.at(-1).set_value("hello updated\n");
+  editors.at(-1).emit("change", cx);
+  assert.equal(localPreview.preview.body.dirty, true, "editing marks preview dirty");
   const dirtyTree = localPreview.render(cx);
-  assert.ok(findById(dirtyTree, "sftp-preview-dirty"), "dirty dot visible left of filename when modified");
-  assert.equal(findById(dirtyTree, "sftp-preview-save"), null, "no Save button rendered");
+  assert.ok(findById(dirtyTree, "preview-dirty"), "dirty dot visible left of filename when modified");
+  assert.equal(findById(dirtyTree, "preview-save"), null, "no Save button rendered");
   dirtyTree.handlers.on_key_down({ key: "s", modifiers: { platform: true } }, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "writeTextFile" && x[1] === "/home/user/notes.txt" && x[2] === "hello updated\n" && x[3] === "hello\n"),
     "Cmd+S writes local file with optimistic expected text");
-  assert.equal(localPreview.previewDirty, false, "saving clears dirty state");
+  assert.equal(localPreview.preview.body.dirty, false, "saving clears dirty state");
 
   // Remote preview: Cmd+S sends old and new text over ssh and removes its temp files; Zed/VS Code open SSH target
   calls.length = 0;
-  state.props = { view: "sftp-preview", host: "judy", path: "/srv/app.js", name: "app.js", overlay: "ov-prev-r" };
+  state.props = { view: "preview", host: "judy", path: "/srv/app.js", name: "app.js", overlay: "ov-prev-r" };
   const remotePreview = new box.Tendr();
   remotePreview.init(state.props, cx);
   await drain();
-  remotePreview.previewCode.set_value("console.log(1);\n");
-  remotePreview.previewCode.emit("change", cx);
+  editors.at(-1).set_value("console.log(1);\n");
+  editors.at(-1).emit("change", cx);
   const remoteTree = remotePreview.render(cx);
   remoteTree.handlers.on_key_down({ key: "s", modifiers: { control: true } }, cx);
   await drain();
@@ -1139,10 +1150,10 @@ async function main() {
   assert.ok(calls.some((x) => x[0] === "sh" && x[1][2] === "sftp-save" && x[1].includes("judy")), "remote save goes through one ssh command");
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "rm" && x[1][0] === "-rf"),
     "remote save removes its temp files");
-  assert.equal(remotePreview.previewDirty, false, "remote save clears dirty state");
+  assert.equal(remotePreview.preview.body.dirty, false, "remote save clears dirty state");
   // Preview Open in aligns with shell launcher and has no menu of its own
   preferences["tendr.launcher.last-action"] = "vscode";
-  const editorBtn = findById(remotePreview.render(cx), "sftp-preview-open-editor");
+  const editorBtn = findById(remotePreview.render(cx), "preview-open-editor");
   assert.equal(editorBtn.kids[0].icon, "mods/tendr/icons/vscode.svg", "preview editor aligns with shell launcher (VS Code)");
   editorBtn.handlers.on_click(null, cx);
   await drain();
@@ -1151,7 +1162,7 @@ async function main() {
   calls.length = 0;
   assert.equal(editorBtn.handlers["on_mouse_down:right"], undefined, "no quick setting on the preview button");
   preferences["tendr.launcher.last-action"] = "zed";
-  const zedBtn = findById(remotePreview.render(cx), "sftp-preview-open-editor");
+  const zedBtn = findById(remotePreview.render(cx), "preview-open-editor");
   assert.equal(zedBtn.kids[0].icon, "mods/tendr/icons/zed.svg", "button icon updates to Zed");
   zedBtn.handlers.on_click(null, cx);
   await drain();
@@ -1213,6 +1224,58 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "xdg-open" && x[1][0] === "/home/user/project/src"),
     "clicking Open in File Manager on a local folder opens that folder");
 
+  // Previewers: one entry in PREVIEWERS serves the Files panel and the dialog; text takes the rest
+  {
+    const made = [];
+    let finish = null;
+    box.PREVIEWERS.unshift({
+      id: "fake",
+      matches: (file) => file.name.endsWith(".fake"),
+      open: async (file, options) => {
+        if (file.name === "slow.fake") await new Promise((resolve) => { finish = resolve; });
+        const body = { file, options, released: 0, render: () => { const n = node("fake"); n.nodeId = "fake-body"; return n; }, release() { body.released += 1; } };
+        made.push(body);
+        return body;
+      },
+    });
+    state.props = { view: "files", bare: true };
+    const entries = filesMod.entries.get("");
+    entries.push({ name: "a.fake", dir: false }, { name: "slow.fake", dir: false }, { name: "notes.txt", dir: false });
+    const click = (id) => findById(filesMod.render(cx), id).handlers.on_click(null, cx);
+    click("file-a.fake");
+    await drain();
+    assert.ok(findById(filesMod.render(cx), "fake-body"), "Files shows what the matching previewer renders");
+    assert.deepEqual(plain(made[0].file), { host: null, path: "/home/user/project/a.fake", name: "a.fake" });
+    assert.ok(!made[0].options.editable, "Files only reads");
+    click("files-back");
+    assert.equal(made[0].released, 1, "going back releases the preview");
+    assert.ok(findById(filesMod.render(cx), "file-README.md"), "and shows the tree again");
+    click("file-slow.fake");
+    await drain();
+    click("files-back");
+    finish();
+    await drain();
+    assert.equal(made[1].released, 1, "a preview left while loading is released once it has loaded");
+    click("file-notes.txt");
+    await drain();
+    assert.equal(editors.at(-1).opts.readonly, true, "text falls through to the text previewer, read-only in Files");
+    filesMod.close();
+    assert.equal(editors.at(-1).released, true, "closing the panel releases the editor");
+
+    state.props = { view: "preview", host: "judy", path: "/srv/b.fake", name: "b.fake", overlay: "ov-fake" };
+    const dialog = new box.Tendr();
+    dialog.init(state.props, cx);
+    assert.ok(collectText(dialog.render(cx)).includes("Loading file…"));
+    await drain();
+    assert.ok(findById(dialog.render(cx), "fake-body"), "the dialog SFTP opens shows the same previewer");
+    assert.equal(made[2].file.host, "judy");
+    dialog.render(cx).handlers.on_key_down({ key: "s", modifiers: { platform: true } }, cx);
+    dialog.close();
+    assert.equal(made[2].released, 1, "closing the dialog releases the preview");
+    box.PREVIEWERS.shift();
+    state.props = { view: "files", bare: true };
+  }
+
   // Remote files panel right-click uses Remote SSH for VS Code/Zed and warns on File Manager
   state.spaces = [{ id: "s2", folder: "/srv/app", machine: "gpu-server", active: true, tabs: [{ id: "t2", name: "tb2", active: true }] }];
   state.panes = [{ pane: "p2", tab: "t2", terminal: "gpu-server/t2", cwd: "/srv/app", focused: true }];
@@ -1240,7 +1303,7 @@ async function main() {
     "remote file Open in File Manager warns user");
   await filesMod.close();
 
-  // Architectural invariant: all pointer popups across mod/ MUST go through mod/features/popup.js
+  // Architectural invariant: all pointer popups across mod/ MUST go through mod/lib/popup.js
   // (never raw `openOverlay({ kind: "popup", at: "pointer" })`, which breaks inside occluded floating windows).
   function walkJsFiles(dir, out = []) {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1250,12 +1313,18 @@ async function main() {
     }
     return out;
   }
-  const popupBoundary = path.join(modDir, "features/popup.js");
+  // Imports point down only: features -> preview -> lib (docs/architecture.md)
+  for (const [dir, above] of [["lib", /from "\.\.\/(features|preview)\//], ["preview", /from "\.\.\/features\//]]) {
+    for (const file of walkJsFiles(path.join(modDir, dir))) {
+      assert.doesNotMatch(fs.readFileSync(file, "utf8"), above, `${path.relative(root, file)} imports from a layer above it`);
+    }
+  }
+  const popupBoundary = path.join(modDir, "lib/popup.js");
   for (const jsFile of walkJsFiles(modDir)) {
     if (jsFile === popupBoundary) continue;
     const src = fs.readFileSync(jsFile, "utf8");
     assert.equal(/kind\s*:\s*["']popup["']/.test(src), false,
-      `${path.relative(root, jsFile)} must use openPointerPopup() from features/popup.js instead of raw kind:"popup"`);
+      `${path.relative(root, jsFile)} must use openPointerPopup() from lib/popup.js instead of raw kind:"popup"`);
     assert.equal(/at\s*:\s*["']pointer["']/.test(src), false,
       `${path.relative(root, jsFile)} must not hardcode at:"pointer"; forward the mouse event to openPointerPopup()`);
   }
@@ -2011,4 +2080,6 @@ async function main() {
   console.log("PASS: unified tendr mod (layout routing, pane header + launcher, tabs + Sftp panel, SFTP ops/UI/drag-drop, SVGs).");
 }
 
-main().catch((err) => { console.error(err); process.exitCode = 1; });
+// Node exits with 0 when an await never returns, so only reaching the end counts as a pass.
+process.exitCode = 1;
+main().then(() => { process.exitCode = 0; }, (err) => { console.error(err); });

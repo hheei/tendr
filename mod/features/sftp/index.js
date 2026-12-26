@@ -1,24 +1,26 @@
 // @ts-check
-// Dual-host SFTP file browser panel. Copies run in sftp-transfer.js.
+// Dual-host SFTP file browser panel. Copies run in transfer.js.
 // Host A is fixed to the active Space's host (clicking its badge toggles following focused terminal cwd).
 // Host B defaults to local and can switch to any known SSH host.
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup, Scrollbar } from "gpui-base";
 import {
-  spaces, panes, focused, theme, openOverlay, closeOverlay, shared, setShared, props, notify, pickFolder, home,
+  spaces, panes, focused, theme, closeOverlay, shared, setShared, props, notify, pickFolder, home,
 } from "herdr";
+import { baseName, hostLabel, joinPath, normalizePath, parentPath } from "../../lib/hosts.js";
+import { openPreviewDialog } from "../../preview/dialog.js";
 import {
-  archiveItem, baseName, discoverHosts, hostKey, joinPath, listDirectory, normalizePath, orderHosts,
-  parentPath, pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
-} from "./sftp-ops.js";
-import { cancelCopy, followCopy, runCopy } from "./sftp-transfer.js";
-import { formatFileSize, lsColorForEntry, resolveEntryIcon } from "./sftp-icons.js";
-import { getTendrPrefs } from "./prefs.js";
+  archiveItem, discoverHosts, hostKey, listDirectory, orderHosts,
+  pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
+} from "./ops.js";
+import { cancelCopy, followCopy, runCopy } from "./transfer.js";
+import { formatFileSize, lsColorForEntry, resolveEntryIcon } from "./icons.js";
+import { getTendrPrefs } from "../../lib/prefs.js";
 import {
   ITEM_ACTION_KEY, SFTP_TRANSPARENT,
-  getHostPrefs, saveHostPrefs, hostLabel, showHiddenFor,
-} from "./sftp-overlays.js";
-import { openPointerPopup } from "./popup.js";
+  getHostPrefs, saveHostPrefs, showHiddenFor,
+} from "./overlays.js";
+import { openPointerPopup } from "../../lib/popup.js";
 
 const DRAG_DELAY_MS = 180;
 const MAX_HISTORY = 30;
@@ -336,10 +338,7 @@ function openEntry(view, slot, entry, cx, { notifyNow = true } = {}) {
   if (entry.dir) {
     navigatePane(view, slot, abs, cx, { notifyNow });
   } else {
-    openOverlay({
-      mod: "tendr", kind: "dialog", frame: "none", width: 760, height: 560,
-      props: { view: "sftp-preview", host: p.host, path: abs, name: entry.name },
-    });
+    openPreviewDialog({ host: p.host, path: abs, name: entry.name });
   }
 }
 

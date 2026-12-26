@@ -8,7 +8,7 @@ import {
   readTextFile, run, setAgentOrder, setShared, shared, spaces, theme, window,
   writeTextFile,
 } from "herdr";
-import { openPointerPopup } from "./popup.js";
+import { openPointerPopup } from "../lib/popup.js";
 
 export const MACHINE_ORDER_KEY = "tendr.spaces.machineOrder";
 export const LOCAL_MACHINE_KEY = "__local__";

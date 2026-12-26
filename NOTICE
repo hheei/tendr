@@ -7,8 +7,8 @@ tendr.json is adapted from
 herdrdev/herdr-app/defaults/layouts/main.json under Apache License 2.0.
 Source: https://github.com/herdrdev/herdr-app/blob/master/defaults/layouts/main.json
 
-mod/features/tabs.js and mod/features/pane.js are adapted from
-herdrdev/herdr-app/defaults/mods/tabs/main.js and defaults/mods/pane/main.js
-under Apache License 2.0.
+mod/features/tabs.js, mod/features/pane.js and mod/features/files.js are adapted from
+herdrdev/herdr-app/defaults/mods/tabs/main.js, defaults/mods/pane/main.js and
+defaults/mods/files/main.js under Apache License 2.0.
 
 Upstream license: https://github.com/herdrdev/herdr-app/blob/master/LICENSE

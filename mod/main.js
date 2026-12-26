@@ -1,20 +1,20 @@
 // @ts-check
 // Single Mod entrypoint: static routing by props.view.
-// Features live in ./features/ and are statically imported (no dynamic loading).
+// Everything is imported statically (no dynamic loading). docs/architecture.md says what goes where.
 import { View } from "gpui-kit";
 import { props } from "herdr";
 import { initTabs, renderTabs } from "./features/tabs.js";
 import { initPane, renderPane } from "./features/pane.js";
-import { renderLauncherMenu } from "./features/launcher.js";
+import { renderLauncherMenu } from "./lib/launcher.js";
 import { initFiles, renderFiles, closeFiles } from "./features/files.js";
-import { initSftp, renderSftp, closeSftp } from "./features/sftp.js";
+import { initSftp, renderSftp, closeSftp } from "./features/sftp/index.js";
 import {
   initSkillshare, renderSkillshare, closeSkillshare,
   initSkillshareDialog, renderSkillshareDialog, closeSkillshareDialog,
 } from "./features/skillshare/index.js";
 import { initSettings, renderSettings, closeSettings, renderFooter } from "./features/settings.js";
 import { initSidebar, renderSidebar, renderSidebarTop } from "./features/sidebar.js";
-import { initChat, renderChat, closeChat, closeChatDetector } from "./features/chat.js";
+import { initChat, renderChat, closeChat, closeChatDetector } from "./features/chat/index.js";
 import {
   initChatModelOverlay,
   closeChatModelOverlay,
@@ -23,11 +23,9 @@ import {
   renderChatActivityOverlay,
   renderChatMessageMenuOverlay,
   renderChatModelOverlay,
-} from "./features/chat-overlays.js";
-import {
-  initSftpPreview,
-  renderSftpDirMenu, renderSftpItemMenu, renderSftpPreview,
-} from "./features/sftp-overlays.js";
+} from "./features/chat/overlays.js";
+import { renderSftpDirMenu, renderSftpItemMenu } from "./features/sftp/overlays.js";
+import { closePreviewDialog, initPreviewDialog, renderPreviewDialog } from "./preview/dialog.js";
 
 export default class Tendr extends View {
   init(p, cx) {
@@ -43,7 +41,7 @@ export default class Tendr extends View {
     else if (view === "sidebar") initSidebar(this, cx);
     else if (view === "chat") initChat(this, cx);
     else if (view === "chat-model-menu") initChatModelOverlay(this);
-    else if (view === "sftp-preview") initSftpPreview(this, cx);
+    else if (view === "preview") initPreviewDialog(this, cx);
   }
 
   async close() {
@@ -55,6 +53,7 @@ export default class Tendr extends View {
     if (this.view === "skillshare-dialog") closeSkillshareDialog(this);
     if (this.view === "settings") closeSettings(this);
     if (this.view === "chat-model-menu") closeChatModelOverlay(this);
+    if (this.view === "preview") closePreviewDialog(this);
   }
 
   render(cx) {
@@ -78,7 +77,7 @@ export default class Tendr extends View {
     if (view === "chat-model-menu") return renderChatModelOverlay(this, p);
     if (view === "sftp-dir-menu") return renderSftpDirMenu(p);
     if (view === "sftp-item-menu") return renderSftpItemMenu(p);
-    if (view === "sftp-preview") return renderSftpPreview(this, p);
+    if (view === "preview") return renderPreviewDialog(this, p);
     return renderPane(this, cx);
   }
 }

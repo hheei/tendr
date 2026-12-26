@@ -1,9 +1,11 @@
 // @ts-check
-// Herdr's built-in files panel mod, cloned into tendr with a right-click "Open in <editor>" menu.
+// Herdr's built-in files panel mod, cloned into tendr for the "Open in <editor>" menu and the shared previewers.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";
-import { openEditorMenu } from "./launcher.js";
+import { v_flex, h_flex } from "gpui-base";
+import { spaces, panes, focused, exec, watchFolder, theme, settings, window, props } from "herdr";
+import { baseName } from "../lib/hosts.js";
+import { openEditorMenu } from "../lib/launcher.js";
+import { closePreview, openPreview, renderPreview } from "../preview/index.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const FILES_SCANS = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -67,10 +69,6 @@ function filesLocation() {
 
 const filesKey = () => JSON.stringify(filesLocation());
 const filesUnder = (root, relPath) => `${root.endsWith("/") ? root : root + "/"}${relPath}`;
-const FILES_LANG = {
-  ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js",
-  toml: "yaml", jsonc: "json", svelte: "html", vue: "html",
-};
 const FILES_PER_FOLDER = 500;
 const FILES_TOTAL = 5000;
 
@@ -148,36 +146,11 @@ async function loadFilesFolder(view, path, context) {
 }
 
 function showFilesPreview(view, path, cx) {
-  view.code?.release();
-  view.code = null;
+  closePreview(view.preview);
+  view.preview = null;
   view.file = path;
-  view.fileError = null;
   if (!path || !cx) return;
-  const context = view.context;
-  const root = view.root;
-  const on = view.on;
-  cx.spawn(async (previewCx) => {
-    try {
-      const text = await readTextFile(filesUnder(root, path), { on });
-      if (view.file !== path || !filesCurrent(view, context)) return;
-      if (text === null) { view.fileError = "This file is no longer available"; return; }
-      if (text.includes("\0")) { view.fileError = "Binary file · no text preview"; return; }
-      const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-      const ext = path.includes(".") ? path.split(".").pop() : "txt";
-      view.code = EditorState.new({
-        language: FILES_LANG[ext] ?? ext,
-        readonly: true,
-        value: text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
-        syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 },
-      });
-    } catch {
-      if (view.file === path && filesCurrent(view, context)) {
-        view.fileError = "Cannot preview this file (binary, too large, or unreadable)";
-      }
-    } finally {
-      previewCx.notify();
-    }
-  });
+  view.preview = openPreview({ host: view.on ?? null, path: filesUnder(view.root, path), name: baseName(path) }, {}, cx);
 }
 
 function refreshFiles(view, cx) {
@@ -353,15 +326,14 @@ export function initFiles(view, cx) {
 
 export function closeFiles(view) {
   view.context?.watch?.pending?.cancel();
-  view.code?.release();
-  view.code = null;
+  closePreview(view.preview);
+  view.preview = null;
 }
 
 export function renderFiles(view, cx) {
   if (filesKey() !== view.context?.key) refreshFiles(view, cx);
   else refreshFilesIfDue(view, cx);
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-  const font = view.code ? settings() : null;
   const bare = props()?.bare === true;
   return v_flex()
     .id("files")
@@ -397,9 +369,5 @@ export function renderFiles(view, cx) {
             .child("File list limited to 500 entries per folder and 5,000 total"),
         )),
     ))
-    .when(Boolean(view.file), (el) => el.child(
-      view.code
-        ? Editor.new(view.code).font_family(String(font.font_family)).text_size(Number(font.font_size)).flex_1().min_h(0)
-        : div().p(12).text_color(t.dim).child(view.fileError || "Loading file…"),
-    ));
+    .when(Boolean(view.preview), (el) => el.child(renderPreview(view.preview)));
 }

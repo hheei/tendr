@@ -12,13 +12,13 @@ import {
   pickHerdrCoreMux,
   resolveWorkspaceAgent,
   stripMachinePrefix,
-} from "./chat-backend.js";
+} from "./backend.js";
 import {
   applyTranscriptFrame,
   createEmptyTranscriptState,
   reconcileLocalEchoes,
-} from "./chat-model.js";
-import { CHAT_ACTION_KEY, CHAT_DETECTED_KEY } from "./chat-overlays.js";
+} from "./model.js";
+import { CHAT_ACTION_KEY, CHAT_DETECTED_KEY } from "./overlays.js";
 
 const CHAT_DRAFTS_KEY = "tendr.chat.drafts";
 
