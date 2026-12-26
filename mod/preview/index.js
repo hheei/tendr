@@ -1,11 +1,9 @@
 // @ts-check
 // Showing a file, for every panel that has files. A panel calls openPreview / renderPreview /
 // closePreview and never looks at file types; what a type needs is in its previewer.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
-import { ICON } from "../lib/launcher.js";
-import { openInOvito, ovitoReads } from "../lib/ovito.js";
 import { PreviewError } from "./error.js";
 import { mediaPreviewer } from "./media.js";
 import { structurePreviewer } from "./structure.js";
@@ -59,8 +57,8 @@ export function openPreview(file, options, cx) {
   return preview;
 }
 
-/** @param {Preview} preview @param {Previewer} as @param {any} cx */
-function load(preview, as, cx) {
+/** @param {Preview} preview @param {Previewer} as @param {any} cx @param {string} [why] why it is not shown in its own look */
+function load(preview, as, cx, why) {
   const { file, options } = preview;
   unload(preview);
   preview.as = as;
@@ -73,8 +71,9 @@ function load(preview, as, cx) {
       if (current()) preview.body = body;
     } catch (err) {
       if (!current()) return;
-      if (as !== textPreviewer && as.hasSource?.(file)) return load(preview, textPreviewer, context);
-      preview.error = err instanceof PreviewError ? err.message : "Cannot preview this file (binary, too large, or unreadable)";
+      const reason = err instanceof PreviewError ? err.message : null;
+      if (as !== textPreviewer && as.hasSource?.(file)) return load(preview, textPreviewer, context, reason);
+      preview.error = why ?? reason ?? "Cannot preview this file (binary, too large, or unreadable)";
     }
     if (current()) context.notify();
   });
@@ -99,12 +98,11 @@ export function renderPreview(preview) {
       : div().p(14).text_size(12.5).text_color(t.dim).child(preview.error || "Loading file…")));
 }
 
-/** Other ways to see the file, for those that have any. */
+/** The switch between a file's own look and its text, for those that have both. */
 function renderBar(preview, t) {
   const { file } = preview;
   const special = PREVIEWERS.find((p) => p.matches(file));
-  const inOvito = ovitoReads(file.name);
-  if (!special?.hasSource?.(file) && !inOvito) return [];
+  if (!special?.hasSource?.(file)) return [];
   const choice = (as, label) => {
     const on = preview.as === as;
     return div().id(`preview-as-${as.id}`).h(20).px(8).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
@@ -118,15 +116,8 @@ function renderBar(preview, t) {
       .child(label);
   };
   return [h_flex().id("preview-bar").h(30).flex_none().px(8).gap(2).items_center().border_b(1).border_color(t.border)
-    .when(Boolean(special?.hasSource?.(file)), (el) => el
-      .child(choice(special, special.label))
-      .child(choice(textPreviewer, "Text")))
-    .child(div().flex_1())
-    .when(inOvito, (el) => el.child(h_flex().id("preview-ovito").h(20).px(7).gap(5).items_center().rounded(5)
-      .text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_click(() => { void openInOvito(file); })
-      .child(svg(ICON.ovito).size(13).flex_none())
-      .child("Open in OVITO")))];
+    .child(choice(special, special.label))
+    .child(choice(textPreviewer, "Text"))];
 }
 
 /** @param {Preview | null | undefined} preview */

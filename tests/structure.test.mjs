@@ -110,14 +110,19 @@ assert.deepEqual([at(m.VIEWS.y)[1][0] < at(m.VIEWS.y)[0][0], at(m.VIEWS.y)[2][1]
 assert.deepEqual([at(m.VIEWS.z)[1][0] > at(m.VIEWS.z)[0][0], at(m.VIEWS.z)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 let view = m.VIEWS.start;
-for (let i = 0; i < 1000; i++) view = m.turn(view, 0.03, -0.02);
+for (let i = 0; i < 1000; i++) {
+  view = m.turn(view, 0.03, i % 300 < 150 ? -0.02 : 0.03);
+  assert.ok(Math.abs(view[0][2]) < 1e-9 && view[1][2] > -1e-9, "z never leans to a side or turns over");
+}
+for (const v of Object.values(m.VIEWS)) assert.deepEqual(round(m.turn(v, 0, 0).flat()), round(v.flat()), "a turn begins where the view is");
+assert.deepEqual(round(m.turn(m.VIEWS.start, 0, 9)[2]), [0, 0, 1], "and stops at the top");
 for (const v of [view, ...Object.values(m.VIEWS)]) {
   assert.deepEqual(round([dot(v[0], v[0]), dot(v[1], v[1]), dot(v[2], v[2]), dot(v[0], v[1]), dot(v[1], v[2]), dot(v[2], v[0])]), [1, 1, 1, 0, 0, 0], "a turn stays a turn");
   const [a, b, c] = v; // right-handed, or the structure would show mirrored
   assert.equal(Math.round(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c)), 1);
 }
-const near = { atoms: [{ elem: "O", at: [0, 0, 1], radius: 1 }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
-const [before] = m.project(near, { ...camera, view: m.VIEWS.z }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.z, 0.1, 0.1) });
+const near = { atoms: [{ elem: "O", at: [1, 0, 0], radius: 1 }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
+const [before] = m.project(near, { ...camera, view: m.VIEWS.x }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.x, 0.1, 0.1) });
 assert.ok(after.x > before.x && after.y > before.y, "the near side follows the pointer");
 assert.equal(m.project(near, { ...camera, view: m.VIEWS.z, x: -50 }).length, 0, "what is outside is left out");
 ok("the view");

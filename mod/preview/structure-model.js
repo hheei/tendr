@@ -168,7 +168,7 @@ export function readModel(kind, frame) {
   return { atoms, bonds, edges, center, reach };
 }
 
-// A view is three rows: which way in the structure is right, up, and towards the viewer.
+// A view is three rows: which way in the structure is right, up, and towards the viewer. Right is always level.
 /** @type {Record<"start" | "x" | "y" | "z", Vec[]>} */
 export const VIEWS = {
   start: turn([[1, 0, 0], [0, 0, 1], [0, -1, 0]], 0.5, 0.3),
@@ -177,14 +177,14 @@ export const VIEWS = {
   z: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
 };
 
-/** Turns as a ball under the pointer does: `dx` and `dy` to the right and down, in radians.
+/** Turns around the z axis of the structure (`dx`) and tips it towards the viewer (`dy`), in radians. As in
+ *  OVITO, z never leans to a side, and stops when seen from straight above or below.
  *  @param {number[][]} view @returns {Vec[]} */
 export function turn([right, up, out], dx, dy) {
-  const mix = (a, b, c, s) => a.map((v, i) => v * c + b[i] * s);
-  const [cx, sx, cy, sy] = [Math.cos(dx), Math.sin(dx), Math.cos(dy), Math.sin(dy)];
-  const right2 = mix(right, out, cx, sx), out2 = mix(out, right, cx, -sx);
-  const up2 = mix(up, out2, cy, -sy), out3 = mix(out2, up, cy, sy);
-  return /** @type {Vec[]} */ ([right2, up2, out3]);
+  const around = Math.atan2(right[1], right[0]) - dx;
+  const above = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, Math.atan2(out[2], up[2]) + dy));
+  const [c, s, ca, sa] = [Math.cos(around), Math.sin(around), Math.cos(above), Math.sin(above)];
+  return [[c, s, 0], [-s * sa, c * sa, ca], [s * ca, -c * ca, sa]];
 }
 
 /** Where everything is on the screen, the farthest first.

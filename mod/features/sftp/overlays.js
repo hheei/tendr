@@ -89,8 +89,8 @@ export function renderSftpItemMenu(p) {
     .child(sftpMenuRow(t, "sftp-item-download", "mods/tendr/icons/download.svg", multi ? "Download all" : "Download", fire("download")))
     .when(!multi && Boolean(p.path), (el) => el
       .child(div().h(1).my(2).bg(t.border))
+      .when(hasOvitoRow(open), (menu) => menu.child(ovitoMenuRow(t, { ...open, id: "sftp-item-ovito" })))
       .child(editorMenuRow(t, { ...open, id: "sftp-item-editor" })))
-    .when(!multi && Boolean(p.path) && hasOvitoRow(open), (el) => el.child(ovitoMenuRow(t, { ...open, id: "sftp-item-ovito" })))
     .child(div().h(1).my(2).bg(t.border))
     .child(sftpMenuRow(t, "sftp-item-archive", "mods/tendr/icons/trash.svg", multi ? "Archive all" : "Archive", fire("archive"), true));
 }

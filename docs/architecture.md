@@ -26,7 +26,7 @@ flowchart TD
 | `tendr.json` | 完整的 layout：每一塊的位置和 `view`。對照圖見 [ui-anatomy.md](ui-anatomy.md) |
 | `mod/main.js` | `init` / `render` / `close` 三張路由表 |
 | `mod/lib/hosts.js` | 主機：跑 shell、讀寫文字檔、SSH 參數、POSIX 路徑。`host` 是 `null`（本機）、Herdr machine 名，或 `~/.ssh/config` 的別名 |
-| `mod/lib/launcher.js` | 「Open in <app>」；用哪個 app 只看 Tendr Settings |
+| `mod/lib/launcher.js` | 「Open in <app>」；用哪個 app 只看 Tendr Settings；結構檔預設用 OVITO，右鍵可選回設定的 app |
 | `mod/lib/popup.js` | 所有跟著游標的選單都由這裡開（測試會擋其他寫法） |
 | `mod/lib/prefs.js` | Tendr Settings 的值 |
 | `mod/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
@@ -97,7 +97,8 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 
 - 讀檔用 3Dmol.js 的 parser（`mod/vendor/3dmol-parsers.js`），鍵結也是它算的。它的幾個錯處在 `structure-model.js` 修正：POSCAR 的斜晶格是轉置的、extxyz 的 `Properties` 不看、CIF 對稱會產生重複原子。
 - Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG，由遠到近疊起來；鍵和晶胞是 `paint_path`。原子比線便宜得多，所以拖動時超過 700 條鍵就先不畫。
-- 上限：8000 個原子、4 MiB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
+- 轉動像 OVITO：z 軸不會向左右傾斜，到正上方或正下方就停（`turn`）。軌跡每一步都用第一步的中心和大小，畫面才不會跳；拖動條只追最後要的那一步。
+- 上限：8000 個原子、8 MB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
 - 加一種格式：在 `structure-model.js` 的 `STRUCTURES` 加一行；3Dmol 有但沒有打包的，改 `scripts/vendor-3dmol.sh`。檢查放 `tests/structure.test.mjs`。
 
 ### 圖片與影片借什麼來顯示

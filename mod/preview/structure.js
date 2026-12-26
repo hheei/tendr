@@ -1,8 +1,9 @@
 // @ts-check
-// Atoms: turn by dragging, move with Shift or the right button, zoom with the wheel or a pinch.
+// Atoms: turn by dragging, move with Shift or the right button, zoom with the wheel or a pinch. A
+// trajectory has a slider.
 // Herdr has no 3D, so the atoms are pictures of balls laid over each other, the farthest first.
 import { Background, PathBuilder, div, image } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack, h_flex, v_flex } from "gpui-base";
 import { exec, theme } from "herdr";
 import { readTextHead } from "../lib/hosts.js";
 import { getTendrPrefs } from "../lib/prefs.js";
@@ -10,7 +11,7 @@ import { PreviewError } from "./error.js";
 import { scratchName } from "./scratch.js";
 import { VIEWS, ballSvg, project, readModel, splitFrames, structureKind, turn } from "./structure-model.js";
 
-const MOST_TEXT = 4 * 1024 * 1024;
+const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
 const MOST_ATOMS = 8000; // more turn too slowly
 const MOST_LINES_MOVING = 700; // more bonds are left out while the pointer drags
@@ -27,7 +28,7 @@ export const structurePreviewer = {
     const most = kind === "cube" ? MOST_CUBE_TEXT : MOST_TEXT;
     const text = await readTextHead(file.host, file.path, most);
     if (text === null) throw new PreviewError("This file is no longer available");
-    const cut = text.length >= most * 0.9;
+    const cut = text.length >= most * 0.98; // a few characters may take more than a byte
     if (cut && kind !== "cube" && kind !== "xyz" && kind !== "lammpstrj") throw new PreviewError("Too large to show in 3D");
     const frames = splitFrames(kind, text, cut);
     const place = await scratchName(onClose);
@@ -51,7 +52,8 @@ export const structurePreviewer = {
           ...fresh.flatMap((e, i) => [place.full + names[i], ballSvg(e)])]);
         fresh.forEach((e, i) => balls.set(e, place.shown + names[i]));
       }
-      model = read;
+      // The camera stays where the first step put it, or the others would jump about.
+      model = model ? { ...read, center: model.center, reach: model.reach } : read;
       step = next;
     };
     await show(0);
@@ -74,10 +76,31 @@ export const structurePreviewer = {
       cx.notify();
     };
     const drop = (_e, cx) => { if (drag) { drag = null; cx.notify(); } };
-    const go = (by, cx) => cx.spawn(async (later) => {
-      try { await show((step + by + frames.length) % frames.length); } catch { /* stays on the step it shows */ }
-      later.notify();
-    });
+    const timeline = frames.length > 1 ? SliderState.new({ min: 1, max: frames.length, step: 1, value: 1 }) : null;
+    let wanted = 0, going = false;
+    /** Shows a step; while one is being read, only the last one asked for comes next. */
+    const go = (next, cx) => {
+      wanted = next;
+      if (going || wanted === step) return;
+      going = true;
+      cx.spawn(async (later) => {
+        while (wanted !== step) {
+          const to = wanted;
+          try { await show(to); } catch { if (wanted === to) wanted = step; } // stays on the step it shows
+        }
+        going = false;
+        later.notify();
+      });
+    };
+    const goBy = (by, cx) => {
+      const next = (wanted + by + frames.length) % frames.length;
+      timeline?.set_value(next + 1);
+      go(next, cx);
+    };
+    if (timeline) {
+      onClose(() => { timeline.release(); });
+      timeline.on("change", (value, cx) => go(Math.round(Number(value)) - 1, cx));
+    }
 
     const scene = (t) => {
       const { width, height } = size;
@@ -119,14 +142,19 @@ export const structurePreviewer = {
             .on_scroll_wheel((e, cx) => { cx.stop_propagation(); zoomBy(Math.exp(e.delta.y * 0.004), e.local_position, cx); })
             .on_pinch((e, cx) => { cx.stop_propagation(); zoomBy(1 + e.delta, e.local_position, cx); })
             .children(scene(t)))
+          .when(timeline !== null, (el) => el.child(h_flex().id("structure-timeline").h(30).flex_none().px(8).gap(4).items_center().border_t(1).border_color(t.border)
+            .child(button("back", "‹", (cx) => goBy(-1, cx)))
+            .child(div().flex_1().min_w(0).px(6).child(Slider.new(timeline).w_full()
+              .child(SliderTrack.new(timeline).flex().items_center().h(24).w_full().cursor_pointer()
+                .child(SliderIndicator.new(timeline).relative().w_full().h(4).rounded(2).bg(t.border)
+                  .range_style((fill) => fill.rounded(2).bg(t.accent))
+                  .child(SliderThumb.new(timeline).size(12).rounded(6).bg(t.accent).ml(-6).mt(-4))))))
+            .child(button("next", "›", (cx) => goBy(1, cx)))
+            .child(div().flex_none().w(26 + 14 * String(frames.length).length).text_right().px(6).text_size(11.5).text_color(t.muted).child(`${step + 1} / ${frames.length}${cut ? "+" : ""}`))))
           .child(h_flex().h(30).flex_none().px(8).gap(2).items_center().border_t(1).border_color(t.border)
             .children(/** @type {const} */ (["x", "y", "z"]).map((axis) => button(axis, axis, (cx) => look(VIEWS[axis], cx))))
             .child(button("reset", "Reset", (cx) => look(VIEWS.start, cx)))
             .child(div().flex_1())
-            .when(frames.length > 1, (el) => el
-              .child(button("back", "‹", (cx) => go(-1, cx)))
-              .child(div().text_size(11.5).text_color(t.muted).child(`${step + 1} / ${frames.length}${cut ? "+" : ""}`))
-              .child(button("next", "›", (cx) => go(1, cx))))
             .child(div().px(6).text_size(11.5).text_color(t.dim).child(`${model.atoms.length} atoms`)));
       },
     };

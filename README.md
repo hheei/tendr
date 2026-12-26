@@ -8,7 +8,7 @@ A single custom Mod (`mod/`) and static personal layout (`tendr.json`) for [Herd
 - **Tab bar** with buttons for **Files**, **Changes**, **SFTP** and, where the `skillshare` CLI is installed, **Skills**.
 - **Pane header**: Herdr's own, with a button that opens the pane's folder in your editor.
 - **Previews** in Files and SFTP: text and code, pictures (GIFs move; large ones on another computer are made smaller there first, if it has `ffmpeg`), and the first frame of videos (needs `ffmpeg` on the computer that has the video). On macOS also HEIC, AVIF, PSD and the first page of PDFs.
-- **Atomic structures** in Files and SFTP: XYZ, POSCAR/CONTCAR, CIF, PDB, cube and more, to turn (drag), move (Shift or right drag) and zoom (wheel or pinch), up to 8000 atoms. Switch to **Text** above the preview, or turn 3D off in Tendr Settings. **Open in OVITO** also works for files on another computer, which OVITO then fetches itself over SSH.
+- **Atomic structures** in Files and SFTP: XYZ, POSCAR/CONTCAR, CIF, PDB, cube and more, to turn (drag), move (Shift or right drag) and zoom (wheel or pinch), up to 8000 atoms. Switch to **Text** above the preview, or turn 3D off in Tendr Settings. Trajectories have a slider. These files open in OVITO by default, which fetches those on another computer itself over SSH; right-click offers your chosen editor too.
 - **Files**: the active space's folder with Git marks, and a preview of the file you click.
 - **SFTP**: one or two hosts side by side over SSH, with drag and drop, upload from the desktop, and a preview you can edit and save with Cmd/Ctrl+S.
   - **Copies** go through one `tar` stream over SSH, straight from host to host when the source can log in to the destination itself, otherwise through this computer without storing anything there. `tar` is needed on both sides. Files are written under their final names; symlinks, modes and times are kept.
@@ -18,7 +18,7 @@ A single custom Mod (`mod/`) and static personal layout (`tendr.json`) for [Herd
 - **Skills**: manage [Skillshare](#skillshare) on each machine.
 - **Themes**: 42 of them, installed with the layout.
 
-**Tendr Settings → Panes → Open in** chooses the app for every "Open in" button: VS Code, Zed, or Finder / File Manager.
+**Tendr Settings → Panes → Open in** chooses the app for every "Open in" button: VS Code, Zed, or Finder / File Manager. Files with atoms open in OVITO first.
 
 **Changes** and the terminals are Herdr's own.
 

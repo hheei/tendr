@@ -1,5 +1,6 @@
 // @ts-check
-// "Open in <editor>" for the pane header, Files panel and SFTP. The app is chosen only in Tendr Settings.
+// "Open in <editor>" for the pane header, Files panel and SFTP. The app is chosen only in Tendr Settings;
+// files with atoms open in OVITO, with the chosen app as the other choice.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
@@ -120,7 +121,7 @@ async function openProject(action, pane) {
   await openExternalTarget(action, { path: t.cwd, machine: t.machine, isDir: true }, "Cannot open project");
 }
 
-/** The right-click menu of the Files panel. */
+/** The "Open in" menu of a file or folder. */
 export function openEditorMenu({ path, machine, isDir }, event) {
   openPointerPopup({
     mod: "tendr",
@@ -138,7 +139,7 @@ export function editorMenuRow(t, { path, machine = null, isDir = false, ...look 
   return appRow(t, action, editorMenuLabel(action), () => { void openExternalTarget(action, { path, machine, isDir }); }, look);
 }
 
-/** For the files `hasOvitoRow` is true of. */
+/** For the files `hasOvitoRow` is true of. It goes first, as the app they open in by default. */
 export function ovitoMenuRow(t, { path, machine = null, ...look }) {
   return appRow(t, "ovito", "Open in OVITO", () => { void openInOvito({ host: machine, path }); }, look);
 }
@@ -176,6 +177,6 @@ export function launcherButton(t, pane) {
 export function renderLauncherMenu(p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   return v_flex().id("tendr-launcher-menu").w_full().p(5).bg(t.popover)
-    .child(editorMenuRow(t, { ...p, id: "launcher-open" }))
-    .when(hasOvitoRow(p), (el) => el.child(ovitoMenuRow(t, { ...p, id: "launcher-ovito" })));
+    .when(hasOvitoRow(p), (el) => el.child(ovitoMenuRow(t, { ...p, id: "launcher-ovito" })))
+    .child(editorMenuRow(t, { ...p, id: "launcher-open" }));
 }
