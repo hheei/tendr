@@ -1,6 +1,6 @@
 // @ts-check
 // Pictures, video and PDF. Nothing is decoded here: Herdr draws the usual picture formats itself, ffmpeg
-// makes a short silent clip of a video, and macOS's Quick Look makes a picture of the rest.
+// takes the first frame of a video, and macOS's Quick Look makes a picture of the rest.
 import { div, image } from "gpui-kit";
 import { appHome, exec, window } from "herdr";
 import { bringFile, runToFile } from "../lib/hosts.js";
@@ -20,14 +20,13 @@ const QUICK_LOOK = /\.(heic|heif|avif|psd|pdf)$/i;
 // How the drawn formats begin, in hex. A name can be wrong, as with Git LFS pointers, and Herdr would show nothing.
 const BEGINS = /^(89504e47|ffd8ff|47494638|52494646.{8}57454250|424d|00000100|49492a00|4d4d002a)/;
 
-// CLIP <file>: the first seconds as a GIF, which can be written to a pipe. Runs where the video is, so
-// only the clip travels.
-const CLIP = `[ -f "$1" ] || exit 3
+// STILL <file>: the first frame as a PNG. Runs where the video is, so only the picture travels.
+const STILL = `[ -f "$1" ] || exit 3
 [ -r "$1" ] || exit 5
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
 command -v ffmpeg >/dev/null || exit 6
-exec ffmpeg -nostdin -loglevel error -t 6 -i "file:$1" -an -sn -fs 15M -f gif -vf \\
-  "fps=10,scale=w='min(640,iw)':h=-2,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" pipe:1`;
+exec ffmpeg -nostdin -loglevel error -i "file:$1" -an -sn -frames:v 1 -vf "scale=w='min(1280,iw)':h=-2" \\
+  -c:v png -f image2pipe pipe:1`;
 
 const WHY = {
   3: "This file is no longer available",
@@ -51,7 +50,7 @@ export const mediaPreviewer = {
 
     let shown = `${FOLDER}/${name}`;
     if (VIDEO.test(file.name)) {
-      fail(await runToFile(file.host, full, CLIP, "clip", [file.path], { timeout: 60_000 }));
+      fail(await runToFile(file.host, full, STILL, "still", [file.path], { timeout: 60_000 }));
     } else if (QUICK_LOOK.test(file.name)) {
       fail(await bringFile(file.host, file.path, full, COPY_LIMIT));
       // It never returns for what it cannot draw.

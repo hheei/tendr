@@ -1301,9 +1301,9 @@ async function main() {
     assert.ok(ran("to-file")[1].includes("judy"), "one on another host is fetched over ssh");
     assert.notEqual(imageIn(there.render(cx)).src, shown, "under a name of its own");
     state.head = " 47 49 46 38 39 61\n";
-    const clip = await picture("judy", "c.mp4");
-    assert.ok(ran("to-file")[1].includes("judy") && ran("to-file")[1].at(-1).includes("ffmpeg"), "a video becomes a clip on its own host");
-    assert.ok(imageIn(clip.render(cx)));
+    const still = await picture("judy", "c.mp4");
+    assert.ok(ran("to-file")[1].includes("judy") && ran("to-file")[1].at(-1).includes("ffmpeg"), "a video becomes a picture on its own host");
+    assert.ok(imageIn(still.render(cx)));
     state.head = " 89 50 4e 47\n";
     const pdf = "d.pdf", quick = () => calls.find((x) => x[0] === "qlmanage");
     await picture(null, pdf);

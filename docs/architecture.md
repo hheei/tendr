@@ -92,7 +92,7 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 | 類型 | 由誰處理 | 顯示什麼 |
 | --- | --- | --- |
 | PNG、JPG、GIF、WebP、BMP、ICO、TIFF、SVG | Herdr 內建 | 原圖，GIF 與 WebP 會動；最多 16 MiB |
-| MP4、MOV、MKV、WebM、AVI 等 | 檔案所在主機的 `ffmpeg` | 前 6 秒的無聲 GIF，不用下載整部影片 |
+| MP4、MOV、MKV、WebM、AVI 等 | 檔案所在主機的 `ffmpeg` | 第一格，不播放；不用下載整部影片 |
 | HEIC、AVIF、PSD、PDF | macOS 的 Quick Look（`qlmanage`） | 一張圖；PDF 只有第一頁。App 在 Linux 上時不處理 |
 
 - 要多支援一種格式，通常只是在 `media.js` 的 `VIDEO` 或 `QUICK_LOOK` 加副檔名。Quick Look 畫不出來時會一直不返回，所以有 10 秒期限。

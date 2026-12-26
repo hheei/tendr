@@ -7,7 +7,7 @@ A single custom Mod (`mod/`) and static personal layout (`tendr.json`) for [Herd
 - **Sidebar**: machines and spaces you can reorder by dragging, and the agents below them.
 - **Tab bar** with buttons for **Files**, **Changes**, **SFTP** and, where the `skillshare` CLI is installed, **Skills**.
 - **Pane header**: Herdr's own, with a button that opens the pane's folder in your editor.
-- **Previews** in Files and SFTP: text and code, pictures (GIFs move), and a short silent clip of videos (needs `ffmpeg` on the computer that has the video). On macOS also HEIC, AVIF, PSD and the first page of PDFs.
+- **Previews** in Files and SFTP: text and code, pictures (GIFs move), and the first frame of videos (needs `ffmpeg` on the computer that has the video). On macOS also HEIC, AVIF, PSD and the first page of PDFs.
 - **Files**: the active space's folder with Git marks, and a preview of the file you click.
 - **SFTP**: one or two hosts side by side over SSH, with drag and drop, upload from the desktop, and a preview you can edit and save with Cmd/Ctrl+S.
   - **Copies** go through one `tar` stream over SSH, straight from host to host when the source can log in to the destination itself, otherwise through this computer without storing anything there. `tar` is needed on both sides. Files are written under their final names; symlinks, modes and times are kept.

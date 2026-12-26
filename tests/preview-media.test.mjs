@@ -63,12 +63,14 @@ try {
 
   if (has("ffmpeg")) {
     const mp4 = `${T}/f/it's 影片.mp4`;
-    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=9:s=1920x1080:r=30", "-pix_fmt", "yuv420p", mp4]);
-    const gif = await show(null, mp4);
-    assert.equal(gif.subarray(0, 6).toString(), "GIF89a");
-    assert.equal(gif.at(-1), 0x3b, "the GIF is complete");
-    assert.deepEqual([gif.readUInt16LE(6), gif.readUInt16LE(8)], [640, 360]);
-    ok(`video: a clip of ${Math.round(gif.length / 1024)} KB`);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=5:s=1920x1080:r=30", "-pix_fmt", "yuv420p", mp4]);
+    const isStill = (b) => {
+      assert.equal(b.toString("latin1", 1, 4), "PNG");
+      assert.equal(b.toString("latin1", b.length - 8, b.length - 4), "IEND", "the picture is complete");
+      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], [1280, 720]);
+    };
+    const still = await show(null, mp4);
+    isStill(still); ok(`video: its first frame, ${Math.round(still.length / 1024)} KB`);
     fs.writeFileSync(`${T}/f/bad.mp4`, "no video");
     await assert.rejects(show(null, `${T}/f/bad.mp4`), (e) => e.constructor.name === "PreviewError" && e.message.length > 5); ok("a broken video gives a reason");
     if (host) {
@@ -76,7 +78,7 @@ try {
       const dir = ssh("mktemp -d /tmp/tendr-media.XXXXXX");
       try {
         ssh(`cat >${dir}/v.mp4`, fs.readFileSync(mp4));
-        assert.equal((await show(host, `${dir}/v.mp4`)).at(-1), 0x3b); ok(`video on ${host}`);
+        isStill(await show(host, `${dir}/v.mp4`)); ok(`video on ${host}`);
       } finally { ssh(`rm -rf ${dir}`); }
     }
   } else console.log("skip video: no ffmpeg");
