@@ -74,6 +74,11 @@ async function copy(from, dir, names, to, todir, extra = {}, watch = () => {}) {
 }
 // Replacing a file changes its folder's time. A cut tar stream also leaves its folder with a default mode.
 const timeless = (d) => d.replace(/^(\.|\.\/a b) (\d+) \d+$/gm, "$1 $2");
+// The lines that differ, so a failure says which file it is about.
+const unlike = (got, want) => {
+  const [g, w] = [got, want].map((d) => d.trimEnd().split("\n"));
+  return [...g.filter((l) => !w.includes(l)).map((l) => `+ ${l}`), ...w.filter((l) => !g.includes(l)).map((l) => `- ${l}`)];
+};
 const contents = (d) => d.replace(/^\. .*$/m, "");
 const folder = (h, name) => { const d = `${h && !h.startsWith("pose") ? R : T}/${name}`; on(h, 'mkdir -p "$1"', d); return d; };
 
@@ -109,7 +114,9 @@ try {
     const dir = made[name] = folder(to, name);
     const j = await copy(from, source ? made[source] : src, ["tree"], to, dir);
     check(`${name}: done${j.route ? ` (${j.route})` : ""}`, [j.result, j.error], ["done", undefined]);
-    check(`${name}: identical`, digest(to, `${dir}/tree`), want);
+    const got = digest(to, `${dir}/tree`);
+    check(`${name}: identical`, unlike(got, want), []);
+    if (got !== want && source) check(`${name}: its source is still as it was`, unlike(digest(from, `${made[source]}/tree`), want), []);
     if (name === "direct" || name === "relay") check(`${name}: route`, j.route, name);
   };
   const again = async (to) => {
@@ -209,6 +216,17 @@ try {
     check("save: the other change is still there", on(host, 'cat "$1"', f), "three\n檔四");
     await ops.writeRemoteText(host, f, "", "three\n檔四");
     check("save: empty text", await ops.readRemoteText(host, f), "");
+  }
+  // A file brought here to be shown: any bytes, any name, and a reason when it cannot be.
+  for (const h of host ? [null, host] : [null]) {
+    const dir = folder(h, "bring"), f = `${dir}/it's 圖.png`, out = `${T}/brought-${h ?? "here"}`;
+    on(h, 'head -c 300000 /dev/urandom >"$1"', f);
+    const got = await ops.bringFile(h, f, out, 300000);
+    check(`bring from ${h ?? "here"}: identical`, [got.code, sh('cksum <"$1"', out)], [0, on(h, 'cksum <"$1"', f)]);
+    const code = async (path, limit) => (await ops.bringFile(h, path, `${out}.x`, limit)).code;
+    check("bring: too large, missing, a folder", [await code(f, 299999), await code(`${dir}/no`, 9), await code(dir, 9)], [4, 3, 3]);
+    on(h, 'chmod 0 "$1"', f);
+    check("bring: unreadable", await code(f, 300000), 5);
   }
   fs.chmodSync(`${src}/tree/mid.bin`, 0);
   const j = await copy(null, `${src}/tree`, ["mid.bin"], null, folder(null, "secret"));

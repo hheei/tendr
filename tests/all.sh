@@ -19,9 +19,10 @@ types() { npx -y -p typescript@5 tsc -p jsconfig.json; }
 panel() { node tests/tendr.test.cjs; }
 skillshare() { node --test tests/skillshare/*.test.mjs; }
 transfer() { node tests/sftp-transfer.test.mjs ${host:+"$host"}; }
+media() { node tests/preview-media.test.mjs ${host:+"$host"}; }
 install() { sh tests/install-smoke.sh; }
 
-all="syntax types panel skillshare transfer install"
+all="syntax types panel skillshare transfer media install"
 for name in $all; do
   { "$name" >"$logs/$name" 2>&1; echo $? >"$logs/$name.code"; } &
 done

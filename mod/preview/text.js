@@ -16,7 +16,7 @@ const LANGUAGE = {
 export const textPreviewer = {
   id: "text",
   matches: () => true,
-  async open(file, { editable = false, fontSize }) {
+  async open(file, { editable = false, fontSize, onClose }) {
     const text = await readRemoteText(file.host, file.path);
     if (text === null) throw new PreviewError("This file is no longer available");
     if (text.includes("\0")) throw new PreviewError("Binary file · no text preview");
@@ -31,6 +31,10 @@ export const textPreviewer = {
       value: truncated ? text.slice(0, MAX_CHARS) + "\n… (truncated)" : text,
       syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 },
     });
+    onClose(() => {
+      code.release();
+      code = null;
+    });
     const body = {
       dirty: false,
       render() {
@@ -39,10 +43,6 @@ export const textPreviewer = {
           .font_family(String(font.font_family ?? "JetBrains Mono"))
           .text_size(fontSize ?? Number(font.font_size))
           .size_full();
-      },
-      release() {
-        code.release();
-        code = null;
       },
     };
     if (!writable) return body;

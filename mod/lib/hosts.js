@@ -61,16 +61,20 @@ function isHerdrMachine(host) {
 // writes its code as the last line of stderr.
 const REPORT = 's=$1; t=$2; shift 2; sh -c "$s" "$t" "$@"; echo "@exit $?" >&2';
 
+const remoteCommand = (script, tag, args) => `sh -c ${[REPORT, tag, script, tag, ...args].map(shQuote).join(" ")}`;
+
+function remoteResult(host, r) {
+  const m = /(?:^|\n)@exit (\d+)\s*$/.exec(r.stderr || "");
+  if (m) return { ...r, code: r.code || Number(m[1]), stderr: r.stderr.slice(0, m.index) };
+  return r.code !== 0 ? r : { ...r, code: 255, stderr: `${r.stderr || ""}\nThe connection to ${host} was closed` };
+}
+
 /** Run a POSIX sh -c snippet locally, on a Herdr machine, or over multiplexed SSH. */
 export async function runHostShell(host, script, tag, args = [], { timeout = undefined } = {}) {
   if (!host || isHerdrMachine(host)) {
     return exec("sh", ["-c", script, tag, ...args], { on: host ?? null, timeout });
   }
-  const remoteCmd = `sh -c ${[REPORT, tag, script, tag, ...args].map(shQuote).join(" ")}`;
-  const r = await exec("ssh", [...SSH_MUX_ARGS, "--", host, remoteCmd], { timeout });
-  const m = /(?:^|\n)@exit (\d+)\s*$/.exec(r.stderr || "");
-  if (m) return { ...r, code: r.code || Number(m[1]), stderr: r.stderr.slice(0, m.index) };
-  return r.code !== 0 ? r : { ...r, code: 255, stderr: `${r.stderr || ""}\nThe connection to ${host} was closed` };
+  return remoteResult(host, await exec("ssh", [...SSH_MUX_ARGS, "--", host, remoteCommand(script, tag, args)], { timeout }));
 }
 
 /** Throws what the command said when it failed. */
@@ -108,15 +112,36 @@ export async function writeRemoteText(host, filePath, text, expected) {
   try {
     await writeTextFile(`${tmp}/old`, expected, null);
     await writeTextFile(`${tmp}/new`, text, null);
-    const remote = `sh -c ${[REPORT, "sftp-save", SAVE, "sftp-save", filePath].map(shQuote).join(" ")}`;
     const r = await exec("sh", ["-c",
       'd=$1; cmd=$2; shift 2; n() { wc -c <"$1" | tr -d " "; }; cat "$d/old" "$d/new" | ssh "$@" "$cmd $(n "$d/old") $(n "$d/new")"',
-      "sftp-save", tmp, remote, ...SSH_MUX_ARGS, "--", host]);
-    const m = /(?:^|\n)@exit (\d+)\s*$/.exec(r.stderr || "");
-    checkResult({ code: r.code || (m ? Number(m[1]) : 255), stdout: "", stderr: m ? r.stderr.slice(0, m.index) : r.stderr }, "Failed to save remote file");
+      "sftp-save", tmp, remoteCommand(SAVE, "sftp-save", [filePath]), ...SSH_MUX_ARGS, "--", host]);
+    checkResult(remoteResult(host, r), "Failed to save remote file");
   } finally {
     await exec("rm", ["-rf", tmp]).catch(() => {});
   }
+}
+
+/** Like runHostShell, but what the script prints, whatever the bytes, goes to the file `dest` on this computer. */
+export async function runToFile(host, dest, script, tag, args = [], { timeout = undefined } = {}) {
+  const command = host
+    ? ["ssh", ...SSH_MUX_ARGS, "--", host, remoteCommand(script, tag, args)]
+    : ["sh", "-c", script, tag, ...args];
+  const r = await exec("sh", ["-c", 'd=$1; shift; exec "$@" >"$d"', "to-file", dest, ...command], { timeout });
+  return host ? remoteResult(host, r) : r;
+}
+
+// SEND <file> <most bytes>
+const SEND = `[ -f "$1" ] || exit 3
+[ -r "$1" ] || exit 5
+[ "$(($(wc -c <"$1")))" -le "$2" ] || exit 4`;
+
+/** Puts a file at `dest` on this computer: a link when it is here already, else a copy. Its code is 3 when
+ *  the file is missing, 4 when it has over `limit` bytes, 5 when it may not be read. */
+export function bringFile(host, filePath, dest, limit) {
+  const args = [filePath, String(limit)];
+  return host
+    ? runToFile(host, dest, `${SEND}\ncat <"$1"`, "bring", args, { timeout: 120_000 })
+    : exec("sh", ["-c", `${SEND}\nln -s "$1" "$3"`, "bring", ...args, dest]);
 }
 
 export function hostLabel(host) {

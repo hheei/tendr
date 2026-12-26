@@ -4,6 +4,7 @@
 import { div } from "gpui-kit";
 import { notify, theme } from "herdr";
 import { PreviewError } from "./error.js";
+import { mediaPreviewer } from "./media.js";
 import { textPreviewer } from "./text.js";
 
 /**
@@ -16,40 +17,39 @@ import { textPreviewer } from "./text.js";
  * What a previewer makes of one file.
  * @typedef {{
  *   render: () => any,
- *   release: () => void,
  *   dirty?: boolean,
  *   save?: () => Promise<void>,
  * }} PreviewBody
- * `render` fills its box. `release` frees what `open` made. A previewer that edits keeps `dirty`
- * up to date and has `save`; the others leave both out.
+ * `render` fills its box. A previewer that edits keeps `dirty` up to date and has `save`; the others
+ * leave both out.
  *
  * @typedef {{
  *   id: string,
  *   matches: (file: PreviewFile) => boolean,
- *   open: (file: PreviewFile, options: PreviewOptions) => Promise<PreviewBody>,
+ *   open: (file: PreviewFile, options: PreviewOptions & { onClose: (free: () => void) => void }) => Promise<PreviewBody>,
  * }} Previewer
- * `open` reads the file, and throws a PreviewError to tell the user why it cannot be shown.
+ * `open` reads the file, and throws a PreviewError to tell the user why it cannot be shown. What it
+ * makes it hands to `onClose` to be freed, which also works when the user closes while it still reads.
  *
  * @typedef {{
- *   file: PreviewFile, body: PreviewBody | null, error: string | null, saving: boolean, closed: boolean,
+ *   file: PreviewFile, body: PreviewBody | null, error: string | null, saving: boolean, closed: boolean, free: (() => void)[],
  * }} Preview
  */
 
 // The first that matches shows the file, so special ones go before text, which takes everything.
 /** @type {Previewer[]} */
-export const PREVIEWERS = [textPreviewer];
+export const PREVIEWERS = [mediaPreviewer, textPreviewer];
 
 /** Starts reading `file`; render the result right away, it says so while it loads.
  * @param {PreviewFile} file @param {PreviewOptions} options @param {any} cx @returns {Preview} */
 export function openPreview(file, options, cx) {
   /** @type {Preview} */
-  const preview = { file, body: null, error: null, saving: false, closed: false };
+  const preview = { file, body: null, error: null, saving: false, closed: false, free: [] };
+  const onClose = (free) => { if (preview.closed) free(); else preview.free.push(free); };
   cx.spawn(async (context) => {
     try {
-      const body = await PREVIEWERS.find((p) => p.matches(file)).open(file, options);
-      // Closed, or another file chosen, while this one was read.
-      if (preview.closed) body.release();
-      else preview.body = body;
+      const body = await PREVIEWERS.find((p) => p.matches(file)).open(file, { ...options, onClose });
+      if (!preview.closed) preview.body = body;
     } catch (err) {
       preview.error = err instanceof PreviewError ? err.message : "Cannot preview this file (binary, too large, or unreadable)";
     }
@@ -70,8 +70,8 @@ export function renderPreview(preview) {
 export function closePreview(preview) {
   if (!preview || preview.closed) return;
   preview.closed = true;
-  preview.body?.release();
   preview.body = null;
+  for (const free of preview.free) free();
 }
 
 /** @param {Preview} preview @param {any} cx */

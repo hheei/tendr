@@ -51,7 +51,8 @@ closePreview(view.preview);    // 換檔案或關面板時；讀到一半也安�
 | 檔案 | 作用 |
 | --- | --- |
 | `index.js` | 介面的型別、`PREVIEWERS` 清單、開啟／顯示／儲存／關閉 |
-| `text.js` | 文字與程式碼（目前唯一的 previewer），什麼都接，所以排最後 |
+| `media.js` | 圖片、影片、PDF。不自己解碼，見[下面](#圖片與影片借什麼來顯示) |
+| `text.js` | 文字與程式碼，什麼都接，所以排最後 |
 | `dialog.js` | 獨立視窗（`view: "preview"`）：標題列、Cmd/Ctrl+S、Open in。SFTP 用它；別的面板呼叫 `openPreviewDialog(file)` 就有 |
 | `error.js` | `PreviewError`：丟出它，使用者會看到裡面的文字 |
 
@@ -76,7 +77,6 @@ Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
        if (text === null) throw new PreviewError("This file is no longer available");
        return {
          render: () => TextView.markdown(`preview-${file.path}`, text).selectable(true),
-         release() {},
        };
      },
    };
@@ -85,14 +85,27 @@ Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
 2. 在 `index.js` 的 `PREVIEWERS` 裡，加在 `textPreviewer` 前面。
 3. 在 `tests/tendr.test.cjs` 的 `bundle` 清單加上檔名，並加一段檢查。
 
-Files、SFTP 都不用改。能編輯的 previewer 另外提供 `dirty` 和 `save()`，視窗的未儲存圓點和 Cmd/Ctrl+S 就會生效；要遵守傳進來的 `editable`。
+Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫存檔），做的時候就交給 `onClose(() => …)`；讀到一半就關掉也會執行。能編輯的 previewer 另外提供 `dirty` 和 `save()`，視窗的未儲存圓點和 Cmd/Ctrl+S 就會生效；要遵守傳進來的 `editable`。
 
-### 各類型要先知道的事
+### 圖片與影片借什麼來顯示
 
-- **Markdown**：會取代現在的文字編輯，SFTP 就不能直接改 `.md` 了。要先決定是否做「內容／原始碼」切換。
-- **圖片**：Herdr 的 `image()` 只讀 `~/.config/herdr-app` 底下的檔案，每個最多 16 MiB。本機檔案可以在那裡放一個連結（從 Herdr 原始碼看到的，還沒實測）；遠端檔案一定要先複製一份過來，預覽關閉時刪掉。
-- **其他二進位檔**：`exec` 的輸出是文字，要經過 base64，總共最多 8 MiB。PDF、壓縮檔這類，在檔案所在的主機上跑指令、只取回文字結果比較實際（`runHostShell`）。
+| 類型 | 由誰處理 | 顯示什麼 |
+| --- | --- | --- |
+| PNG、JPG、GIF、WebP、BMP、ICO、TIFF、SVG | Herdr 內建 | 原圖，GIF 與 WebP 會動；最多 16 MiB |
+| MP4、MOV、MKV、WebM、AVI 等 | 檔案所在主機的 `ffmpeg` | 前 6 秒的無聲 GIF，不用下載整部影片 |
+| HEIC、AVIF、PSD、PDF | macOS 的 Quick Look（`qlmanage`） | 一張圖；PDF 只有第一頁。App 在 Linux 上時不處理 |
+
+- 要多支援一種格式，通常只是在 `media.js` 的 `VIDEO` 或 `QUICK_LOOK` 加副檔名。Quick Look 畫不出來時會一直不返回，所以有 10 秒期限。
+- Herdr 沒有影片或網頁元件，面板裡不能真的播放（聲音、拖進度）。
+- Herdr 只畫自己資料夾裡的檔案，所以顯示期間放在 `~/.config/herdr-app/layouts/.tendr-preview`：本機檔案是連結，遠端是複本，關閉就刪。一定要在 `layouts/` 下：Herdr 看到那裡的檔案消失，才會釋放解碼後的圖。
+- 邊長超過 16384 像素的圖，顯示卡放不下，會是空白。
+
+### 其他類型要先知道的事
+
+- **Markdown**：會取代現在的文字編輯，SFTP 就不能直接改 `.md` 了。要先決定是否做「內容／原始碼」切換。SVG 現在就是這樣：顯示圖，不顯示原始碼。
+- **壓縮檔、試算表這類**：在檔案所在的主機上跑指令，只取回文字結果（`runHostShell`）。`exec` 的輸出是文字，最多 8 MiB；二進位內容用 `runToFile` 寫到檔案。
 - `readRemoteText` 讀文字最多約 400 KB（SSH 主機）或 1 MiB（本機與 Herdr machine），超過會截斷或報錯。
+- `window()` 在視窗剛建立時是 `null`。
 
 ## 加一個面板
 

@@ -232,7 +232,8 @@ const box = {
     if (args[0] === "ssh" && args[1]?.at(-1)?.includes("sftp")) {
       return { code: 0, stdout: "f\x00remote.log\x00S\x0015360\n", stderr: "@exit 0\n" };
     }
-    if (args[0] === "ssh" || args[1]?.[2] === "sftp-save") return { code: 0, stdout: "", stderr: "@exit 0\n" };
+    if (args[0] === "od") return { code: 0, stdout: state.head, stderr: "" };
+    if (args[0] === "ssh" || args[1]?.[2] === "sftp-save" || ["bring", "to-file"].includes(args[1]?.[2])) return { code: 0, stdout: "", stderr: "@exit 0\n" };
     return { code: 0, stdout: "", stderr: "" };
   },
   shared: (k) => k === "workspace.panels" ? ["files", "changes"] : preferences[k],
@@ -263,6 +264,7 @@ const bundle = [
   "lib/hosts.js",
   "lib/launcher.js",
   "preview/error.js",
+  "preview/media.js",
   "preview/text.js",
   "preview/index.js",
   "preview/dialog.js",
@@ -1232,9 +1234,10 @@ async function main() {
       id: "fake",
       matches: (file) => file.name.endsWith(".fake"),
       open: async (file, options) => {
-        if (file.name === "slow.fake") await new Promise((resolve) => { finish = resolve; });
-        const body = { file, options, released: 0, render: () => { const n = node("fake"); n.nodeId = "fake-body"; return n; }, release() { body.released += 1; } };
+        const body = { file, options: plain(options), released: 0, render: () => { const n = node("fake"); n.nodeId = "fake-body"; return n; } };
         made.push(body);
+        options.onClose(() => { body.released += 1; });
+        if (file.name === "slow.fake") await new Promise((resolve) => { finish = resolve; });
         return body;
       },
     });
@@ -1253,9 +1256,10 @@ async function main() {
     click("file-slow.fake");
     await drain();
     click("files-back");
+    assert.equal(made[1].released, 1, "a preview left while loading is released at once");
     finish();
     await drain();
-    assert.equal(made[1].released, 1, "a preview left while loading is released once it has loaded");
+    assert.equal(findById(filesMod.render(cx), "fake-body"), null, "and does not show up later");
     click("file-notes.txt");
     await drain();
     assert.equal(editors.at(-1).opts.readonly, true, "text falls through to the text previewer, read-only in Files");
@@ -1273,6 +1277,49 @@ async function main() {
     dialog.close();
     assert.equal(made[2].released, 1, "closing the dialog releases the preview");
     box.PREVIEWERS.shift();
+
+    // Pictures: put in Herdr's folder while they show, gone afterwards
+    const picture = async (host, name) => {
+      calls.length = 0;
+      state.props = { view: "preview", host, path: `/srv/${name}`, name, overlay: "ov-pic" };
+      const view = new box.Tendr();
+      view.init(state.props, cx);
+      await drain();
+      return view;
+    };
+    const imageIn = (n) => (n?.kind === "image" ? n : (n?.kids ?? []).map(imageIn).find(Boolean));
+    const ran = (tag) => calls.find((x) => x[0] === "sh" && x[1]?.includes(tag));
+    state.head = " 89 50 4e 47 0d 0a 1a 0a 00 00 00 0d\n";
+    const here = await picture(null, "a.PNG");
+    const shown = imageIn(here.render(cx)).src;
+    assert.match(shown, /^layouts\/\.tendr-preview\/[\w-]+\.PNG$/, "the picture is drawn from a folder Herdr can read and watches");
+    const full = `/home/user/.config/herdr-app/${shown}`;
+    assert.equal(ran("bring")[1].at(-1), full, "a file on this computer is linked there");
+    here.close();
+    assert.ok(calls.some((x) => x[0] === "rm" && x[1].includes(full)), "and removed when the preview closes");
+    const there = await picture("judy", "b.jpg");
+    assert.ok(ran("to-file")[1].includes("judy"), "one on another host is fetched over ssh");
+    assert.notEqual(imageIn(there.render(cx)).src, shown, "under a name of its own");
+    state.head = " 47 49 46 38 39 61\n";
+    const clip = await picture("judy", "c.mp4");
+    assert.ok(ran("to-file")[1].includes("judy") && ran("to-file")[1].at(-1).includes("ffmpeg"), "a video becomes a clip on its own host");
+    assert.ok(imageIn(clip.render(cx)));
+    state.head = " 89 50 4e 47\n";
+    const pdf = "d.pdf", quick = () => calls.find((x) => x[0] === "qlmanage");
+    await picture(null, pdf);
+    assert.equal(quick(), undefined, "Quick Look is asked on macOS only");
+    const knownWindow = box.window;
+    box.window = () => null;
+    assert.ok((await picture(null, "early.txt")).preview.body, "files open before Herdr has told about its window");
+    box.window = knownWindow;
+    state.platform = "macos";
+    assert.match(imageIn((await picture(null, pdf)).render(cx)).src, /\.pdf\.png$/, "and its picture is the one shown");
+    assert.ok(quick());
+    state.platform = "linux";
+    state.head = " 76 65 72 73 69 6f 6e 20 68 74 74 70\n";
+    const pointer = await picture(null, "lfs.png");
+    assert.ok(collectText(pointer.render(cx)).includes("This file cannot be shown as a picture"), "a file that only has the name of a picture says so");
+    assert.equal(imageIn(pointer.render(cx)), undefined);
     state.props = { view: "files", bare: true };
   }
 
