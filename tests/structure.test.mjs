@@ -18,6 +18,7 @@ try {
 } finally { fs.rmSync(T, { recursive: true, force: true }); }
 
 const ok = (what) => console.log(`ok   ${what}`);
+const atomsOf = (r) => r.elems.map((e, i) => [e, ...r.at.slice(3 * i, 3 * i + 3)]);
 const round = (v) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "number" ? Math.round(x * 1000) / 1000 + 0 : x)));
 const sorted = (l) => l.map((x) => JSON.stringify(round(x))).sort();
 // The 12 edges of a cell, from its vectors
@@ -29,8 +30,8 @@ const skew = [[5, 0, 0], [1, 6, 0], [0.5, 2, 7]];
 const flat = skew.flat().join(" ");
 const water = [["O", 0, 0, 0], ["H", 0.76, 0.59, 0], ["H", -0.76, 0.59, 0]];
 const isWater = (r, what) => {
-  assert.deepEqual(round(r.atoms.map((a) => [a.elem, ...a.at])), water, what);
-  assert.deepEqual(r.bonds, [[0, 1], [0, 2]], `${what}: bonds`);
+  assert.deepEqual(round(atomsOf(r)), water, what);
+  assert.deepEqual([...r.bonds], [0, 1, 0, 2], `${what}: bonds`);
 };
 const isBox = (r, vectors, what, origin) => assert.deepEqual(sorted(r.edges), sorted(box(vectors, origin)), `${what}: cell`);
 const rows = water.map((a) => a.join(" ")).join("\n");
@@ -51,7 +52,7 @@ const vasp = (scale, lines, mode) => `t\n${scale}\n${skew.map((v) => v.map((x) =
 r = m.readModel("vasp", vasp(2, water.map(([, ...p]) => p.map((x) => x / 2).join(" ")), "Cartesian"));
 isWater(r, "POSCAR"); isBox(r, skew, "POSCAR"); ok("POSCAR: scale, cartesian, selective dynamics");
 r = m.readModel("vasp", vasp(1, ["0 0 0", "0.5 0.5 0.5", "0 0 0.5"], "Direct"));
-assert.deepEqual(round(r.atoms.map((a) => a.at)), [[0, 0, 0], [3.25, 4, 3.5], [0.25, 1, 3.5]]); ok("POSCAR: direct, skew cell");
+assert.deepEqual(round(atomsOf(r).map((a) => a.slice(1))), [[0, 0, 0], [3.25, 4, 3.5], [0.25, 1, 3.5]]); ok("POSCAR: direct, skew cell");
 
 r = m.readModel("cif", `data_nacl
 _cell_length_a 5.64
@@ -76,7 +77,7 @@ _atom_site_fract_z
 Na1 Na 0 0 0
 Cl1 Cl 0.5 0.5 0.5
 `);
-assert.deepEqual(r.atoms.map((a) => a.elem).sort().join(), "Cl,Cl,Cl,Cl,Na,Na,Na,Na", "the whole cell, each atom once");
+assert.deepEqual([...r.elems].sort().join(), "Cl,Cl,Cl,Cl,Na,Na,Na,Na", "the whole cell, each atom once");
 isBox(r, [[5.64, 0, 0], [0, 5.64, 0], [0, 0, 5.64]], "cif"); ok("CIF: symmetry fills the cell");
 
 const B = 0.529177;
@@ -93,10 +94,10 @@ assert.deepEqual(m.splitFrames("xyz", three, false), [frame(1), frame(2), frame(
 assert.equal(m.splitFrames("xyz", three.trimEnd(), false).length, 3, "no newline at the end");
 assert.equal(m.splitFrames("xyz", three.trimEnd(), true).length, 2, "a last step that may be cut is left out");
 assert.equal(m.splitFrames("xyz", three.slice(0, -30), false).length, 2);
-assert.equal(m.readModel("xyz", m.splitFrames("xyz", three, false)[1]).atoms[0].at[2], 2);
+assert.equal(m.readModel("xyz", m.splitFrames("xyz", three, false)[1]).at[2], 2);
 const dump = (z) => `ITEM: TIMESTEP\n${z}\nITEM: NUMBER OF ATOMS\n1\nITEM: BOX BOUNDS pp pp pp\n0 5\n0 5\n0 5\nITEM: ATOMS id type element x y z\n1 1 O 0 0 ${z}\n`;
 const steps = m.splitFrames("lammpstrj", dump(1) + dump(2), false);
-assert.deepEqual([steps.length, m.readModel("lammpstrj", steps[1]).atoms[0].at[2]], [2, 2]);
+assert.deepEqual([steps.length, m.readModel("lammpstrj", steps[1]).at[2]], [2, 2]);
 ok("steps of a trajectory");
 
 for (const [kind, text] of [["xyz", "hello\nworld\n"], ["vasp", "INCAR\nENCUT = 400\n"], ["cif", "data_x\n_a 1\n"], ["xyz", ""]]) {
@@ -106,7 +107,7 @@ ok("what is no structure is refused");
 
 r = m.readModel("xyz", "3\n\nO 0 0 0\nO 4 0 0\nO 0 0 4\n");
 const camera = { scale: 10, x: 100, y: 100, width: 200, height: 200, style: m.STYLES.spheres };
-const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [r.atoms.findIndex((_a, k) => { const p = m.project({ ...r, atoms: [r.atoms[k]], bonds: [] }, { ...camera, view })[0]; return Math.abs(p.x - i.x) + Math.abs(p.y - i.y) + Math.abs(p.depth - i.depth) < 1e-6; }), [Math.round(i.x), Math.round(i.y), n]]));
+const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [i.index, [Math.round(i.x), Math.round(i.y), n]]));
 assert.deepEqual([at(m.VIEWS.back)[1][0] < at(m.VIEWS.back)[0][0], at(m.VIEWS.back)[2][1] < at(m.VIEWS.back)[0][1]], [true, true], "from +y: x to the left, z up");
 assert.deepEqual([at(m.VIEWS.top)[1][0] > at(m.VIEWS.top)[0][0], at(m.VIEWS.top)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
@@ -122,15 +123,20 @@ for (const v of [view, ...Object.values(m.VIEWS)]) {
   const [a, b, c] = v; // right-handed, or the structure would show mirrored
   assert.equal(Math.round(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c)), 1);
 }
-const near = { atoms: [{ elem: "O", at: [1, 0, 0] }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
-const [before] = m.project(near, { ...camera, view: m.VIEWS.right }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.right, 0.1, 0.1) });
+const near = { elems: ["O"], at: new Float64Array([1, 0, 0]), bonds: new Int32Array(0), edges: [], center: [0, 0, 0], reach: 2 };
+const before = { ...m.project(near, { ...camera, view: m.VIEWS.right })[0] }, [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.right, 0.1, 0.1) });
 assert.ok(after.x > before.x && after.y > before.y, "the near side follows the pointer");
 assert.equal(m.project(near, { ...camera, view: m.VIEWS.top, x: -50 }).length, 0, "what is outside is left out");
+// What is kept from the picture before must not show: the same as from a model that was never drawn.
+const fresh = () => m.readModel("xyz", `3\nLattice="${flat}" Properties=species:S:1:pos:R:3\n${rows}\n`);
+const used = fresh(), cameras = [m.VIEWS.start, m.VIEWS.top, m.VIEWS.start].flatMap((v) => [
+  { ...camera, view: v }, { ...camera, view: v, x: 130, y: 60 }, { ...camera, view: v, scale: 25, center: [0.76, 0.59, 0] }, { ...camera, view: v, style: m.STYLES.sticks }]);
+for (const c of cameras) assert.deepEqual(m.project(used, c), m.project(fresh(), c), "a model that was drawn before looks the same");
 ok("the view");
 
 // Rods: from ball to ball, and shaded across, by the way GPUI's shader places a color.
 const pair = m.readModel("xyz", "2\n\nC 0 0 0\nO 1.2 0 0\n");
-assert.equal(pair.bonds.length, 1);
+assert.equal(pair.bonds.length, 2);
 assert.equal(m.project(pair, { ...camera, view: m.VIEWS.top }).length, 2, "OVITO's own look has no bonds");
 const clip = { width: 400, height: 400 };
 const shaderPlace = (angle, [x, y], points) => {
@@ -186,6 +192,6 @@ ok("rods and colors");
 for (const file of process.argv.slice(2)) {
   const kind = m.structureKind(path.basename(file)), t0 = performance.now();
   const frames = m.splitFrames(kind, fs.readFileSync(file, "utf8"), false), s = m.readModel(kind, frames[0]);
-  console.log(`${path.basename(file)}: ${frames.length} steps, ${s.atoms.length} atoms, ${s.bonds.length} bonds, ${s.edges.length ? "cell" : "no cell"}, ${Math.round(performance.now() - t0)} ms`);
+  console.log(`${path.basename(file)}: ${frames.length} steps, ${s.elems.length} atoms, ${s.bonds.length / 2} bonds, ${s.edges.length ? "cell" : "no cell"}, ${Math.round(performance.now() - t0)} ms`);
 }
 console.log("PASS");

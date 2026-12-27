@@ -6,9 +6,9 @@ import { elementLook } from "./elements.js";
 
 /**
  * @typedef {[number, number, number]} Vec
- * @typedef {{ elem: string, at: Vec }} Atom
- * @typedef {{ atoms: Atom[], bonds: [number, number][], edges: [Vec, Vec][], center: Vec, reach: number }} Model
- * `edges` are those of the cell; everything lies within `reach` of `center`.
+ * @typedef {{ elems: string[], at: Float64Array, bonds: Int32Array, edges: [Vec, Vec][], center: Vec, reach: number }} Model
+ * Packed, as every step of a trajectory that was shown is kept: `at` has x y z of each atom after each other,
+ * `bonds` two atoms each. `edges` are those of the cell; everything lies within `reach` of `center`.
  * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, elem: string, index: number }
  *   | Stick | { kind: "edge", x: number, y: number, x2: number, y2: number, depth: number }} Item
  * @typedef {{ kind: "stick", x: number, y: number, x2: number, y2: number, wide: number, bulge: number, rise: number, depth: number, under: number, elem: string }} Stick
@@ -126,42 +126,41 @@ export function readModel(kind, frame) {
   // Symmetry puts an atom on a special position there several times, some of them a whole cell further.
   const place = kind === "cif" && cell ? cellPlace(cell) : null;
   const kept = new Map(), index = [];
-  const atoms = /** @type {Atom[]} */ ([]);
+  const elems = /** @type {string[]} */ ([]), places = /** @type {number[]} */ ([]);
   raw.forEach((a, i) => {
     if (!a || ![a.x, a.y, a.z].every(Number.isFinite)) throw new Error("not a structure");
     const key = place ? place([a.x, a.y, a.z]) : i;
     if (!kept.has(key)) {
-      kept.set(key, atoms.length);
-      const elem = String(a.elem ?? "X");
-      atoms.push({ elem, at: [a.x, a.y, a.z] });
+      kept.set(key, elems.length);
+      elems.push(String(a.elem ?? "X"));
+      places.push(a.x, a.y, a.z);
     }
     index[i] = kept.get(key);
   });
-  if (!atoms.length) throw new Error("no atoms");
+  if (!elems.length) throw new Error("no atoms");
 
   const seen = new Set();
-  const bonds = /** @type {[number, number][]} */ ([]);
+  const bonds = /** @type {number[]} */ ([]);
   raw.forEach((a, i) => {
     for (const other of a.bonds ?? []) {
       const [p, q] = [index[i], index[other]].sort((x, y) => x - y);
-      if (q === undefined || p === q || seen.has(p * atoms.length + q)) continue;
-      seen.add(p * atoms.length + q);
-      bonds.push([p, q]);
+      if (q === undefined || p === q || seen.has(p * elems.length + q)) continue;
+      seen.add(p * elems.length + q);
+      bonds.push(p, q);
     }
   });
 
   const edges = /** @type {[Vec, Vec][]} */ ([]);
-  const corners = [];
+  const points = elems.map((_e, i) => places.slice(3 * i, 3 * i + 3));
   if (cell) {
     const [a, b, c] = cell.vectors;
     for (const [along, one, two] of [[a, b, c], [b, a, c], [c, a, b]]) {
       for (const from of [cell.origin, add(cell.origin, one), add(cell.origin, two), add(cell.origin, add(one, two))]) {
         edges.push([from, add(from, along)]);
-        corners.push(from, add(from, along));
+        points.push(from, add(from, along));
       }
     }
   }
-  const points = [...atoms.map((a) => a.at), ...corners];
   const middle = (i) => {
     let lo = Infinity, hi = -Infinity;
     for (const p of points) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
@@ -170,7 +169,7 @@ export function readModel(kind, frame) {
   const center = /** @type {Vec} */ ([middle(0), middle(1), middle(2)]);
   let reach = 1;
   for (const p of points) reach = Math.max(reach, Math.hypot(...sub(p, center)) + 0.5);
-  return { atoms, bonds, edges, center, reach };
+  return { elems, at: new Float64Array(places), bonds: new Int32Array(bonds), edges, center, reach };
 }
 
 // A view is three rows: which way in the structure is right, up, and towards the viewer. Right is always level.
@@ -204,78 +203,114 @@ export const STYLES = {
 
 const EDGE_PIECES = 4;
 
-/** What is the same from every side, so that turning has little left to do: `at` the atoms' places, `lines`
- *  the two ends of each half of a bond and each piece of a cell edge (no `elem`), x y z after each other,
- *  and `bonds` the two atoms of each half.
- *  @typedef {{ at: Float64Array, radii: number[], lines: Float64Array, elems: (string | null)[], lengths: number[], bonds: number[] }} Laid */
-const laidOut = /** @type {WeakMap<Model, { style: { balls: number, bond: number }, laid: Laid }>} */ (new WeakMap());
+/** What there is to draw, worked out once and kept with the model. The points are the atoms and then the ends
+ *  of the cell's edges. A line is half a bond or a piece of an edge (`elem` null), and goes from the part `from` to the
+ *  part `to` of the way between the points `p` and `q`. The rest is as seen in `view`, and good until that changes:
+ *  moving and zooming need nothing of it anew.
+ *  @typedef {{ p: number, q: number, from: number, to: number, elem: string | null, length: number }} Line
+ *  @typedef {{ style: { balls: number, bond: number }, points: Float64Array, radii: number[], lines: Line[],
+ *    items: any[], view: Vec[] | null, x: Float64Array, y: Float64Array, z: Float64Array, order: Float64Array }} Laid
+ *  `x` right, `y` up, `z` to the viewer, in Å; `order` the atoms, and after them the lines, the farthest first.
+ *  `items` is what `project` fills in and gives out, one for each of them: to make thousands anew for every picture
+ *  takes longer than the arithmetic. */
+const laidOut = /** @type {WeakMap<Model, Laid>} */ (new WeakMap());
 
 /** @param {Model} model @param {{ balls: number, bond: number }} style @returns {Laid} */
 function layOut(model, style) {
   const known = laidOut.get(model);
-  if (known && known.style.balls === style.balls && known.style.bond === style.bond) return known.laid;
-  const radii = model.atoms.map((a) => elementLook(a.elem).radius * style.balls);
-  const ends = /** @type {number[]} */ ([]), elems = /** @type {(string | null)[]} */ ([]), lengths = /** @type {number[]} */ ([]), bonds = /** @type {number[]} */ ([]);
-  const line = (a, b, from, to, elem) => {
-    for (const f of [from, to]) for (let i = 0; i < 3; i++) ends.push(a[i] + (b[i] - a[i]) * f);
-    elems.push(elem);
-    lengths.push(Math.hypot(...sub(b, a)) * (to - from));
-  };
-  for (const [p, q] of style.bond ? model.bonds : []) {
+  if (known && known.style.balls === style.balls && known.style.bond === style.bond) return known;
+  const count = model.elems.length, radii = model.elems.map((elem) => elementLook(elem).radius * style.balls);
+  const points = new Float64Array([...model.at, ...model.edges.flat(2)]);
+  const lines = /** @type {Line[]} */ ([]);
+  const line = (p, q, from, to, elem, length) => lines.push({ p, q, from, to, elem, length: length * (to - from) });
+  const apart = (p, q) => Math.hypot(points[3 * p] - points[3 * q], points[3 * p + 1] - points[3 * q + 1], points[3 * p + 2] - points[3 * q + 2]);
+  for (let i = 0; style.bond && i < model.bonds.length; i += 2) {
     // From where it leaves one ball to where it enters the other.
-    const a = model.atoms[p], b = model.atoms[q], length = Math.hypot(...sub(b.at, a.at));
+    const p = model.bonds[i], q = model.bonds[i + 1], length = apart(p, q);
     const begin = Math.sqrt(Math.max(0, radii[p] ** 2 - style.bond ** 2)) / length;
-    const end = 1 - Math.sqrt(Math.max(0, radii[q] ** 2 - style.bond ** 2)) / length;
+    const end = 1 - Math.sqrt(Math.max(0, radii[q] ** 2 - style.bond ** 2)) / length, middle = (begin + end) / 2;
     if (!(begin < end)) continue;
-    bonds.push(p, q);
-    if (a.elem === b.elem) line(a.at, b.at, begin, end, a.elem);
+    if (model.elems[p] === model.elems[q]) line(p, q, begin, end, model.elems[p], length);
     else {
-      bonds.push(p, q);
-      line(a.at, b.at, begin, (begin + end) / 2, a.elem);
-      line(a.at, b.at, (begin + end) / 2, end, b.elem);
+      line(p, q, begin, middle, model.elems[p], length);
+      line(p, q, middle, end, model.elems[q], length);
     }
   }
   // In pieces, each with its own place among the atoms.
-  for (const [a, b] of model.edges) for (let i = 0; i < EDGE_PIECES; i++) line(a, b, i / EDGE_PIECES, (i + 1) / EDGE_PIECES, null);
-  const laid = { at: new Float64Array(model.atoms.flatMap((a) => a.at)), radii, lines: new Float64Array(ends), elems, lengths, bonds };
-  laidOut.set(model, { style, laid });
+  for (let p = count; p < points.length / 3; p += 2) for (let i = 0; i < EDGE_PIECES; i++) line(p, p + 1, i / EDGE_PIECES, (i + 1) / EDGE_PIECES, null, apart(p, p + 1));
+  const some = () => new Float64Array(points.length / 3);
+  const items = [
+    ...model.elems.map((elem, index) => ({ kind: "atom", x: 0, y: 0, r: 0, depth: 0, elem, index })),
+    ...lines.map(({ elem }) => (elem === null ? { kind: "edge", x: 0, y: 0, x2: 0, y2: 0, depth: 0 }
+      : { kind: "stick", x: 0, y: 0, x2: 0, y2: 0, depth: 0, under: 0, wide: 0, bulge: 0, rise: 0, elem })),
+  ];
+  const laid = { style, points, radii, lines, items, view: null, x: some(), y: some(), z: some(), order: new Float64Array(count + lines.length) };
+  laidOut.set(model, laid);
   return laid;
 }
 
-/** Where everything is on the screen, the farthest first.
+/** Turns the points into `view`, and puts what there is to draw in order. @param {Laid} laid @param {Vec[]} view */
+function face(laid, view) {
+  if (laid.view === view) return;
+  laid.view = view;
+  const { points, radii, lines, x, y, z, order } = laid, count = radii.length;
+  const [[rx, ry, rz], [ux, uy, uz], [ox, oy, oz]] = view;
+  let deepest = Infinity;
+  for (let i = 0, k = 0; i < x.length; i++, k += 3) {
+    const a = points[k], b = points[k + 1], c = points[k + 2];
+    x[i] = rx * a + ry * b + rz * c;
+    y[i] = ux * a + uy * b + uz * c;
+    z[i] = ox * a + oy * b + oz * c;
+    if (z[i] < deepest) deepest = z[i];
+  }
+  // Numbers sort far faster than objects: the depth in steps of 0.1 mÅ, and which one it is.
+  const key = (depth, i) => { order[i] = Math.round((depth - deepest) * 1e4) * 65536 + i; };
+  for (let i = 0; i < count; i++) key(z[i], i);
+  for (let i = 0; i < lines.length; i++) {
+    const { p, q, from, to } = lines[i];
+    key(z[p] + (z[q] - z[p]) * (from + to) / 2, count + i);
+  }
+  order.sort();
+  for (let i = 0; i < order.length; i++) order[i] %= 65536;
+}
+
+/** Where everything is on the screen, the farthest first. The next call for the same model changes these items.
  *  @param {Model} model
  *  @param {{ view: Vec[], scale: number, x: number, y: number, width: number, height: number, center?: Vec, style: { balls: number, bond: number } }} camera
  *  `scale` in pixels per Å; `x`, `y` is where the center goes, the model's own if there is no other. @returns {Item[]} */
-export function project(model, { view: [right, up, out], scale, x, y, width, height, center = model.center, style }) {
-  const { at, radii, lines, elems, lengths, bonds } = layOut(model, style);
-  // Written out and without small arrays: this runs for thousands of points in every picture.
-  const [rx, ry, rz] = right.map((v) => v * scale), [ux, uy, uz] = up.map((v) => v * scale), [ox, oy, oz] = out;
-  const [c0, c1, c2] = center;
-  const x0 = x - (rx * c0 + ry * c1 + rz * c2), y0 = y + (ux * c0 + uy * c1 + uz * c2), d0 = -(ox * c0 + oy * c1 + oz * c2);
-  const count = radii.length, depths = new Float64Array(count), items = /** @type {Item[]} */ ([]);
-  for (let i = 0, k = 0; i < count; i++, k += 3) depths[i] = d0 + ox * at[k] + oy * at[k + 1] + oz * at[k + 2];
-  for (let i = 0, k = 0; i < count; i++, k += 3) {
-    const a = at[k], b = at[k + 1], c = at[k + 2], r = radii[i] * scale;
-    const px = x0 + rx * a + ry * b + rz * c, py = y0 - ux * a - uy * b - uz * c;
-    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth: depths[i], elem: model.atoms[i].elem, index: i });
-  }
-  const wide = style.bond * scale;
-  for (let i = 0, k = 0; i < elems.length; i++, k += 6) {
-    const a = lines[k], b = lines[k + 1], c = lines[k + 2], d = lines[k + 3], e = lines[k + 4], f = lines[k + 5];
-    const ax = x0 + rx * a + ry * b + rz * c, bx = x0 + rx * d + ry * e + rz * f;
-    if ((ax < -wide && bx < -wide) || (ax > width + wide && bx > width + wide)) continue;
-    const ay = y0 - ux * a - uy * b - uz * c, by = y0 - ux * d - uy * e - uz * f;
-    if ((ay < -wide && by < -wide) || (ay > height + wide && by > height + wide)) continue;
-    const az = d0 + ox * a + oy * b + oz * c, bz = d0 + ox * d + oy * e + oz * f, depth = (az + bz) / 2, elem = elems[i];
-    if (elem === null) items.push({ kind: "edge", x: ax, y: ay, x2: bx, y2: by, depth });
-    else {
-      const rise = Math.abs(bz - az) / lengths[i], back = az > bz; // from the far end
-      items.push({ kind: "stick", x: back ? bx : ax, y: back ? by : ay, x2: back ? ax : bx, y2: back ? ay : by, depth, under: Math.min(depths[bonds[2 * i]], depths[bonds[2 * i + 1]]), wide, bulge: wide * rise, rise, elem });
+export function project(model, { view, scale, x, y, width, height, center = model.center, style }) {
+  const laid = layOut(model, style);
+  face(laid, view);
+  const { radii, lines, order, items, x: right, y: up, z: out } = laid, count = radii.length;
+  const along = (/** @type {Vec} */ axis) => axis[0] * center[0] + axis[1] * center[1] + axis[2] * center[2];
+  const x0 = x - scale * along(view[0]), y0 = y + scale * along(view[1]), z0 = along(view[2]);
+  const wide = style.bond * scale, seen = /** @type {Item[]} */ ([]);
+  for (let n = 0; n < order.length; n++) {
+    const i = order[n], item = items[i];
+    if (i < count) {
+      const r = radii[i] * scale, ax = x0 + scale * right[i], ay = y0 - scale * up[i];
+      if (ax + r <= 0 || ax - r >= width || ay + r <= 0 || ay - r >= height) continue;
+      item.x = ax; item.y = ay; item.r = r; item.depth = out[i] - z0;
+      seen.push(item);
+      continue;
     }
+    const { p, q, from, to, elem, length } = lines[i - count];
+    const px = x0 + scale * right[p], dx = scale * (right[q] - right[p]), ax = px + dx * from, bx = px + dx * to;
+    if ((ax < -wide && bx < -wide) || (ax > width + wide && bx > width + wide)) continue;
+    const py = y0 - scale * up[p], dy = scale * (up[p] - up[q]), ay = py + dy * from, by = py + dy * to;
+    if ((ay < -wide && by < -wide) || (ay > height + wide && by > height + wide)) continue;
+    const rises = (out[q] - out[p]) * (to - from), back = rises < 0; // from the far end
+    item.x = back ? bx : ax; item.y = back ? by : ay; item.x2 = back ? ax : bx; item.y2 = back ? ay : by;
+    item.depth = out[p] - z0 + (out[q] - out[p]) * (from + to) / 2;
+    if (elem !== null) {
+      item.under = Math.min(out[p], out[q]) - z0;
+      item.wide = wide;
+      item.rise = Math.abs(rises) / length;
+      item.bulge = wide * item.rise;
+    }
+    seen.push(item);
   }
-  // Numbers sort far faster than objects: the depth in steps of 0.1 mÅ, and which item it is.
-  const deepest = items.reduce((least, item) => Math.min(least, item.depth), Infinity);
-  return Array.from(new Float64Array(items.map((item, i) => Math.round((item.depth - deepest) * 1e4) * 65536 + i)).sort(), (key) => items[key % 65536]);
+  return seen;
 }
 
 // Light as in OVITO: a surface has its color times 0.4 + 0.6 n, n being how much it faces the viewer, and

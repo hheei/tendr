@@ -51,11 +51,12 @@ export const structurePreviewer = {
       for (const elem of elems) balls.set(elem, files.filter((f) => f.elem === elem).map((f) => place.shown + f.name));
     };
     let step = 0, model = null;
+    const steps = /** @type {Map<number, import("./structure-model.js").Model>} */ (new Map()); // those read so far; smaller than their text
 
     /** @param {number} next */
     const show = async (next) => {
-      let read;
-      try {
+      let read = steps.get(next);
+      if (!read) try {
         if (!frames[next]) throw new Error("no atoms");
         // Herdr would stop the reading of far too many without a word; here an atom is a line.
         if (/^(?:xyz|lammpstrj|gro|pdb)$/.test(kind) && frames[next].split("\n", 2 * MOST_ATOMS).length === 2 * MOST_ATOMS) throw new PreviewError("Too many atoms to show here");
@@ -64,8 +65,9 @@ export const structurePreviewer = {
         if (e instanceof PreviewError) throw e;
         throw new PreviewError("No structure could be read from this file");
       }
-      if (read.atoms.length > MOST_ATOMS) throw new PreviewError(`${read.atoms.length} atoms are too many to show here`);
-      await makeBalls([...new Set(read.atoms.map((a) => a.elem))].filter((e) => !balls.has(e)));
+      if (read.elems.length > MOST_ATOMS) throw new PreviewError(`${read.elems.length} atoms are too many to show here`);
+      await makeBalls([...new Set(read.elems)].filter((e) => !balls.has(e)));
+      steps.set(next, read);
       // The camera stays where the first step put it, or the others would jump about.
       model = model ? { ...read, center: model.center, reach: model.reach } : read;
       step = next;
@@ -125,9 +127,10 @@ export const structurePreviewer = {
         while (wanted !== step) {
           const to = wanted;
           try { await show(to); } catch { if (wanted === to) wanted = step; } // stays on the step it shows
+          later.notify();
+          await later.sleep(1); // or the steps on the way would never be seen
         }
         going = false;
-        later.notify();
       });
     };
     const goBy = (by, cx) => {
@@ -141,7 +144,7 @@ export const structurePreviewer = {
     }
 
     const scaleNow = () => 0.47 * Math.min(size.width, size.height - below) / model.reach * zoom;
-    const crowded = () => model.bonds.length > MOST_BONDS && STYLES[getTendrPrefs().structureStyle].bond > 0;
+    const crowded = () => model.bonds.length / 2 > MOST_BONDS && STYLES[getTendrPrefs().structureStyle].bond > 0;
     const items = () => {
       const style = STYLES[getTendrPrefs().structureStyle];
       return project(model, {
@@ -156,7 +159,7 @@ export const structurePreviewer = {
       const hit = items().reverse()
         .find((item) => item.kind === "atom" && Math.hypot(item.x - at.x, item.y - at.y) <= item.r);
       const from = pivot ?? model.center;
-      pivot = hit?.kind === "atom" ? model.atoms[hit.index].at : null;
+      pivot = hit?.kind === "atom" ? /** @type {import("./structure-model.js").Vec} */ ([...model.at.subarray(3 * hit.index, 3 * hit.index + 3)]) : null;
       const by = (pivot ?? model.center).map((v, i) => v - from[i]);
       const along = (axis) => scaleNow() * (axis[0] * by[0] + axis[1] * by[1] + axis[2] * by[2]);
       moved = { x: moved.x + along(view[0]), y: moved.y - along(view[1]) };
@@ -316,7 +319,7 @@ export const structurePreviewer = {
           .on_pinch((e, cx) => { cx.stop_propagation(); zoomBy(1 + e.delta, cx); })
           .children(atoms)
           .child(tripod(t, shown && size.width - barWidth < 180))
-          .child(div().absolute().right(14).top(12).text_size(11.5).text_color(t.dim).child(`${model.atoms.length} atoms${crowded() ? ", too many bonds to draw" : ""}`))
+          .child(div().absolute().right(14).top(12).text_size(11.5).text_color(t.dim).child(`${model.elems.length} atoms${crowded() ? ", too many bonds to draw" : ""}`))
           .when(shown, (el) => el.child(timelineBar(t, barWidth)))
           .child(viewMenu(t));
       },
