@@ -18,7 +18,7 @@ const MOST_ATOMS = 5000; // more turn too slowly, or are not even read in the ti
 const MOST_BONDS = 2400; // with more, only the atoms are drawn
 // More halves of bonds than this are drawn together, in this many layers from far to near. Every element costs
 // Herdr time, and it stops a render after 50 ms.
-const MOST_RODS = 200, LAYERS = 16;
+const MOST_RODS = 200, LAYERS = 24;
 const FRAME = 33; // ms at least between two pictures while something moves
 const AXES = /** @type {const} */ ([["x", "#ef4444"], ["y", "#22b455"], ["z", "#3b82f6"]]);
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
@@ -41,11 +41,10 @@ export const structurePreviewer = {
     if (cut && kind !== "cube" && kind !== "xyz" && kind !== "lammpstrj") throw new PreviewError("Too large to show in 3D");
     const frames = splitFrames(kind, text, cut);
     const place = await scratchName(onClose);
-    /** The balls: for each element a path for image() for each of BALLS. `behind` is the color the far ones fade to. */
+    /** The balls: for each element a path for image() for each of BALLS. */
     const balls = /** @type {Map<string, string[]>} */ (new Map());
-    let behind = background(), made = 0;
-    const makeBalls = async (elems, back) => {
-      const files = elems.flatMap((elem) => BALLS.map(({ size: pixels, haze }) => ({ elem, name: `-${made++}.svg`, svg: ballSvg(elem, pixels, { haze, behind: back }) })));
+    const makeBalls = async (elems) => {
+      const files = elems.flatMap((elem, i) => BALLS.map((pixels) => ({ elem, name: `-${balls.size + i}-${pixels}.svg`, svg: ballSvg(elem, pixels) })));
       if (!files.length) return;
       await exec("sh", ["-c", 'while [ $# -gt 0 ]; do printf %s "$2" >"$1"; shift 2; done', "balls",
         ...files.flatMap(({ name, svg: text }) => [place.full + name, text])]);
@@ -66,7 +65,7 @@ export const structurePreviewer = {
         throw new PreviewError("No structure could be read from this file");
       }
       if (read.atoms.length > MOST_ATOMS) throw new PreviewError(`${read.atoms.length} atoms are too many to show here`);
-      await makeBalls([...new Set(read.atoms.map((a) => a.elem))].filter((e) => !balls.has(e)), behind);
+      await makeBalls([...new Set(read.atoms.map((a) => a.elem))].filter((e) => !balls.has(e)));
       // The camera stays where the first step put it, or the others would jump about.
       model = model ? { ...read, center: model.center, reach: model.reach } : read;
       step = next;
@@ -104,14 +103,6 @@ export const structurePreviewer = {
       choosing = false;
       if (e.click_count === 2 && !moves) turnAround(e.local_position);
       drag = { x: e.position.x, y: e.position.y, moves: moves || Boolean(e.modifiers?.shift), still: true, asked: asks ? e : null };
-      const now = background();
-      if (now !== behind) { // the theme changed
-        cx.spawn(async (later) => {
-          await makeBalls([...balls.keys()], now);
-          behind = now;
-          later.notify();
-        });
-      }
       cx.notify();
     };
     const drop = (_e, cx) => {
@@ -169,43 +160,48 @@ export const structurePreviewer = {
       moved = { x: moved.x + along(view[0]), y: moved.y - along(view[1]) };
     };
 
+    let counted = 0; // the halves of bonds on the screen, as of when the pointer took hold
     const scene = (t) => {
       const { width, height } = size;
       if (!width || !height) return [];
       const all = items(), drawn = [];
       const paint = (path, fill) => drawn.push(globalThis.window.paint_path(path.build(), fill).absolute().left(0).top(0).size_full());
-      const ball = (item) => drawn.push(image(balls.get(item.elem)[ballFor(item.haze, item.r)]).absolute().left(item.x - item.r).top(item.y - item.r).size(2 * item.r));
+      const ball = (item) => drawn.push(image(balls.get(item.elem)[ballFor(item.r)]).absolute().left(item.x - item.r).top(item.y - item.r).size(2 * item.r));
       const lines = (group, wide, fill) => {
         const path = PathBuilder.stroke(wide);
         for (const item of group) path.move_to(item.x, item.y).line_to(item.x2, item.y2);
         paint(path, fill);
       };
-      const edges = (group) => lines(group, 1, Background.solid(t.dim).opacity(1 - group[0].haze));
+      const edges = (group) => lines(group, 1, Background.solid(t.dim));
       let sticks = 0, wide = 0;
       for (const item of all) if (item.kind === "stick") { sticks++; wide = item.wide; }
-      if (sticks <= MOST_RODS && (wide >= THIN || !sticks)) {
+      // While it turns some come and go. The rest must not change their look for that.
+      if (!drag || drag.still || sticks > 2 * counted + 100) counted = sticks;
+      if (counted <= MOST_RODS && (wide >= THIN || !sticks)) {
         for (const item of all) {
           if (item.kind === "atom") ball(item);
           else if (item.kind === "edge") edges([item]);
-          else for (const { points, angle, from, to } of rod(item, size, behind)) {
+          else for (const { points, angle, from, to } of rod(item, size)) {
             paint(PathBuilder.fill().add_polygon(points, true), Background.linear_gradient(angle, Background.stop(from[0], from[1]), Background.stop(to[0], to[1])));
           }
         }
       } else {
         const first = all[0].depth, thick = (all[all.length - 1].depth - first) / LAYERS || 1;
-        for (let layer = 0, i = 0; layer < LAYERS; layer++) {
-          const atoms = [], cell = [], rods = new Map();
-          for (; i < all.length && (layer === LAYERS - 1 || all[i].depth < first + (layer + 1) * thick); i++) {
-            const item = all[i];
-            if (item.kind === "atom") atoms.push(item);
-            else if (item.kind === "edge") cell.push(item);
-            else if (rods.has(item.elem)) rods.get(item.elem).push(item);
-            else rods.set(item.elem, [item]);
-          }
+        const layers = Array.from({ length: LAYERS }, () => ({ atoms: [], cell: [], rods: new Map() }));
+        for (const item of all) {
+          // A bond goes with its farther atom, always. By its own place it would come before and behind it in turns.
+          const depth = item.kind === "stick" ? item.under : item.depth;
+          const { atoms, cell, rods } = layers[Math.max(0, Math.min(LAYERS - 1, Math.floor((depth - first) / thick)))];
+          if (item.kind === "atom") atoms.push(item);
+          else if (item.kind === "edge") cell.push(item);
+          else if (rods.has(item.elem)) rods.get(item.elem).push(item);
+          else rods.set(item.elem, [item]);
+        }
+        for (const { atoms, cell, rods } of layers) {
           if (cell.length) edges(cell);
           // Balls last: they hide the ends of their bonds.
-          for (const [part, light] of rodLines(wide, sticks)) {
-            for (const [elem, group] of rods) lines(group, 2 * group[0].wide * part, Background.solid(shade(elem, light, 0, { haze: group[0].haze, behind })));
+          for (const [part, light] of rodLines(wide, counted)) {
+            for (const [elem, group] of rods) lines(group, 2 * group[0].wide * part, Background.solid(shade(elem, light)));
           }
           atoms.forEach(ball);
         }
@@ -297,7 +293,7 @@ export const structurePreviewer = {
         took = Date.now() - drawnAt + atoms.length * 0.007; // and what Herdr needs for each element
         const barWidth = Math.min(480, size.width - 24);
         const shown = timeline !== null && barWidth > 0;
-        return div().id("structure-scene").relative().size_full().rounded_b(10).bg(behind).min_h(0).overflow_hidden()
+        return div().id("structure-scene").relative().size_full().rounded_b(10).bg(background()).min_h(0).overflow_hidden()
           .on_size_change((next, cx) => { size = next; cx.notify(); })
           .on_mouse_down("left", grab(false))
           .on_mouse_down("right", grab(true, true))

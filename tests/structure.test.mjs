@@ -148,7 +148,7 @@ for (let i = 0; i < 24; i++) {
   assert.ok(Math.hypot(sticks[0].x2 - sticks[1].x, sticks[0].y2 - sticks[1].y) < 1e-6, "the halves meet, the far one first");
   assert.ok(Math.hypot(sticks[0].x - ball[sticks[0].elem].x, sticks[0].y - ball[sticks[0].elem].y) <= ball[sticks[0].elem].r, "a rod begins on its ball");
   for (const s of sticks) {
-    const shapes = m.rod(s, clip, "#ffffff"), long = Math.hypot(s.x2 - s.x, s.y2 - s.y);
+    const shapes = m.rod(s, clip), long = Math.hypot(s.x2 - s.x, s.y2 - s.y);
     if (long < 0.5) continue;
     const [nx, ny] = [-(s.y2 - s.y) / long, (s.x2 - s.x) / long];
     // `to` is the brightest line: in both shapes the same one, all along the rod.
@@ -161,7 +161,7 @@ for (let i = 0; i < 24; i++) {
     assert.ok(Math.abs(crest[0] - crest[1]) < 1e-6 && Math.abs(crest[0]) < 1);
   }
 }
-const half = m.rod({ kind: "stick", x: 390, y: 300, x2: 420, y2: 460, wide: 30, bulge: 0, rise: 0, depth: 0, haze: 0, elem: "C" }, clip, "#ffffff");
+const half = m.rod({ kind: "stick", x: 390, y: 300, x2: 420, y2: 460, wide: 30, bulge: 0, rise: 0, depth: 0, under: 0, elem: "C" }, clip);
 for (const { points, angle, from } of half) {
   assert.ok(points.length > 2 && points.every(([x, y]) => x <= 400.001 && y <= 400.001), "a rod is cut at the edge of the screen");
   const n = [-160, 30].map((v) => v / Math.hypot(160, 30)), edges = [-1, 1].map((e) => shaderPlace(angle, [390 + n[0] * e * 30, 300 + n[1] * e * 30], points));
@@ -170,14 +170,13 @@ for (const { points, angle, from } of half) {
 // Turned bit by bit, the brightest line never jumps.
 const crestAt = (deg, rise) => {
   const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
-  const [far] = m.rod({ kind: "stick", x: 200, y: 200, x2: 200 + 90 * c, y2: 200 + 90 * s, wide: 10, bulge: 10 * rise, rise, depth: 0, haze: 0, elem: "C" }, clip, "#ffffff");
+  const [far] = m.rod({ kind: "stick", x: 200, y: 200, x2: 200 + 90 * c, y2: 200 + 90 * s, wide: 10, bulge: 10 * rise, rise, depth: 0, under: 0, elem: "C" }, clip);
   const [a, b] = [-1, 1].map((e) => shaderPlace(far.angle, [200 - s * e * 10, 200 + c * e * 10], far.points));
   return (far.to[1] - a) / (b - a) * 2 - 1;
 };
 for (const rise of [0, 0.5, 0.9]) for (let deg = 0; deg < 360; deg++) assert.ok(Math.abs(crestAt(deg + 1, rise) - crestAt(deg, rise)) < 0.05, `no jump at ${deg}`);
-assert.equal(m.shade("O", 1, 0, { haze: 1, behind: "#123456" }), "#123456");
-const deep = m.project(m.readModel("xyz", "2\n\nC 0 0 0\nC 0 0 30\n"), { ...camera, view: m.VIEWS.top });
-assert.deepEqual(round(deep.map((a) => a.haze)), [0.15, 0], "the farther, the hazier");
+const deep = m.project(m.readModel("xyz", "2\n\nC 0 0 0\nO 0 0 1.2\n"), { ...camera, style: m.STYLES.sticks, view: m.turn(m.VIEWS.front, 0, 0.4) });
+assert.deepEqual(new Set(deep.filter((s) => s.kind === "stick").map((s) => s.under)), new Set([deep.find((a) => a.kind === "atom").depth]), "both halves of a bond know its farther atom");
 assert.deepEqual([m.shade("O", 1), m.shade("Cu", 1), m.shade("C", 0)], ["#ff0d0d", "#c88033", "#000000"], "OVITO's colors");
 // The red of a carbon in a picture made by OVITO, from its middle outwards.
 const seenIn = [[0, 144], [0.4, 137], [0.6, 127], [0.8, 109], [0.97, 79]];

@@ -1349,7 +1349,7 @@ async function main() {
     const atoms = await picture("judy", "w.xyz");
     const scene = () => findById(atoms.render(cx), "structure-scene");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
-    const balls = () => each(scene()).filter((n) => n.kind === "image").length - 16; // less the eight of each element kept ready
+    const balls = () => each(scene()).filter((n) => n.kind === "image").length - 4; // less the two of each element kept ready
     const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
     const paths = (n) => each(n).filter((k) => k.kind === "path").length;
     const bonds = () => paths(scene()) - paths(findById(scene(), "structure-axes"));

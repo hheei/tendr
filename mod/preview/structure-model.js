@@ -9,12 +9,12 @@ import { elementLook } from "./elements.js";
  * @typedef {{ elem: string, at: Vec }} Atom
  * @typedef {{ atoms: Atom[], bonds: [number, number][], edges: [Vec, Vec][], center: Vec, reach: number }} Model
  * `edges` are those of the cell; everything lies within `reach` of `center`.
- * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, haze: number, elem: string, index: number }
- *   | Stick | { kind: "edge", x: number, y: number, x2: number, y2: number, depth: number, haze: number }} Item
- * `haze`, 0 to 1: how much of the background's color it takes, more the farther away it is.
- * @typedef {{ kind: "stick", x: number, y: number, x2: number, y2: number, wide: number, bulge: number, rise: number, depth: number, haze: number, elem: string }} Stick
+ * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, elem: string, index: number }
+ *   | Stick | { kind: "edge", x: number, y: number, x2: number, y2: number, depth: number }} Item
+ * @typedef {{ kind: "stick", x: number, y: number, x2: number, y2: number, wide: number, bulge: number, rise: number, depth: number, under: number, elem: string }} Stick
  * Half a bond, in the color of its atom, or all of it between two that are alike; from the end farther from the viewer. `wide` is half its width;
- * that end is seen as an arc, `bulge` high. `rise`, 0 to 1, is how much it points at the viewer.
+ * that end is seen as an arc, `bulge` high. `rise`, 0 to 1, is how much it points at the viewer,
+ * and `under` the depth of the farther atom of its bond.
  */
 
 const STRUCTURES = /** @type {const} */ ([
@@ -202,11 +202,12 @@ export const STYLES = {
   spheres: { balls: 1, bond: 0 },
 };
 
-const MOST_HAZE = 0.15, THICK = 12, EDGE_PIECES = 4; // THICK in Å
+const EDGE_PIECES = 4;
 
 /** What is the same from every side, so that turning has little left to do: `at` the atoms' places, `lines`
- *  the two ends of each half of a bond and each piece of a cell edge (no `elem`), x y z after each other.
- *  @typedef {{ at: Float64Array, radii: number[], lines: Float64Array, elems: (string | null)[], lengths: number[] }} Laid */
+ *  the two ends of each half of a bond and each piece of a cell edge (no `elem`), x y z after each other,
+ *  and `bonds` the two atoms of each half.
+ *  @typedef {{ at: Float64Array, radii: number[], lines: Float64Array, elems: (string | null)[], lengths: number[], bonds: number[] }} Laid */
 const laidOut = /** @type {WeakMap<Model, { style: { balls: number, bond: number }, laid: Laid }>} */ (new WeakMap());
 
 /** @param {Model} model @param {{ balls: number, bond: number }} style @returns {Laid} */
@@ -214,7 +215,7 @@ function layOut(model, style) {
   const known = laidOut.get(model);
   if (known && known.style.balls === style.balls && known.style.bond === style.bond) return known.laid;
   const radii = model.atoms.map((a) => elementLook(a.elem).radius * style.balls);
-  const ends = /** @type {number[]} */ ([]), elems = /** @type {(string | null)[]} */ ([]), lengths = /** @type {number[]} */ ([]);
+  const ends = /** @type {number[]} */ ([]), elems = /** @type {(string | null)[]} */ ([]), lengths = /** @type {number[]} */ ([]), bonds = /** @type {number[]} */ ([]);
   const line = (a, b, from, to, elem) => {
     for (const f of [from, to]) for (let i = 0; i < 3; i++) ends.push(a[i] + (b[i] - a[i]) * f);
     elems.push(elem);
@@ -226,15 +227,17 @@ function layOut(model, style) {
     const begin = Math.sqrt(Math.max(0, radii[p] ** 2 - style.bond ** 2)) / length;
     const end = 1 - Math.sqrt(Math.max(0, radii[q] ** 2 - style.bond ** 2)) / length;
     if (!(begin < end)) continue;
+    bonds.push(p, q);
     if (a.elem === b.elem) line(a.at, b.at, begin, end, a.elem);
     else {
+      bonds.push(p, q);
       line(a.at, b.at, begin, (begin + end) / 2, a.elem);
       line(a.at, b.at, (begin + end) / 2, end, b.elem);
     }
   }
   // In pieces, each with its own place among the atoms.
   for (const [a, b] of model.edges) for (let i = 0; i < EDGE_PIECES; i++) line(a, b, i / EDGE_PIECES, (i + 1) / EDGE_PIECES, null);
-  const laid = { at: new Float64Array(model.atoms.flatMap((a) => a.at)), radii, lines: new Float64Array(ends), elems, lengths };
+  const laid = { at: new Float64Array(model.atoms.flatMap((a) => a.at)), radii, lines: new Float64Array(ends), elems, lengths, bonds };
   laidOut.set(model, { style, laid });
   return laid;
 }
@@ -244,24 +247,17 @@ function layOut(model, style) {
  *  @param {{ view: Vec[], scale: number, x: number, y: number, width: number, height: number, center?: Vec, style: { balls: number, bond: number } }} camera
  *  `scale` in pixels per Å; `x`, `y` is where the center goes, the model's own if there is no other. @returns {Item[]} */
 export function project(model, { view: [right, up, out], scale, x, y, width, height, center = model.center, style }) {
-  const { at, radii, lines, elems, lengths } = layOut(model, style);
+  const { at, radii, lines, elems, lengths, bonds } = layOut(model, style);
   // Written out and without small arrays: this runs for thousands of points in every picture.
   const [rx, ry, rz] = right.map((v) => v * scale), [ux, uy, uz] = up.map((v) => v * scale), [ox, oy, oz] = out;
   const [c0, c1, c2] = center;
   const x0 = x - (rx * c0 + ry * c1 + rz * c2), y0 = y + (ux * c0 + uy * c1 + uz * c2), d0 = -(ox * c0 + oy * c1 + oz * c2);
   const count = radii.length, depths = new Float64Array(count), items = /** @type {Item[]} */ ([]);
-  let near = -Infinity, far = Infinity;
-  for (let i = 0, k = 0; i < count; i++, k += 3) {
-    const depth = depths[i] = d0 + ox * at[k] + oy * at[k + 1] + oz * at[k + 2];
-    if (depth > near) near = depth;
-    if (depth < far) far = depth;
-  }
-  // A thin structure has nothing that is far.
-  const paler = MOST_HAZE / Math.max(near - far, THICK), haze = (depth) => Math.min(MOST_HAZE, Math.max(0, (near - depth) * paler));
+  for (let i = 0, k = 0; i < count; i++, k += 3) depths[i] = d0 + ox * at[k] + oy * at[k + 1] + oz * at[k + 2];
   for (let i = 0, k = 0; i < count; i++, k += 3) {
     const a = at[k], b = at[k + 1], c = at[k + 2], r = radii[i] * scale;
     const px = x0 + rx * a + ry * b + rz * c, py = y0 - ux * a - uy * b - uz * c;
-    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth: depths[i], haze: haze(depths[i]), elem: model.atoms[i].elem, index: i });
+    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth: depths[i], elem: model.atoms[i].elem, index: i });
   }
   const wide = style.bond * scale;
   for (let i = 0, k = 0; i < elems.length; i++, k += 6) {
@@ -271,10 +267,10 @@ export function project(model, { view: [right, up, out], scale, x, y, width, hei
     const ay = y0 - ux * a - uy * b - uz * c, by = y0 - ux * d - uy * e - uz * f;
     if ((ay < -wide && by < -wide) || (ay > height + wide && by > height + wide)) continue;
     const az = d0 + ox * a + oy * b + oz * c, bz = d0 + ox * d + oy * e + oz * f, depth = (az + bz) / 2, elem = elems[i];
-    if (elem === null) items.push({ kind: "edge", x: ax, y: ay, x2: bx, y2: by, depth, haze: haze(depth) });
+    if (elem === null) items.push({ kind: "edge", x: ax, y: ay, x2: bx, y2: by, depth });
     else {
       const rise = Math.abs(bz - az) / lengths[i], back = az > bz; // from the far end
-      items.push({ kind: "stick", x: back ? bx : ax, y: back ? by : ay, x2: back ? ax : bx, y2: back ? ay : by, depth, haze: haze(depth), wide, bulge: wide * rise, rise, elem });
+      items.push({ kind: "stick", x: back ? bx : ax, y: back ? by : ay, x2: back ? ax : bx, y2: back ? ay : by, depth, under: Math.min(depths[bonds[2 * i]], depths[bonds[2 * i + 1]]), wide, bulge: wide * rise, rise, elem });
     }
   }
   // Numbers sort far faster than objects: the depth in steps of 0.1 mÅ, and which item it is.
@@ -282,37 +278,26 @@ export function project(model, { view: [right, up, out], scale, x, y, width, hei
   return Array.from(new Float64Array(items.map((item, i) => Math.round((item.depth - deepest) * 1e4) * 65536 + i)).sort(), (key) => items[key % 65536]);
 }
 
-/** @typedef {{ haze: number, behind: string }} Air how much of the background's color, `behind`, is mixed in */
-
 // Light as in OVITO: a surface has its color times 0.4 + 0.6 n, n being how much it faces the viewer, and
 // on top a white shine of 0.25 r⁶, r being how much of LIGHT it throws at the viewer.
 const LIGHT = [1.8, 1.5, 0.2].map((v) => v / Math.hypot(1.8, 1.5, 0.2)); // where it goes: right, down, to the viewer
 const facing = (/** @type {number} */ n) => 0.4 + 0.6 * n;
 
-/** The color of an element times `light`, and `shine` of white added. @param {string} elem @param {number} light @param {number} [shine] @param {Air} [air] @returns {`#${string}`} */
-export function shade(elem, light, shine = 0, { haze, behind } = { haze: 0, behind: "#000000" }) {
+/** The color of an element times `light`, and `shine` of white added. @param {string} elem @param {number} light @param {number} [shine] @returns {`#${string}`} */
+export function shade(elem, light, shine = 0) {
   // Rods ask for the same few thousands of times: remembered, in steps too fine to see.
-  const l = Math.round(light * 100), s = Math.round(shine * 100), h = Math.round(haze * 100);
-  if (shades.behind !== behind) shades = { behind, of: new Map() };
-  let known = shades.of.get(elem);
-  if (!known) shades.of.set(elem, known = new Map());
-  const key = (l * 101 + s) * 101 + h;
+  const l = Math.round(light * 100), s = Math.round(shine * 100), key = l * 101 + s;
+  let known = shades.get(elem);
+  if (!known) shades.set(elem, known = new Map());
   let color = known.get(key);
-  if (!color) known.set(key, color = mix(channels(elem).map((c) => c * l / 100 + s / 100), h / 100, behind));
+  if (!color) known.set(key, color = hex(channels(elem).map((c) => c * l / 100 + s / 100)));
   return color;
 }
-let shades = { behind: "", of: /** @type {Map<string, Map<number, `#${string}`>>} */ (new Map()) };
+const shades = /** @type {Map<string, Map<number, `#${string}`>>} */ (new Map());
 
 const channels = (/** @type {string} */ elem) => [16, 8, 0].map((shift) => ((elementLook(elem).color >> shift) & 255) / 255);
-
-/** @param {number[]} color red, green and blue, 1 or more being full @param {number} haze @param {string} behind @returns {`#${string}`} */
-function mix(color, haze, behind) {
-  const back = parseInt(behind.slice(1, 7), 16);
-  return `#${color.map((c, i) => {
-    const lit = Math.min(1, c) * 255;
-    return Math.round(lit + (((back >> (16 - 8 * i)) & 255) - lit) * haze).toString(16).padStart(2, "0");
-  }).join("")}`;
-}
+/** @param {number[]} color red, green and blue, 1 or more being full @returns {`#${string}`} */
+const hex = (color) => `#${color.map((c) => Math.round(Math.min(1, c) * 255).toString(16).padStart(2, "0")).join("")}`;
 
 /** @typedef {[`#${string}`, number]} Stop
  * @typedef {{ points: [number, number][], angle: number, from: Stop, to: Stop }} Shape
@@ -320,8 +305,8 @@ function mix(color, haze, behind) {
 
 /** A stick as a round rod: its whole outline, and over it the part on one side of its brightest line. That
  *  line is in the middle, and wanders steadily towards the shine where there is one.
- *  @param {Stick} stick @param {{ width: number, height: number }} box the screen @param {string} behind @returns {Shape[]} */
-export function rod({ x, y, x2, y2, wide, bulge, rise, haze, elem }, box, behind) {
+ *  @param {Stick} stick @param {{ width: number, height: number }} box the screen @returns {Shape[]} */
+export function rod({ x, y, x2, y2, wide, bulge, rise, elem }, box) {
   const length = Math.hypot(x2 - x, y2 - y);
   if (length < 0.5) return [];
   const [ux, uy] = [(x2 - x) / length, (y2 - y) / length];
@@ -343,7 +328,7 @@ export function rod({ x, y, x2, y2, wide, bulge, rise, haze, elem }, box, behind
     return inside(points, box);
   };
   // Two colors make a straight ramp of what is round, so the edge is a little lighter than it would be.
-  const air = { haze, behind }, lit = shade(elem, facing(flat * Math.sqrt(1 - crest * crest)), shine * share, air), dim = shade(elem, 0.5, 0, air);
+  const lit = shade(elem, facing(flat * Math.sqrt(1 - crest * crest)), shine * share), dim = shade(elem, 0.5);
   /** @param {number} low @param {1 | -1} edge @returns {Shape} */
   const fill = (low, edge) => {
     const points = outline(low), place = across(points, nx, ny), middle = x * nx + y * ny;
@@ -396,18 +381,17 @@ function across(points, nx, ny) {
 // The shine on a ball, r⁶ from its middle outwards. It is an ellipse, 0.4 by 0.85 of the ball, up and left.
 const SHINE = [1, 0.932, 0.711, 0.44, 0.209, 0.063, 0.022, 0];
 
-/** A ball in the color of an element, as an SVG, `size` pixels wide. @param {string} elem @param {number} size @param {Air} air */
-export function ballSvg(elem, size, air) {
-  const round = [0, 0.3, 0.5, 0.65, 0.77, 0.87, 0.94, 0.98, 1].map((at) => `<stop offset="${at}" stop-color="${shade(elem, facing(Math.sqrt(1 - at * at)), 0, air)}"/>`);
+/** A ball in the color of an element, as an SVG, `size` pixels wide. @param {string} elem @param {number} size */
+export function ballSvg(elem, size) {
+  const round = [0, 0.3, 0.5, 0.65, 0.77, 0.87, 0.94, 0.98, 1].map((at) => `<stop offset="${at}" stop-color="${shade(elem, facing(Math.sqrt(1 - at * at)))}"/>`);
   // Laid over, not added as light is: as strong as it must be to make the brightest channel as light as it should be.
   const under = channels(elem).map((c) => c * facing(0.676)), strong = Math.min(1, Math.max(0.25, 0.25 / (1 - Math.max(...under))));
-  const white = mix(under.map((c) => c + 0.25 / strong), air.haze, air.behind);
+  const white = hex(under.map((c) => c + 0.25 / strong));
   const shine = SHINE.map((v, i) => `<stop offset="${i / (SHINE.length - 1)}" stop-color="${white}" stop-opacity="${v * strong}"/>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128"><defs><radialGradient id="g">${round.join("")}</radialGradient><radialGradient id="s" gradientUnits="userSpaceOnUse" cx="1.519" cy="0" r="1" fx="1.908" fy="0" gradientTransform="translate(64 64) rotate(-140.2) scale(25.4 53.7)">${shine.join("")}</radialGradient></defs><circle cx="64" cy="64" r="63" fill="url(#g)"/><circle cx="64" cy="64" r="63" fill="url(#s)"/></svg>`;
 }
 
-/** Balls are pictures, so their haze comes in steps. A large picture made very small gets a ragged edge, so
- *  there is a small one too. */
-export const BALLS = [32, 256].flatMap((size) => [0, 1, 2, 3].map((i) => ({ size, haze: i / 3 * MOST_HAZE })));
-/** Which of BALLS to use. @param {number} haze @param {number} r on the screen */
-export const ballFor = (haze, r) => Math.round(haze / MOST_HAZE * 3) + (r > 12 ? 4 : 0);
+/** How wide the pictures of a ball are: a large one made very small gets a ragged edge. */
+export const BALLS = [32, 256];
+/** Which of BALLS to use. @param {number} r on the screen */
+export const ballFor = (r) => Number(r > 12);
