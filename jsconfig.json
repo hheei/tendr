@@ -1,6 +1,5 @@
-// Types for the Mods: // @ts-check in each file, checked by `tsc -p jsconfig.json`.
-// types/ is a copy of what Herdr writes for mod authors; `sh scripts/sync-host-types.sh`
-// moves it forward after a Herdr update.
+// Types for plugins/: // @ts-check in each file, checked by `tsc -p jsconfig.json`.
+// The declarations are the ones this app writes for mod authors.
 {
   "compilerOptions": {
     "target": "es2022",
@@ -11,7 +10,8 @@
     "noEmit": true,
     "strict": false,
     "skipLibCheck": true,
-    "paths": { "herdr": ["./types/herdr.d.ts"] }
+    "types": [],
+    "paths": { "herdr": ["./defaults/herdr.d.ts"] }
   },
-  "include": ["mod/**/*.js", "types/*.d.ts"]
+  "include": ["plugins/**/*.js", "defaults/herdr.d.ts", "api/gpui-kit.d.ts"]
 }
