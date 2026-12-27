@@ -1,32 +1,30 @@
 # Herdr 源码索引
 
-`vendor/herdr-core` 与 `vendor/herdr-app` 的文件与符号索引。要确认某个 Mod Host API 是否存在、动作名称与参数、`props` 注入规则、Layout / Overlay 渲染机制，或 `hc` 如何向 PTY 写字节时，先查这里定位源码，不要猜。
+`herdr-core` 与 `herdr-app` 的文件与符号索引。要确认某个 Mod Host API 是否存在、动作名称与参数、`props` 注入规则、Layout / Overlay 渲染机制，或 `hc` 如何向 PTY 写字节时，先查这里定位源码，不要猜。
 
 > 画面区块与 Layout 节点对应关系另见 [UI 區塊對照](ui-anatomy.md)。
 
-## 本地参考源码（不入 Git）
+## 源码在哪里
 
-`vendor/` 已被 `.gitignore` 忽略，缺了直接拉取：
+App 的源码就是本仓库（下面写「`herdr-app`」的都是）。`herdr-core` 另外拉取，放在哪里都可以：
 
 ```sh
-ls vendor            # herdr-core  herdr-app
-git clone --recurse-submodules https://github.com/herdrdev/herdr-core.git vendor/herdr-core
-git clone --recurse-submodules https://github.com/herdrdev/herdr-app.git vendor/herdr-app
+git clone https://github.com/herdrdev/herdr-core.git
 ```
 
-**索引只写「文件 + 符号名」，不写行号**（`git -C vendor/<name> pull` 后行号会变，符号名稳定）：
+**索引只写「文件 + 符号名」，不写行号**（行号会变，符号名稳定）：
 
 ```sh
-rg -n 'async fn terminal_send' vendor/herdr-core
-rg -n '\.function\("openOverlay"' vendor/herdr-app
+rg -n 'async fn terminal_send' herdr-core
+rg -n '\.function\("openOverlay"' src
 ```
 
 ## 先决定翻哪个库
 
 | 问题 | 库 |
 |---|---|
-| 往终端输入、PTY、帧协议、attach、远程机器、事件流 | `vendor/herdr-core` |
-| Mod Host API、动作与参数、Layout 树、Pane Header、`props`、Overlay、主题、快捷键 | `vendor/herdr-app` |
+| 往终端输入、PTY、帧协议、attach、远程机器、事件流 | `herdr-core` |
+| Mod Host API、动作与参数、Layout 树、Pane Header、`props`、Overlay、主题、快捷键 | `herdr-app` |
 
 分工：**app 决定「你看到什么」，core 决定「跑什么」**。Mod 运行在 app 内，能调的能力就是 `src/mods.rs` 里注册的 JS 函数；app 没提供的终端写入等能力，需通过 `exec("hc", ...)` 走 core。
 
@@ -50,12 +48,12 @@ rg -n '\.function\("openOverlay"' vendor/herdr-app
 | 与 core 的客户端（RPC、事件流、版本校验） | `src/hc.rs` | `Core`、`Stream`、`EventLines`、`check`、`core_min` |
 | 设置 / 快捷键 / 程序识别表 | `src/settings.rs`、`src/keys.rs`、`src/programs.rs` | `Settings`、`Sounds`、`Appearance`、`OptionAsAlt` |
 | 官方内置 Mod 参考实现 | `defaults/mods/` | `tabs`、`pane`、`workspace-status`、`workspace-chrome`、`files`、`changes`、`spaces`、`agents`、`menu`、`picker` … |
-| 宿主类型声明（`types/herdr.d.ts` 来源） | `defaults/herdr.d.ts` | Mod 真实接口面 |
+| 宿主类型声明（本身） | `defaults/herdr.d.ts` | Mod 真实接口面 |
 | 上游 Mod 开发与契约文档 | `defaults/AGENTS.md` | 动作、设置、Mod 生命周期与 Layout 契约 |
 
 ## herdr-core（`hc`）
 
-源码位于 `vendor/herdr-core/crates/herdr-core/src/`：
+源码位于 `herdr-core/crates/herdr-core/src/`：
 
 | 想知道 | 文件 | 符号 |
 |---|---|---|
@@ -73,7 +71,7 @@ rg -n '\.function\("openOverlay"' vendor/herdr-app
 | 一次性命令执行（`hc exec`） | `exec.rs` | `run`、`timeout`、`Slot` |
 | 事件流（`hc events`） | `events.rs` | `Events`、`Filter`、`Sink`、`notification` |
 | 屏幕 / 历史读取 | `viewers.rs`、`stitch.rs`、`attach.rs` | `Display`、`Viewer` |
-| 机器可读 RPC 契约 | `vendor/herdr-core/schema/hc.openrpc.json` | — |
+| 机器可读 RPC 契约 | `herdr-core/schema/hc.openrpc.json` | — |
 
 ## 高频问题直达
 
@@ -81,21 +79,21 @@ rg -n '\.function\("openOverlay"' vendor/herdr-app
 |---|---|
 | 单一 Mod 如何承接多个 Layout 区块？ | `src/mods.rs` 的 `Instance`：同一 Mod 搭配不同 `props` 会作为独立实例加载并隔离 `localStorage` |
 | Pane Header 怎么拿到自己的 `pane` 与 `cwd`？ | `src/window.rs` 的 `pane_header_mod` 会把 `pane`、`terminal` 合并进 `props`，再用 `panes().find(p => p.pane === props()?.pane)` |
-| Mod 能不能往终端发消息？ | `src/mods.rs` 没有写入 API；需走 `exec("hc", ["send", ...])`，实现在 `vendor/herdr-core/crates/herdr-core/src/input.rs` 的 `async fn send` |
+| Mod 能不能往终端发消息？ | `src/mods.rs` 没有写入 API；需走 `exec("hc", ["send", ...])`，实现在 `herdr-core/crates/herdr-core/src/input.rs` 的 `async fn send` |
 | `terminal.paste` 为什么不能代发文本？ | `src/terminal.rs` 的 `paste` 只读系统剪贴板 → `vt.paste_bytes`；Mod 没有写剪贴板 API |
 | 某个动作的参数与是否必填？ | `src/commands.rs` 的 `COMMANDS` |
 | `openOverlay` 支持哪些字段？ | `src/mods.rs` 的 `.function("openOverlay")` + `src/window.rs` 的 `overlay_layout` |
 | Layout 节点支持哪些字段？ | `src/layout.rs` 的 `Node` / `Look` / `Content` |
-| `hc send` 为什么默认会等空闲再输入？ | `vendor/herdr-core/crates/herdr-core/src/input.rs` 的 `Gate` / `Step` |
+| `hc send` 为什么默认会等空闲再输入？ | `herdr-core/crates/herdr-core/src/input.rs` 的 `Gate` / `Step` |
 
 ## 查阅顺序与维护
 
-1. 先看上游自带文档：`defaults/AGENTS.md`、`vendor/herdr-core/skills/herdr-core/SKILL.md`（以及各库内的 `src/SKILL.md`）。
+1. 先看上游自带文档：`defaults/AGENTS.md`、`herdr-core/skills/herdr-core/SKILL.md`（以及各库内的 `src/SKILL.md`）。
 2. 再用 `rg` 直接查源码符号。
-3. `vendor/` 更新后，只校验关键符号是否改名或迁移，**不要补行号**：
+3. 上游更新后，只校验关键符号是否改名或迁移，**不要补行号**：
 
 ```sh
-rg -c 'async fn send' vendor/herdr-core/crates/herdr-core/src/input.rs
+rg -c 'async fn send' herdr-core/crates/herdr-core/src/input.rs
 rg -c 'COMMANDS' src/commands.rs
 rg -c 'pane_header_mod' src/window.rs
 ```

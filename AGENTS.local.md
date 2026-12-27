@@ -11,6 +11,7 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 
 ## Rules for changes
 
+- What can be done in `plugins/` is done there; Rust only for what a mod cannot do.
 - New code goes in new files. In an upstream file, change only the lines that hook it in.
 - Stay out of `src/window.rs`, `src/terminal.rs` and `vendor/gpui-pre*` unless nothing else works: they change most.
 - Keep the internal `herdr-*` names (crates, `HERDR_*` variables, the shared layout document).
@@ -25,7 +26,19 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `src/main.rs`, `mods.rs`, `macos.rs`, `setup.rs`, `window.rs`, `core_bin/cli_link.rs` | use them |
 | `assets/tendr/`, `defaults/frame/welcome/herdr.png` | the icon; `scripts/tendr-icons [1024px.png]` redraws every size |
 | `defaults/frame/welcome`, `palette` | the few strings that name the app or its folder |
+| `plugins/` | the Tendr mod, one file or folder per feature; `build.rs` installs it as `mods/tendr` |
+| `defaults/layouts/tendr.json`, `themes/` | the layout a new home opens with, and the color themes |
+| `scripts/tendr-install` | installs a package for this person, with the version before kept and put back on failure |
 | `scripts/tendr-package`, `.github/workflows/tendr.yml` | packages and GitHub builds |
+
+## Plugins
+
+- Read `docs/tendr/architecture.md` first, and update it when the structure changes. `docs/tendr/herdr-source-index.md` says where Herdr does what.
+- One user, still in development: no compatibility or migration code; delete what is replaced.
+- Static imports only. Panels never look at file types (`plugins/preview/` does); menus open through `openPointerPopup`.
+- `sh tests/plugins/all.sh [SSH host]` runs every check (Node 22+). Use a macOS host after changing `lib/hosts.js` or `sftp/`.
+- To try a change in a running Tendr, copy `plugins/` over its `~/.config/tendr/mods/tendr`: it reloads at once. The next start puts the built-in version back and keeps the edited one as `tendr-edited`.
+- `hc` runs terminals and is a separate project (herdr-core); writing into a terminal goes through `hc send`. The old `herdr` terminal program is unrelated.
 
 ## Merging an upstream release
 
@@ -34,6 +47,7 @@ git fetch upstream --tags
 git switch tendr && git merge v<version>    # a release tag, not every commit
 git submodule update --init
 cargo test --locked -p herdr-app -p herdr-shell
+sh tests/plugins/all.sh
 ```
 
 Needs Rust 1.95.0 and Zig 0.16.0. Push `tendr`, wait for the workflow, then tag `tendr-v<version>-<n>` to publish.

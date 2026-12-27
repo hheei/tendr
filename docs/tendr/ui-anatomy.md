@@ -2,7 +2,7 @@
 
 ![Herdr UI Anatomy](ui-anatomy.png)
 
-圖是 Herdr 原版的 `main` 布局，用來認位置；下表是 [tendr.json](../tendr.json) 現在的內容。程式在哪裡見 [架構](architecture.md)，底層原始碼見 [Herdr 源码索引](herdr-source-index.md)。
+圖是 Herdr 原版的 `main` 布局，用來認位置；下表是 [tendr.json](../../defaults/layouts/tendr.json) 現在的內容。程式在哪裡見 [架構](architecture.md)，底層原始碼見 [Herdr 源码索引](herdr-source-index.md)。
 
 ## 區域總表（依圖中框線顏色）
 

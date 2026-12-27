@@ -23,6 +23,19 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "1"
 
 jobs:
+  plugins:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh tests/plugins/all.sh
+
   build:
     strategy:
       fail-fast: false
@@ -113,7 +126,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [plugins, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

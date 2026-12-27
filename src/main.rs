@@ -244,6 +244,7 @@ fn main() {
             macos::init(cx);
             window::follow_notification_clicks(cx);
             if fresh {
+                mods::set_shared("layout".into(), brand::LAYOUT.into());
                 let width = cx.primary_display().map(|d| f32::from(d.bounds().size.width));
                 let zoom = settings::first_zoom(width);
                 if zoom != 1.0 {

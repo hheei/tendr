@@ -167,6 +167,7 @@ pub fn install_themes() {
     for (name, text) in THEMES {
         install_theme(&theme_path(name), name, text);
     }
+    crate::brand::install_themes();
 }
 
 fn install_theme(path: &std::path::Path, name: &str, text: &str) {
@@ -237,6 +238,9 @@ fn shipped_theme_upgrades_preserve_personal_edits() {
 
 #[test]
 fn shipped_theme_files() {
+    for (file, bytes) in crate::brand::THEMES {
+        parse_theme_file(file, std::str::from_utf8(bytes).unwrap()).unwrap_or_else(|e| panic!("{e}"));
+    }
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("defaults/themes");
     let mut found = std::collections::BTreeSet::new();
     for entry in std::fs::read_dir(folder).unwrap() {

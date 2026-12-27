@@ -1,0 +1,69 @@
+#!/bin/bash
+# Installs a package made by scripts/tendr-package for this person:
+#   scripts/tendr-install dist/tendr-<os>-<arch>.tar.gz
+#   scripts/tendr-install --previous        puts the version before back
+# macOS: ~/Applications/Tendr.app. Linux: ~/.local/share/tendr and a launcher entry.
+# The new version is tried first, the one it replaces is kept beside it, and any
+# failure puts that one back. A Tendr that is open keeps running the old version until it is reopened.
+set -euo pipefail
+case "$(uname -s)" in
+  Darwin) packed=Tendr.app; app="$HOME/Applications/Tendr.app"; program=Contents/MacOS/Tendr ;;
+  Linux) packed=tendr; app="$HOME/.local/share/tendr"; program=tendr ;;
+  *) echo "tendr-install: Linux and macOS only" >&2; exit 1 ;;
+esac
+from=${1:?usage: tendr-install package.tar.gz | --previous}
+previous="$app.previous"
+mkdir -p "$(dirname "$app")" "$HOME/.local/bin"
+work=$(mktemp -d "$(dirname "$app")/.tendr-install.XXXXXX")
+
+works() {
+  [[ $(uname -s) != Darwin ]] || codesign --verify --deep --strict "$1" || return 1
+  [[ $("$1/$program" --version) == "tendr "* ]] || return 1
+  [[ $("$1/$program" commands) == *'"app.settings"'* ]]
+}
+finish() {
+  code=$?
+  trap '' INT TERM HUP
+  if [[ $code != 0 && -e $work/moved ]]; then
+    rm -rf "$app"
+    [[ ! -e $work/old ]] || mv "$work/old" "$app"
+    if [[ ! -e $app ]] || works "$app"; then
+      echo "tendr-install: failed; the version before is back" >&2
+    else
+      echo "tendr-install: failed, and the version before does not start" >&2
+    fi
+  fi
+  rm -rf "$work"
+  exit "$code"
+}
+trap finish EXIT
+trap 'exit 1' INT TERM HUP
+
+if [[ $from == --previous ]]; then
+  [[ -e $previous ]] || { echo "tendr-install: there is no previous version" >&2; exit 1; }
+  cp -R "$previous" "$work/new"
+else
+  mkdir "$work/unpacked"
+  tar -xzf "$from" -C "$work/unpacked"
+  mv "$work/unpacked/$packed" "$work/new"
+fi
+works "$work/new"
+: > "$work/moved"
+[[ ! -e $app ]] || mv "$app" "$work/old"
+mv "$work/new" "$app"
+works "$app"
+[[ -z ${TENDR_FAIL:-} ]] || { echo "failing on purpose" >&2; exit 1; }
+
+rm "$work/moved"
+if [[ -e $work/old ]]; then
+  rm -rf "$previous"
+  mv "$work/old" "$previous"
+fi
+ln -sfn "$app/$program" "$HOME/.local/bin/tendr"
+if [[ $(uname -s) == Linux ]]; then
+  data=${XDG_DATA_HOME:-$HOME/.local/share}
+  mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
+  cp "$app/tendr.svg" "$data/icons/hicolor/scalable/apps/tendr.svg"
+  sed "s|^Exec=.*|Exec=$app/tendr|" "$app/tendr.desktop" > "$data/applications/tendr.desktop"
+fi
+echo "Installed $("$app/$program" --version) in $app"

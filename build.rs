@@ -29,6 +29,13 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     let mut lines = Vec::new();
     let root = base.join(folder);
     walk(&root, base, &root, &mut lines);
+    if name == "DEFAULT_MODS" {
+        // Tendr's own mod: plugins/ is installed as mods/tendr.
+        println!("cargo:rerun-if-changed=plugins");
+        let mut ours = Vec::new();
+        walk(&base.join("plugins"), base, &base.join("plugins"), &mut ours);
+        lines.extend(ours.into_iter().map(|line| line.replacen("(\"", "(\"tendr/", 1)));
+    }
     let code = format!("pub const {name}: &[(&str, &[u8])] = &[\n{}\n];\n", lines.join("\n"));
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join(file), code).unwrap();
 }
@@ -38,6 +45,7 @@ fn main() {
     embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
     embed(&base, "defaults/icons", "DEFAULT_ICONS", "default_icons.rs");
     embed(&base, "defaults/frame", "FRAME_MODS", "frame_mods.rs");
+    embed(&base, "themes", "THEMES", "tendr_themes.rs");
 
     // Windows takes the window, taskbar and Start menu icon from the program file.
     #[cfg(windows)]

@@ -1,6 +1,6 @@
 # Tendr
 
-Tendr is a personal, unofficial build of [Herdr](https://github.com/herdrdev/herdr-app) with a few changes of its own.
+Tendr is a personal, unofficial build of [Herdr](https://github.com/herdrdev/herdr-app) with panels of its own: SFTP, file previews, atomic structures, a chat view and Skillshare ([what it adds](docs/tendr/README.md)).
 It is not made, endorsed or supported by the Herdr project; report problems with Tendr here, not there.
 It runs beside Herdr: its own name, icon and settings folder (`~/.config/tendr`), the same [herdr-core](https://github.com/herdrdev/herdr-core).
 It never updates itself and sends no usage data. Downloads are under [Releases](https://github.com/hheei/tendr/releases).
