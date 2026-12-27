@@ -135,8 +135,7 @@ assert.equal(m.project(pair, { ...camera, view: m.VIEWS.top }).length, 2, "OVITO
 const clip = { width: 400, height: 400 };
 const shaderPlace = (angle, [x, y], points) => {
   const [xs, ys] = [0, 1].map((i) => points.map((p) => p[i]));
-  const [x0, y0] = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys))];
-  const w = Math.min(clip.width, Math.max(...xs)) - x0, h = Math.min(clip.height, Math.max(...ys)) - y0;
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)], w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
   let dx = Math.cos((angle - 90) * Math.PI / 180), dy = Math.sin((angle - 90) * Math.PI / 180);
   if (w > h) dy *= h / w; else dx *= w / h;
   const t = ((x - x0 - w / 2) * dx + (y - y0 - h / 2) * dy) / Math.hypot(dx, dy);
@@ -162,6 +161,12 @@ for (let i = 0; i < 24; i++) {
     assert.ok(Math.abs(crest[0] - crest[1]) < 1e-6 && Math.abs(crest[0]) < 1);
   }
 }
+const half = m.rod({ kind: "stick", x: 390, y: 300, x2: 420, y2: 460, wide: 30, bulge: 0, rise: 0, depth: 0, haze: 0, elem: "C" }, clip, "#ffffff");
+for (const { points, angle, from } of half) {
+  assert.ok(points.length > 2 && points.every(([x, y]) => x <= 400.001 && y <= 400.001), "a rod is cut at the edge of the screen");
+  const n = [-160, 30].map((v) => v / Math.hypot(160, 30)), edges = [-1, 1].map((e) => shaderPlace(angle, [390 + n[0] * e * 30, 300 + n[1] * e * 30], points));
+  assert.ok(edges.some((v) => Math.abs(v - from[1]) < 1e-6), "and its light stays where it was");
+}
 // Turned bit by bit, the brightest line never jumps.
 const crestAt = (deg, rise) => {
   const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
@@ -170,18 +175,13 @@ const crestAt = (deg, rise) => {
   return (far.to[1] - a) / (b - a) * 2 - 1;
 };
 for (const rise of [0, 0.5, 0.9]) for (let deg = 0; deg < 360; deg++) assert.ok(Math.abs(crestAt(deg + 1, rise) - crestAt(deg, rise)) < 0.05, `no jump at ${deg}`);
-for (let deg = 0; deg < 360; deg += 7) {
-  const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
-  const stick = { kind: "stick", x: 200, y: 200, x2: 200 + 90 * c, y2: 200 + 90 * s, wide: 10, bulge: 0, rise: 0, depth: 0, haze: 0, elem: "C" };
-  const { angle, from, to } = m.plainRod(stick, clip, "#ffffff");
-  const corners = [[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([e, f]) => [200 + 90 * c * f - s * e * 10, 200 + 90 * s * f + c * e * 10]);
-  const places = [-1, 1].map((e) => shaderPlace(angle, [200 - s * e * 10, 200 + c * e * 10], corners));
-  assert.ok(from[1] < to[1] && places.some((v) => Math.abs(v - from[1]) < 1e-6), "a plain rod is darkest on one side");
-}
-assert.equal(m.shade("O", 1, { haze: 1, behind: "#123456" }), "#123456");
+assert.equal(m.shade("O", 1, 0, { haze: 1, behind: "#123456" }), "#123456");
 const deep = m.project(m.readModel("xyz", "2\n\nC 0 0 0\nC 0 0 30\n"), { ...camera, view: m.VIEWS.top });
-assert.deepEqual(round(deep.map((a) => a.haze)), [0.7, 0], "the farther, the hazier");
+assert.deepEqual(round(deep.map((a) => a.haze)), [0.15, 0], "the farther, the hazier");
 assert.deepEqual([m.shade("O", 1), m.shade("Cu", 1), m.shade("C", 0)], ["#ff0d0d", "#c88033", "#000000"], "OVITO's colors");
+// The red of a carbon in a picture made by OVITO, from its middle outwards.
+const seenIn = [[0, 144], [0.4, 137], [0.6, 127], [0.8, 109], [0.97, 79]];
+for (const [q, red] of seenIn) assert.ok(Math.abs(parseInt(m.shade("C", 0.4 + 0.6 * Math.sqrt(1 - q * q)).slice(1, 3), 16) - red) <= 2, `as light as OVITO's at ${q}`);
 ok("rods and colors");
 
 for (const file of process.argv.slice(2)) {

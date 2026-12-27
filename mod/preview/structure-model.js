@@ -202,7 +202,7 @@ export const STYLES = {
   spheres: { balls: 1, bond: 0 },
 };
 
-const MOST_HAZE = 0.7, THICK = 12, EDGE_PIECES = 4; // THICK in Å
+const MOST_HAZE = 0.15, THICK = 12, EDGE_PIECES = 4; // THICK in Å
 
 /** Where everything is on the screen, the farthest first.
  *  @param {Model} model
@@ -266,46 +266,53 @@ export function project(model, { view: [right, up, out], scale, x, y, width, hei
 
 /** @typedef {{ haze: number, behind: string }} Air how much of the background's color, `behind`, is mixed in */
 
-/** `light` 1 is the color itself, 0 black, 2 white. @param {string} elem @param {number} light @param {Air} [air] @returns {`#${string}`} */
-export function shade(elem, light, { haze, behind } = { haze: 0, behind: "#000000" }) {
+// Light as in OVITO: a surface has its color times 0.4 + 0.6 n, n being how much it faces the viewer, and
+// on top a white shine of 0.25 r⁶, r being how much of LIGHT it throws at the viewer.
+const LIGHT = [1.8, 1.5, 0.2].map((v) => v / Math.hypot(1.8, 1.5, 0.2)); // where it goes: right, down, to the viewer
+const facing = (/** @type {number} */ n) => 0.4 + 0.6 * n;
+
+/** The color of an element times `light`, and `shine` of white added. @param {string} elem @param {number} light @param {number} [shine] @param {Air} [air] @returns {`#${string}`} */
+export function shade(elem, light, shine = 0, { haze, behind } = { haze: 0, behind: "#000000" }) {
   // Rods ask for the same few thousands of times: remembered, in steps too fine to see.
-  const l = Math.round(light * 50), h = Math.round(haze * 50);
+  const l = Math.round(light * 100), s = Math.round(shine * 100), h = Math.round(haze * 100);
   if (shades.behind !== behind) shades = { behind, of: new Map() };
   let known = shades.of.get(elem);
-  if (!known) shades.of.set(elem, known = []);
-  return known[l * 64 + h] ??= mix(elem, l / 50, h / 50, behind);
+  if (!known) shades.of.set(elem, known = new Map());
+  const key = (l * 101 + s) * 101 + h;
+  let color = known.get(key);
+  if (!color) known.set(key, color = mix(channels(elem).map((c) => c * l / 100 + s / 100), h / 100, behind));
+  return color;
 }
-let shades = { behind: "", of: /** @type {Map<string, `#${string}`[]>} */ (new Map()) };
+let shades = { behind: "", of: /** @type {Map<string, Map<number, `#${string}`>>} */ (new Map()) };
 
-/** @returns {`#${string}`} */
-function mix(elem, light, haze, behind) {
-  const { color } = elementLook(elem), back = parseInt(behind.slice(1, 7), 16);
-  const part = (shift) => {
-    const v = (color >> shift) & 255, lit = light <= 1 ? v * light : v + (255 - v) * (light - 1);
-    return Math.round(lit + (((back >> shift) & 255) - lit) * haze).toString(16).padStart(2, "0");
-  };
-  return `#${part(16)}${part(8)}${part(0)}`;
+const channels = (/** @type {string} */ elem) => [16, 8, 0].map((shift) => ((elementLook(elem).color >> shift) & 255) / 255);
+
+/** @param {number[]} color red, green and blue, 1 or more being full @param {number} haze @param {string} behind @returns {`#${string}`} */
+function mix(color, haze, behind) {
+  const back = parseInt(behind.slice(1, 7), 16);
+  return `#${color.map((c, i) => {
+    const lit = Math.min(1, c) * 255;
+    return Math.round(lit + (((back >> (16 - 8 * i)) & 255) - lit) * haze).toString(16).padStart(2, "0");
+  }).join("")}`;
 }
 
 /** @typedef {[`#${string}`, number]} Stop
  * @typedef {{ points: [number, number][], angle: number, from: Stop, to: Stop }} Shape
  *  An outline and what fills it: `angle` in degrees and two colors with their places, as `Background` wants them. */
 
-const LIGHT = [-0.28, -0.36, 0.89]; // right, down, to the viewer; where the balls have their highlight
-
-/** A stick as a round rod: its whole outline, and over it the part on one side of its brightest line. Where
- *  that line is follows from the light, so it wanders steadily as the rod turns.
- *  @param {Stick} stick @param {{ width: number, height: number }} box what Herdr clips to @param {string} behind @returns {Shape[]} */
+/** A stick as a round rod: its whole outline, and over it the part on one side of its brightest line. That
+ *  line is in the middle, and wanders steadily towards the shine where there is one.
+ *  @param {Stick} stick @param {{ width: number, height: number }} box the screen @param {string} behind @returns {Shape[]} */
 export function rod({ x, y, x2, y2, wide, bulge, rise, haze, elem }, box, behind) {
   const length = Math.hypot(x2 - x, y2 - y);
   if (length < 0.5) return [];
   const [ux, uy] = [(x2 - x) / length, (y2 - y) / length];
   const [nx, ny] = [-uy, ux];
-  // The light across the rod, and on the line of it that faces the viewer; some always comes from there, or
-  // the brightest line would jump on rods that point at the light.
+  // The light across the rod, and against the line of it that faces the viewer; from them, where it shines most.
   const flat = Math.sqrt(Math.max(0, 1 - rise * rise));
-  const aside = LIGHT[0] * nx + LIGHT[1] * ny, front = 0.35 + Math.max(0, LIGHT[2] * flat - (LIGHT[0] * ux + LIGHT[1] * uy) * rise);
-  const strength = Math.hypot(aside, front), crest = aside / strength;
+  const aside = LIGHT[0] * nx + LIGHT[1] * ny, against = LIGHT[2] * flat - (LIGHT[0] * ux + LIGHT[1] * uy) * rise;
+  const shine = 0.25 * Math.max(0, LIGHT[2] + flat * (Math.hypot(aside, against) - against)) ** 6;
+  const share = shine / (shine + 0.1), crest = Math.sin(Math.atan2(-aside, -against) / 2) * share;
   const outline = (low) => {
     const points = /** @type {[number, number][]} */ ([]);
     const arc = bulge < 0.7 ? 1 : 6;
@@ -315,36 +322,44 @@ export function rod({ x, y, x2, y2, wide, bulge, rise, haze, elem }, box, behind
     }
     const s = wide * Math.sin(low);
     points.push([x2 + nx * wide, y2 + ny * wide], [x2 + nx * s, y2 + ny * s]);
-    return points;
+    return inside(points, box);
   };
-  const air = { haze, behind }, lit = shade(elem, 0.6 + 0.55 * strength, air);
+  // Two colors make a straight ramp of what is round, so the edge is a little lighter than it would be.
+  const air = { haze, behind }, lit = shade(elem, facing(flat * Math.sqrt(1 - crest * crest)), shine * share, air), dim = shade(elem, 0.5, 0, air);
   /** @param {number} low @param {1 | -1} edge @returns {Shape} */
   const fill = (low, edge) => {
-    const points = outline(low), place = across(points, nx, ny, box), middle = x * nx + y * ny;
-    const dark = /** @type {Stop} */ ([shade(elem, 0.35 + 0.7 * Math.max(0, aside * edge), air), place.at(middle + edge * wide)]);
+    const points = outline(low), place = across(points, nx, ny), middle = x * nx + y * ny;
+    const dark = /** @type {Stop} */ ([dim, place.at(middle + edge * wide)]);
     const bright = /** @type {Stop} */ ([lit, place.at(middle + crest * wide)]);
     if (dark[1] <= bright[1]) return { points, angle: place.angle, from: dark, to: bright };
     return { points, angle: (place.angle + 180) % 360, from: [dark[0], 1 - dark[1]], to: [bright[0], 1 - bright[1]] };
   };
-  return [fill(-Math.PI / 2, -1), fill(Math.asin(crest), 1)];
+  return [fill(-Math.PI / 2, -1), fill(Math.asin(crest), 1)].filter((shape) => shape.points.length);
 }
 
-/** The same rod with one gradient, from the edge away from the light to the brightest line, for a plain stroke.
- *  @param {Stick} stick @param {{ width: number, height: number }} box @param {string} behind @returns {{ angle: number, from: Stop, to: Stop }} */
-export function plainRod({ x, y, x2, y2, wide, haze, elem }, box, behind) {
-  const length = Math.hypot(x2 - x, y2 - y) || 1;
-  let nx = (y - y2) / length, ny = (x2 - x) / length;
-  if (LIGHT[0] * nx + LIGHT[1] * ny < 0) { nx = -nx; ny = -ny; }
-  const crest = LIGHT[0] * nx + LIGHT[1] * ny, dx = wide * Math.abs(nx), dy = wide * Math.abs(ny);
-  const corners = [[Math.min(x, x2) - dx, Math.min(y, y2) - dy], [Math.max(x, x2) + dx, Math.max(y, y2) + dy]];
-  const place = across(corners, nx, ny, box), middle = x * nx + y * ny, air = { haze, behind };
-  return { angle: place.angle, from: [shade(elem, 0.4, air), place.at(middle - wide)], to: [shade(elem, 1.2, air), place.at(middle + crest * wide)] };
+/** The same from plain lines over each other, for many rods at once: how wide each is, and its light. A thin
+ *  one cannot look round, and thousands would take too long. @param {number} wide half of it, in pixels @param {number} count */
+export const rodLines = (wide, count) => (wide < 2 || count > 1200 ? [[1, 0.85]] : [[1, 0.52], [0.75, 0.79], [0.4, 0.96]]);
+
+/** The part of an outline that is on the screen. Were it left to Herdr to cut, the gradient would move.
+ *  @param {[number, number][]} points @param {{ width: number, height: number }} box */
+function inside(points, { width, height }) {
+  for (const [axis, side, limit] of [[0, 1, 0], [0, -1, -width], [1, 1, 0], [1, -1, -height]]) {
+    const within = (p) => p[axis] * side - limit;
+    if (points.every((p) => within(p) >= 0)) continue;
+    points = points.flatMap((p, i) => {
+      const before = points.at(i - 1), a = within(before), b = within(p);
+      const cut = /** @type {[number, number]} */ (p.map((v, k) => before[k] + (v - before[k]) * a / (a - b)));
+      return [...(a >= 0) !== (b >= 0) ? [cut] : [], ...b >= 0 ? [p] : []];
+    });
+  }
+  return points;
 }
 
 /** GPUI measures a gradient on the box around the shape, after squeezing its direction to the form of that box.
  *  This undoes it: the angle for a gradient that really runs along (nx, ny), and where on it a line at
  *  distance d (d = x·nx + y·ny) is. */
-function across(points, nx, ny, box) {
+function across(points, nx, ny) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of points) {
     if (x < x0) x0 = x;
@@ -352,20 +367,27 @@ function across(points, nx, ny, box) {
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
-  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(box.width, x1); y1 = Math.min(box.height, y1);
   const w = Math.max(0.01, x1 - x0), h = Math.max(0.01, y1 - y0), middle = (x0 + x1) / 2 * nx + (y0 + y1) / 2 * ny;
   const angle = (w > h ? Math.atan2(ny * w / h, nx) : Math.atan2(ny, nx * h / w)) * 180 / Math.PI + 90;
   const size = Math.abs(nx) > Math.abs(ny) ? w : h;
   return { angle: (angle + 360) % 360, at: (d) => (d - middle) / size + 0.5 };
 }
 
-/** A ball in the color of an element, as an SVG. @param {string} elem @param {Air} air */
-export function ballSvg(elem, air) {
-  const stop = (offset, light) => `<stop offset="${offset}" stop-color="${shade(elem, light, air)}"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128"><defs><radialGradient id="g" cx=".36" cy=".32" r=".72">${stop(0, 1.65)}${stop(0.3, 1)}${stop(0.7, 0.75)}${stop(1, 0.35)}</radialGradient></defs><circle cx="64" cy="64" r="63" fill="url(#g)"/></svg>`;
+// The shine on a ball, r⁶ from its middle outwards. It is an ellipse, 0.4 by 0.85 of the ball, up and left.
+const SHINE = [1, 0.932, 0.711, 0.44, 0.209, 0.063, 0.022, 0];
+
+/** A ball in the color of an element, as an SVG, `size` pixels wide. @param {string} elem @param {number} size @param {Air} air */
+export function ballSvg(elem, size, air) {
+  const round = [0, 0.3, 0.5, 0.65, 0.77, 0.87, 0.94, 0.98, 1].map((at) => `<stop offset="${at}" stop-color="${shade(elem, facing(Math.sqrt(1 - at * at)), 0, air)}"/>`);
+  // Laid over, not added as light is: as strong as it must be to make the brightest channel as light as it should be.
+  const under = channels(elem).map((c) => c * facing(0.676)), strong = Math.min(1, Math.max(0.25, 0.25 / (1 - Math.max(...under))));
+  const white = mix(under.map((c) => c + 0.25 / strong), air.haze, air.behind);
+  const shine = SHINE.map((v, i) => `<stop offset="${i / (SHINE.length - 1)}" stop-color="${white}" stop-opacity="${v * strong}"/>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128"><defs><radialGradient id="g">${round.join("")}</radialGradient><radialGradient id="s" gradientUnits="userSpaceOnUse" cx="1.519" cy="0" r="1" fx="1.908" fy="0" gradientTransform="translate(64 64) rotate(-140.2) scale(25.4 53.7)">${shine.join("")}</radialGradient></defs><circle cx="64" cy="64" r="63" fill="url(#g)"/><circle cx="64" cy="64" r="63" fill="url(#s)"/></svg>`;
 }
 
-/** Balls are pictures, so their haze comes in steps: the nearest of these. */
-export const HAZE_STEPS = Array.from({ length: 10 }, (_, i) => i / 9 * MOST_HAZE);
-/** @param {number} haze */
-export const hazeStep = (haze) => Math.round(haze / MOST_HAZE * (HAZE_STEPS.length - 1));
+/** Balls are pictures, so their haze comes in steps. A large picture made very small gets a ragged edge, so
+ *  there is a small one too. */
+export const BALLS = [32, 256].flatMap((size) => [0, 1, 2, 3].map((i) => ({ size, haze: i / 3 * MOST_HAZE })));
+/** Which of BALLS to use. @param {number} haze @param {number} r on the screen */
+export const ballFor = (haze, r) => Math.round(haze / MOST_HAZE * 3) + (r > 12 ? 4 : 0);

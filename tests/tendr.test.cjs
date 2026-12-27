@@ -64,6 +64,7 @@ const cx = {
   write_to_clipboard(text) { calls.push(["clipboard", text]); },
   focus_handle() { return { focus() { calls.push(["focus"]); } }; },
   timer: { every() {} },
+  sleep: async () => {},
   spawn(cb) { calls.push(Promise.resolve().then(() => cb(cx))); },
 };
 function safeRender(view) {
@@ -1348,7 +1349,7 @@ async function main() {
     const atoms = await picture("judy", "w.xyz");
     const scene = () => findById(atoms.render(cx), "structure-scene");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
-    const balls = () => each(scene()).filter((n) => n.kind === "image").length - 20; // less the ten of each element kept ready
+    const balls = () => each(scene()).filter((n) => n.kind === "image").length - 16; // less the eight of each element kept ready
     const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
     const paths = (n) => each(n).filter((k) => k.kind === "path").length;
     const bonds = () => paths(scene()) - paths(findById(scene(), "structure-axes"));
@@ -1409,6 +1410,15 @@ async function main() {
     scene().handlers["on_mouse_up:left"](null, cx);
     pick("start");
     assert.equal(balls(), 3, "Reset brings it back");
+    let redraws = 0;
+    const { notify } = cx;
+    cx.notify = () => { redraws++; };
+    const wheel = scene().handlers.on_scroll_wheel; // just drawn
+    for (let i = 0; i < 50; i++) wheel({ delta: { x: 0, y: i % 2 ? 1 : -1 } }, cx);
+    assert.equal(redraws, 0, "nothing is drawn again at once");
+    await drain();
+    assert.equal(redraws, 1, "and then once for all of it");
+    cx.notify = notify;
     scene().handlers.on_scroll_wheel({ delta: { x: 0, y: 2000 } }, cx);
     assert.ok(balls() < 3, "far in, the atoms around the middle leave");
     calls.length = 0;
@@ -1434,6 +1444,10 @@ async function main() {
     await drain();
     assert.ok(findById(atoms.render(cx), "structure-scene"), "and back");
     atoms.close();
+    state.text = `300\n\n${Array.from({ length: 300 }, (_, i) => `C ${i % 20 * 1.4} ${Math.floor(i / 20) * 1.4} 0`).join("\n")}\n`;
+    const sheet = findById((state.sheet = await picture("judy", "sheet.xyz")).render(cx), "structure-scene");
+    sheet.handlers.on_size_change({ width: 400, height: 300 }, cx);
+    assert.ok(paths(findById(state.sheet.render(cx), "structure-scene")) < 80, "hundreds of bonds share a few paths");
     state.text = "not a structure\n";
     assert.equal(findById((await picture("judy", "POSCAR")).render(cx), "structure-scene"), null, "what cannot be read shows as text");
     state.text = water;
