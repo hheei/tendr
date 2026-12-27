@@ -97,9 +97,11 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 ### 原子結構
 
 - 讀檔用 3Dmol.js 的 parser（`mod/vendor/3dmol-parsers.js`），鍵結也是它算的。它的幾個錯處在 `structure-model.js` 修正：POSCAR 的斜晶格是轉置的、extxyz 的 `Properties` 不看、CIF 對稱會產生重複原子。
-- Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG，由遠到近疊起來；晶胞是 `paint_path`。一條鍵是兩半，各用自己原子的顏色，每半兩個漸層多邊形（`rod`）；GPUI 的漸層角度會隨外框變形，由 `across` 換算回來。樣式在 `STYLES`，使用者選的存在 `structureStyle`。原子比線便宜得多，所以拖動時超過 700 條鍵就先不畫。
+- Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG，由遠到近疊起來；晶胞是 `paint_path`。一條鍵是兩半，各用自己原子的顏色，每半兩個漸層多邊形（`rod`）；GPUI 的漸層角度會隨外框變形，由 `across` 換算回來。樣式在 `STYLES`，使用者選的存在 `structureStyle`。Herdr 超過 50 ms 就中斷一次 render（畫面出現 interrupted），所以 `scene` 每次按 `COST` 和實際用時（`pace`）估算，放不下就把棒簡化：圓棒、單一漸層、單色線，最後才不畫。改畫法時要用大結構（921 原子、放大到中等倍率）實測。
 - 轉動像 OVITO：z 軸不會向左右傾斜，到正上方或正下方就停（`turn`）。軌跡每一步都用第一步的中心和大小，畫面才不會跳；拖動條只追最後要的那一步。
-- 雙擊原子：以它為旋轉中心（畫面不動，中心有小圓點）；雙擊空白處或 Reset 取消。右鍵按一下開樣式選單，按住拖是平移。
+- 雙擊原子：以它為旋轉中心（畫面不動，中心有小圓點）；雙擊空白處或 Reset 取消。右鍵按一下開樣式選單，按住拖是平移。縮放以畫面中心為準，與滑鼠位置無關。
+- 遠近：越遠的原子、棒和晶胞線越接近背景色（`haze`，按結構本身的深度，薄的結構最少當 12 Å 厚）。球是圖片，所以預先做 10 級；背景色變了，下次按滑鼠時重做。
+- 棒的亮線由固定光源算出（`LIGHT`），轉動時連續移動，不要按角度選邊。
 - 左上選視圖（名稱同 OVITO），選了仍可自由轉動，轉動後名稱變回 Ortho；左下是 xyz 方向；軌跡的拖動條浮在底部中間，面板窄時方向標會讓到它上面。
 - 上限：8000 個原子、8 MB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
 - 加一種格式：在 `structure-model.js` 的 `STRUCTURES` 加一行；3Dmol 有但沒有打包的，改 `scripts/vendor-3dmol.sh`。檢查放 `tests/structure.test.mjs`。

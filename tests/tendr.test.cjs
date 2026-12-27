@@ -1348,7 +1348,7 @@ async function main() {
     const atoms = await picture("judy", "w.xyz");
     const scene = () => findById(atoms.render(cx), "structure-scene");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
-    const balls = () => each(scene()).filter((n) => n.kind === "image").length;
+    const balls = () => each(scene()).filter((n) => n.kind === "image").length - 20; // less the ten of each element kept ready
     const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
     const paths = (n) => each(n).filter((k) => k.kind === "path").length;
     const bonds = () => paths(scene()) - paths(findById(scene(), "structure-axes"));
@@ -1362,7 +1362,8 @@ async function main() {
     rightClick(40);
     rightClick(-20);
     assert.ok(!calls.some((x) => x[0] === "overlay"), "moving with the right button opens no menu");
-    rightClick();
+    scene().handlers["on_mouse_down:right"](pointer1(10), cx);
+    scene().handlers.on_window_mouse_move(pointer1(10, { pressed_button: undefined }), cx);
     const kept = state.props;
     state.props = { ...calls.find((x) => x[0] === "overlay")[1].props, overlay: "ov-style" };
     const styles = new box.Tendr();
@@ -1408,8 +1409,8 @@ async function main() {
     scene().handlers["on_mouse_up:left"](null, cx);
     pick("start");
     assert.equal(balls(), 3, "Reset brings it back");
-    scene().handlers.on_scroll_wheel({ delta: { x: 0, y: 2000 }, local_position: { x: 0, y: 0 } }, cx);
-    assert.equal(balls(), 0, "zooming keeps what is under the pointer, so the middle leaves");
+    scene().handlers.on_scroll_wheel({ delta: { x: 0, y: 2000 } }, cx);
+    assert.ok(balls() < 3, "far in, the atoms around the middle leave");
     calls.length = 0;
     state.props = { view: "preview", overlay: "ov" };
     const opener = findById(atoms.render(cx), "preview-open-editor");
