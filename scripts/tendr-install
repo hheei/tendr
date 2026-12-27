@@ -27,7 +27,9 @@ finish() {
   if [[ $code != 0 && -e $work/moved ]]; then
     rm -rf "$app"
     [[ ! -e $work/old ]] || mv "$work/old" "$app"
-    if [[ ! -e $app ]] || works "$app"; then
+    if [[ ! -e $app ]]; then
+      echo "tendr-install: failed; nothing was installed" >&2
+    elif works "$app"; then
       echo "tendr-install: failed; the version before is back" >&2
     else
       echo "tendr-install: failed, and the version before does not start" >&2
