@@ -30,7 +30,7 @@ import { textPreviewer } from "./text.js";
  *   label?: string,
  *   matches: (file: PreviewFile) => boolean,
  *   hasSource?: (file: PreviewFile) => boolean,
- *   startsAsSource?: () => boolean,
+ *   startsAsSource?: boolean,
  *   open: (file: PreviewFile, options: PreviewOptions & { onClose: (free: () => void) => void }) => Promise<PreviewBody>,
  * }} Previewer
  * `open` reads the file, and throws a PreviewError to tell the user why it cannot be shown. What it
@@ -53,7 +53,7 @@ export function openPreview(file, options, cx) {
   const first = PREVIEWERS.find((p) => p.matches(file));
   /** @type {Preview} */
   const preview = { file, options, as: first, body: null, error: null, saving: false, closed: false, free: [] };
-  load(preview, first.hasSource?.(file) && first.startsAsSource?.() ? textPreviewer : first, cx);
+  load(preview, first.hasSource?.(file) && first.startsAsSource ? textPreviewer : first, cx);
   return preview;
 }
 

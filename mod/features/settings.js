@@ -330,17 +330,6 @@ function renderSftpSection(t) {
           context.notify();
         }),
       ),
-    ]))
-    .child(group(t, "Previews", [
-      row(
-        t,
-        "Open structures in 3D",
-        "Show POSCAR, XYZ, CIF and the like as atoms you can turn right away. Off: as text first. The button above the preview switches.",
-        toggle(t, "ts-structures-3d", prefs.structures3d, (_e, context) => {
-          setTendrPrefs({ structures3d: !prefs.structures3d });
-          context.notify();
-        }),
-      ),
     ]));
 }
 

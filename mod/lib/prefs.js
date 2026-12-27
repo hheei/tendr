@@ -12,7 +12,6 @@ export const TENDR_PREFS_KEY = "tendr.prefs";
  *   sftpFollowTerminal: boolean,
  *   sftpLsColors: boolean,
  *   sftpDirCounts: boolean,
- *   structures3d: boolean,
  *   structureStyle: "sticks" | "spheres",
  * }} TendrPrefs
  */
@@ -25,7 +24,6 @@ export const DEFAULT_TENDR_PREFS = {
   sftpFollowTerminal: true,
   sftpLsColors: true,
   sftpDirCounts: true,
-  structures3d: false,
   structureStyle: "spheres",
 };
 
@@ -48,9 +46,6 @@ export function normalizeTendrPrefs(raw) {
     sftpDirCounts: typeof raw?.sftpDirCounts === "boolean"
       ? raw.sftpDirCounts
       : DEFAULT_TENDR_PREFS.sftpDirCounts,
-    structures3d: typeof raw?.structures3d === "boolean"
-      ? raw.structures3d
-      : DEFAULT_TENDR_PREFS.structures3d,
     structureStyle: raw?.structureStyle === "sticks" ? "sticks" : DEFAULT_TENDR_PREFS.structureStyle,
   };
 }

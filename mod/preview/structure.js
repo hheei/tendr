@@ -31,7 +31,7 @@ export const structurePreviewer = {
   label: "3D",
   matches: (file) => structureKind(file.name) !== null,
   hasSource: () => true,
-  startsAsSource: () => !getTendrPrefs().structures3d,
+  startsAsSource: true,
   async open(file, { onClose }) {
     const kind = /** @type {string} */ (structureKind(file.name));
     const most = kind === "cube" ? MOST_CUBE_TEXT : MOST_TEXT;
