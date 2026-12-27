@@ -1,0 +1,79 @@
+#!/bin/bash
+# Builds Tendr for this machine and packs it into dist/tendr-<os>-<arch>.tar.gz.
+# macOS: Tendr.app, signed ad hoc. Linux: a folder with the program, its icon and a launcher entry.
+# HERDR_APP_RELEASE stays unset on purpose: without it the app never updates itself from Herdr's
+# server and never sends usage data or feedback there.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unset HERDR_APP_RELEASE
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+build=${GITHUB_RUN_NUMBER:-0}
+arch=$(uname -m)
+[[ $arch == arm64 ]] && arch=aarch64
+case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=macos ;;
+  *) echo "tendr-package: Linux and macOS only" >&2; exit 1 ;;
+esac
+
+cargo build --release --locked -p herdr-app
+bin=${CARGO_TARGET_DIR:-target}/release/herdr-app
+# This address is compiled in only when HERDR_APP_RELEASE was set.
+if grep -aq 'telemetry\.herdr\.dev/v1/feedback' "$bin"; then
+  echo "tendr-package: this build could send data to Herdr's server" >&2
+  exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p dist
+if [[ $os == linux ]]; then
+  packed=tendr
+  mkdir "$work/tendr"
+  cp "$bin" "$work/tendr/tendr"
+  cp assets/tendr/icon.svg "$work/tendr/tendr.svg"
+  cp LICENSE THIRD-PARTY-NOTICES "$work/tendr/"
+  cat > "$work/tendr/tendr.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Tendr
+Comment=Terminals and coding agents that keep running
+Exec=tendr
+Icon=tendr
+Terminal=false
+Categories=Development;
+StartupWMClass=tendr
+DESKTOP
+else
+  packed=Tendr.app
+  app="$work/Tendr.app/Contents"
+  mkdir -p "$app/MacOS" "$app/Resources"
+  cp "$bin" "$app/MacOS/Tendr"
+  cp assets/tendr/Tendr.icns LICENSE THIRD-PARTY-NOTICES "$app/Resources/"
+  cat > "$app/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>Tendr</string>
+    <key>CFBundleIdentifier</key><string>io.github.hheei.tendr</string>
+    <key>CFBundleName</key><string>Tendr</string>
+    <key>CFBundleDisplayName</key><string>Tendr</string>
+    <key>CFBundleIconFile</key><string>Tendr</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version.$build</string>
+    <key>NSMicrophoneUsageDescription</key><string>Terminal programs running in Tendr can use the microphone, for example for voice input.</string>
+    <key>NSCameraUsageDescription</key><string>Terminal programs running in Tendr can use the camera.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Terminal programs running in Tendr can use AppleScript to control other apps.</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSEnvironment</key><dict/></dict></plist>
+PLIST
+  plutil -lint "$app/Info.plist"
+  codesign --force --sign - "$work/Tendr.app"
+  codesign --verify --deep --strict "$work/Tendr.app"
+fi
+out="dist/tendr-$os-$arch.tar.gz"
+tar -czf "$out" -C "$work" "$packed"
+echo "$out"
