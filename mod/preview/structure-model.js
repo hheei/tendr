@@ -2,7 +2,7 @@
 // From the text of a structure file to atoms, bonds and cell, and from there to places on the screen.
 // The formats are read by 3Dmol.js (mod/vendor); nothing here draws.
 import { conversionMatrix3, parsers } from "../vendor/3dmol-parsers.js";
-import { elementLook } from "./elements.js";
+import { elementLook, symbolOf } from "./elements.js";
 
 /**
  * @typedef {[number, number, number]} Vec
@@ -61,10 +61,10 @@ export function splitFrames(kind, text, cut) {
   return frames;
 }
 
-// 3Dmol takes the first four columns of an extended XYZ for element, x, y and z. Put them there.
+// 3Dmol takes the first four columns of an XYZ for the element's symbol, x, y and z. An extended one may have
+// others there, and some programs write atomic numbers.
 function orderColumns(frame) {
-  const properties = /Properties\s*=\s*"?([^\s"]+)/i.exec(frame.slice(0, 20_000))?.[1].split(":");
-  if (!properties) return frame;
+  const properties = /Properties\s*=\s*"?([^\s"]+)/i.exec(frame.slice(0, 20_000))?.[1].split(":") ?? [];
   let column = 0, species = -1, pos = -1;
   for (let i = 0; i + 2 < properties.length; i += 3) {
     const name = properties[i].toLowerCase();
@@ -72,11 +72,13 @@ function orderColumns(frame) {
     if (name === "pos" || name === "positions") pos = column;
     column += Number(properties[i + 2]);
   }
-  if (species < 0 || pos < 0 || (species === 0 && pos === 1)) return frame;
+  if (species < 0 || pos < 0) [species, pos] = [0, 1];
+  const numbered = /^\d+$/.test(frame.split(/\r?\n/, 3)[2]?.trim().split(/\s+/)[species] ?? "");
+  if (species === 0 && pos === 1 && !numbered) return frame;
   return frame.trimEnd().split(/\r?\n/).map((line, i) => {
     if (i < 2) return line;
     const c = line.trim().split(/\s+/);
-    return [c[species], c[pos], c[pos + 1], c[pos + 2]].join(" ");
+    return [symbolOf(c[species]), c[pos], c[pos + 1], c[pos + 2]].join(" ");
   }).join("\n");
 }
 
@@ -209,8 +211,10 @@ const EDGE_PIECES = 4;
  *  moving and zooming need nothing of it anew.
  *  @typedef {{ p: number, q: number, from: number, to: number, elem: string | null, length: number }} Line
  *  @typedef {{ style: { balls: number, bond: number }, points: Float64Array, radii: number[], lines: Line[],
- *    items: any[], view: Vec[] | null, x: Float64Array, y: Float64Array, z: Float64Array, order: Float64Array }} Laid
- *  `x` right, `y` up, `z` to the viewer, in Å; `order` the atoms, and after them the lines, the farthest first.
+ *    items: any[], view: Vec[] | null, x: Float64Array, y: Float64Array, z: Float64Array, order: Float64Array, shown: number,
+ *    stencils?: ReturnType<typeof stencils> }} Laid
+ *  `x` right, `y` up, `z` to the viewer, in Å; `order` the atoms, and after them the lines, the farthest first; only
+ *  the first `shown` of it count.
  *  `items` is what `project` fills in and gives out, one for each of them: to make thousands anew for every picture
  *  takes longer than the arithmetic. */
 const laidOut = /** @type {WeakMap<Model, Laid>} */ (new WeakMap());
@@ -244,7 +248,7 @@ function layOut(model, style) {
     ...lines.map(({ elem }) => (elem === null ? { kind: "edge", x: 0, y: 0, x2: 0, y2: 0, depth: 0 }
       : { kind: "stick", x: 0, y: 0, x2: 0, y2: 0, depth: 0, under: 0, wide: 0, bulge: 0, rise: 0, elem })),
   ];
-  const laid = { style, points, radii, lines, items, view: null, x: some(), y: some(), z: some(), order: new Float64Array(count + lines.length) };
+  const laid = { style, points, radii, lines, items, view: null, x: some(), y: some(), z: some(), order: new Float64Array(count + lines.length), shown: 0 };
   laidOut.set(model, laid);
   return laid;
 }
@@ -272,6 +276,84 @@ function face(laid, view) {
   }
   order.sort();
   for (let i = 0; i < order.length; i++) order[i] %= 65536;
+  // Between balls with bonds one sees almost everything; whole ones hide up to two thirds of a crystal.
+  laid.shown = laid.style.bond || count < 300 ? order.length : leaveOutHidden(laid);
+}
+
+// The grid keeps 30 cells in a number; a ball may be 29 wide.
+const WORD = 30, FULL = 2 ** WORD - 1, WIDEST = 13;
+const PARTS = 4; // places in a cell, each way, that a ball's middle is told apart by
+
+/** Which cells of a grid balls of these radii touch, and which they cover wholly, around the cell of their middle: `rows`
+ *  numbers for each of the places in that cell, for each radius. Worked out before, as a look takes far less time in
+ *  Herdr than the arithmetic. `kinds` says for each ball which of the radii it has. @param {number[]} radii */
+function stencils(radii) {
+  const sizes = [...new Set(radii)], cell = Math.max(Math.min(...sizes) / 5, Math.max(...sizes) / WIDEST);
+  const middle = WIDEST + 1, rows = 2 * middle + 1;
+  const touched = new Int32Array(sizes.length * PARTS * PARTS * rows), covered = touched.slice();
+  const bits = (from, to) => { let m = 0; for (let i = from; i <= to; i++) m |= 1 << i; return m; };
+  sizes.forEach((size, kind) => {
+    const r = size / cell, solid = r * 0.93; // the rim of a picture is soft
+    for (let v = 0; v < PARTS; v++) for (let u = 0; u < PARTS; u++) for (let row = 0; row < rows; row++) {
+      const at = ((kind * PARTS + v) * PARTS + u) * rows + row, line = row - middle;
+      // The middle is somewhere from u to u + 1, and from v to v + 1, parts of a cell.
+      const [u0, u1, v0, v1] = [u / PARTS, (u + 1) / PARTS, v / PARTS, (v + 1) / PARTS];
+      const near = Math.max(0, line - v1, v0 - line - 1), far = Math.max(line + 1 - v0, v1 - line);
+      if (near < r) {
+        const half = Math.sqrt(r * r - near * near);
+        touched[at] = bits(Math.floor(u0 - half) + middle, Math.floor(u1 + half) + middle);
+      }
+      if (far < solid) {
+        const half = Math.sqrt(solid * solid - far * far);
+        covered[at] = bits(Math.ceil(u1 - half) + middle, Math.floor(u0 + half) - 1 + middle);
+      }
+    }
+  });
+  const kinds = new Map(sizes.map((size, kind) => [size, kind]));
+  return { cell, middle, rows, touched, covered, kinds: Int32Array.from(radii, (r) => /** @type {number} */ (kinds.get(r))) };
+}
+
+/** Takes the balls that nearer ones cover altogether out of `order`, and says how much is left of it. From near to far, each
+ *  marks the cells of a grid that it covers wholly; one that touches only marked cells cannot be seen. What a zoom or a move
+ *  does not change, so it is worked out only when the view turns. @param {Laid} laid */
+function leaveOutHidden(laid) {
+  const { radii, x, y, order } = laid, count = radii.length;
+  const { cell, middle, rows, touched, covered, kinds } = laid.stencils ??= stencils(radii);
+  let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const a = x[i], b = y[i];
+    if (a < left) left = a;
+    if (a > right) right = a;
+    if (b < low) low = b;
+    if (b > high) high = b;
+  }
+  const words = Math.ceil(((right - left) / cell + rows) / WORD) + 1;
+  const grid = new Int32Array(words * (Math.ceil((high - low) / cell) + rows + 1));
+  let kept = order.length; // what can be seen gathers at the end
+  for (let n = order.length - 1; n >= 0; n--) {
+    const i = order[n];
+    if (i < count) {
+      // The grid begins `middle` cells before the first middle, so column and row are where the stencil begins.
+      const u = (x[i] - left) / cell, v = (y[i] - low) / cell, column = u | 0, row = v | 0;
+      const from = ((kinds[i] * PARTS + ((v - row) * PARTS | 0)) * PARTS + ((u - column) * PARTS | 0)) * rows, to = from + rows;
+      const word = column / WORD | 0, shift = column - word * WORD, rest = WORD - shift, begin = row * words + word;
+      let k = from, g = begin;
+      for (; k < to; k++, g += words) {
+        const mask = touched[k];
+        if (mask && (~grid[g] & (mask << shift) & FULL || ~grid[g + 1] & (mask >>> rest))) break;
+      }
+      if (k === to) continue;
+      for (k = from, g = begin; k < to; k++, g += words) {
+        const mask = covered[k];
+        if (!mask) continue;
+        grid[g] |= (mask << shift) & FULL;
+        grid[g + 1] |= mask >>> rest;
+      }
+    }
+    order[--kept] = i;
+  }
+  order.copyWithin(0, kept);
+  return order.length - kept;
 }
 
 /** Where everything is on the screen, the farthest first. The next call for the same model changes these items.
@@ -285,7 +367,7 @@ export function project(model, { view, scale, x, y, width, height, center = mode
   const along = (/** @type {Vec} */ axis) => axis[0] * center[0] + axis[1] * center[1] + axis[2] * center[2];
   const x0 = x - scale * along(view[0]), y0 = y + scale * along(view[1]), z0 = along(view[2]);
   const wide = style.bond * scale, seen = /** @type {Item[]} */ ([]);
-  for (let n = 0; n < order.length; n++) {
+  for (let n = 0; n < laid.shown; n++) {
     const i = order[n], item = items[i];
     if (i < count) {
       const r = radii[i] * scale, ax = x0 + scale * right[i], ay = y0 - scale * up[i];

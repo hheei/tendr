@@ -19,5 +19,9 @@ const ELEMENTS = new Map(TABLE.trim().split(/,\s*/).map((row) => {
   return [elem, { color: parseInt(color, 16), radius: Number(radius) }];
 }));
 
+const SYMBOLS = [...ELEMENTS.keys()]; // the table goes from hydrogen on, without a gap
+/** The symbol for an atomic number, or what was given. @param {string} species */
+export const symbolOf = (species) => (/^\d+$/.test(species) && SYMBOLS[Number(species) - 1]) || species;
+
 /** @param {string} elem */
 export const elementLook = (elem) => ELEMENTS.get(elem) ?? { color: 0xcccccc, radius: 1 };

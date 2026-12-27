@@ -47,6 +47,10 @@ r = m.readModel("xyz", `3\nLattice="${flat}" Properties=species:S:1:pos:R:3 pbc=
 isWater(r, "extxyz"); isBox(r, skew, "extxyz"); ok("extended xyz with a skew cell");
 r = m.readModel("xyz", `3\nLattice="${flat}" Properties=id:I:1:forces:R:3:pos:R:3:species:S:1\n${water.map(([e, ...p], i) => `${i} 9 9 9 ${p.join(" ")} ${e}`).join("\n")}\n`);
 isWater(r, "other columns"); isBox(r, skew, "other columns"); ok("extended xyz with other columns");
+const byNumber = water.map(([e, ...p]) => [e === "O" ? 8 : 1, ...p]);
+isWater(m.readModel("xyz", `3\nwater\n${byNumber.map((l) => l.join(" ")).join("\n")}\n`), "atomic numbers");
+isWater(m.readModel("xyz", `3\nProperties=pos:R:3:species:S:1\n${byNumber.map(([e, ...p]) => [...p, e].join(" ")).join("\n")}\n`), "atomic numbers in another column");
+ok("xyz with atomic numbers for elements");
 
 const vasp = (scale, lines, mode) => `t\n${scale}\n${skew.map((v) => v.map((x) => x / scale).join(" ")).join("\n")}\nO H\n1 2\nSelective dynamics\n${mode}\n${lines.map((l) => `${l} T T F`).join("\n")}\n`;
 r = m.readModel("vasp", vasp(2, water.map(([, ...p]) => p.map((x) => x / 2).join(" ")), "Cartesian"));
@@ -133,6 +137,35 @@ const used = fresh(), cameras = [m.VIEWS.start, m.VIEWS.top, m.VIEWS.start].flat
   { ...camera, view: v }, { ...camera, view: v, x: 130, y: 60 }, { ...camera, view: v, scale: 25, center: [0.76, 0.59, 0] }, { ...camera, view: v, style: m.STYLES.sticks }]);
 for (const c of cameras) assert.deepEqual(m.project(used, c), m.project(fresh(), c), "a model that was drawn before looks the same");
 ok("the view");
+
+// Balls that others cover are left out, and nothing that can be seen changes for it.
+{
+  const cells = [0, 1, 2, 3, 4, 5].flatMap((x) => [0, 1, 2, 3, 4, 5].flatMap((y) => [0, 1, 2, 3, 4, 5].map((z) => [x, y, z])));
+  const lattice = cells.flatMap(([x, y, z]) => [["Sr", 0, 0, 0], ["Ti", 0.5, 0.5, 0.5], ["O", 0.5, 0.5, 0]].map(([e, a, b, c], i) => [e, (x + a) * 3.9 + Math.sin(x * 7 + y * 3 + z + i) / 5, (y + b) * 3.9, (z + c) * 3.9]));
+  const models = [lattice, lattice.filter((_a, i) => i * 7919 % 13 < 6)].map((atoms) => ({
+    elems: atoms.map((a) => a[0]), at: new Float64Array(atoms.flatMap((a) => a.slice(1))), bonds: new Int32Array(0), edges: [], center: [10, 10, 10], reach: 25 }));
+  let all = 0, kept = 0;
+  for (const model of models) for (let i = 0; i < 6; i++) {
+    const view = i ? m.turn(m.VIEWS.start, i * 0.9, i * 0.25 - 0.7) : m.VIEWS.front, size = 300;
+    // Which ball each pixel shows. As if there were bonds, all are drawn.
+    const paint = (bond) => {
+      const items = m.project(structuredClone(model), { view, scale: 7, x: size / 2, y: size / 2, width: size, height: size, style: { balls: 1, bond } });
+      const pixels = new Int32Array(size * size).fill(-1);
+      for (const { x, y, r, index } of items) {
+        const solid = r * 63 / 64;
+        for (let v = Math.max(0, Math.ceil(y - solid)); v <= Math.min(size - 1, y + solid); v++) for (let u = Math.max(0, Math.ceil(x - solid)); u <= Math.min(size - 1, x + solid); u++) {
+          if ((u - x) ** 2 + (v - y) ** 2 <= solid ** 2) pixels[v * size + u] = index;
+        }
+      }
+      return { pixels, count: items.length };
+    };
+    const every = paint(1e-9), some = paint(0);
+    assert.deepEqual(some.pixels, every.pixels, "the same picture");
+    all += every.count; kept += some.count;
+  }
+  assert.ok(kept < 0.8 * all, `${kept} of ${all} balls drawn`);
+}
+ok("balls that cannot be seen are left out");
 
 // Rods: from ball to ball, and shaded across, by the way GPUI's shader places a color.
 const pair = m.readModel("xyz", "2\n\nC 0 0 0\nO 1.2 0 0\n");
