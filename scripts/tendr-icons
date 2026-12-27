@@ -1,0 +1,22 @@
+#!/bin/bash
+# Draws every icon file from one square picture: assets/tendr/icon.svg, or a PNG of 1024 px given as $1.
+# Needs Chrome (for the SVG) and Python with Pillow. Commit what it writes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=assets/tendr
+if [[ $# -gt 0 ]]; then
+  cp "$1" "$out/icon.png"
+else
+  google-chrome --headless --disable-gpu --hide-scrollbars --default-background-color=00000000 \
+    --window-size=1024,1024 --screenshot="$PWD/$out/icon.png" "file://$PWD/$out/icon.svg" >/dev/null 2>&1
+fi
+python3 - "$out" <<'PY'
+import sys
+from PIL import Image
+out = sys.argv[1]
+icon = Image.open(f"{out}/icon.png").convert("RGBA")
+assert icon.size == (1024, 1024), f"the icon must be 1024x1024, not {icon.size}"
+icon.save(f"{out}/Tendr.icns")
+icon.save(f"{out}/tendr.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 256)])
+icon.resize((160, 160), Image.LANCZOS).save("defaults/frame/welcome/herdr.png")
+PY
