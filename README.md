@@ -1,3 +1,16 @@
+# Tendr
+
+Tendr is a personal, unofficial build of [Herdr](https://github.com/herdrdev/herdr-app) with a few changes of its own.
+It is not made, endorsed or supported by the Herdr project; report problems with Tendr here, not there.
+It runs beside Herdr: its own name, icon and settings folder (`~/.config/tendr`), the same [herdr-core](https://github.com/herdrdev/herdr-core).
+It never updates itself and sends no usage data. Downloads are under [Releases](https://github.com/hheei/tendr/releases).
+
+[What changed, and how to merge Herdr's updates](AGENTS.local.md). Same license as Herdr: [Apache-2.0](LICENSE).
+
+Herdr's own README follows; its install commands install Herdr, not Tendr.
+
+---
+
 # Herdr
 
 Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see which agents need you, and leave terminals running when you close the window.
