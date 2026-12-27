@@ -19,10 +19,11 @@ import { textPreviewer } from "./text.js";
  * What a previewer makes of one file.
  * @typedef {{
  *   render: (cx: any) => any,
+ *   menu?: (event: any) => void,
  *   dirty?: boolean,
  *   save?: () => Promise<void>,
  * }} PreviewBody
- * `render` fills its box. A previewer that edits keeps `dirty` up to date and has `save`; the others
+ * `render` fills its box. `menu` opens choices of its own, on a right click on the button that names it. A previewer that edits keeps `dirty` up to date and has `save`; the others
  * leave both out.
  *
  * @typedef {{
@@ -112,7 +113,8 @@ function renderBar(preview, t) {
   return [h_flex().id("preview-bar").h(30).flex_none().px(8).items_center().border_b(1).border_color(t.border)
     .child(div().id("preview-switch").h(20).px(8).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
       .bg(t.hover).text_color(t.muted).hover((s) => s.text_color(t.foreground))
-      .tooltip(`Switch to ${other}`)
+      .tooltip(`Switch to ${other}${preview.body?.menu ? " (right-click: display style)" : ""}`)
+      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); preview.body?.menu?.(e); })
       .on_click((_e, cx) => {
         if (preview.body?.dirty) return notify({ title: "Unsaved changes", body: "Save the text first.", level: "warning" });
         load(preview, preview.as === textPreviewer ? special : textPreviewer, cx, { asked: true });

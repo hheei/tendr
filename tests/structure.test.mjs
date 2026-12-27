@@ -223,6 +223,18 @@ const seenIn = [[0, 144], [0.4, 137], [0.6, 127], [0.8, 109], [0.97, 79]];
 for (const [q, red] of seenIn) assert.ok(Math.abs(parseInt(m.shade("C", 0.4 + 0.6 * Math.sqrt(1 - q * q)).slice(1, 3), 16) - red) <= 2, `as light as OVITO's at ${q}`);
 ok("rods and colors");
 
+// Herdr rounds each side of a picture to whole pixels, of which a Retina screen has two in each of ours.
+for (const pixels of [1, 2]) for (const r of [0.2, 1.3, 4.21, 6.37, 31, 200]) {
+  const widths = new Set(), snap = (v) => Math.round(v * pixels) / pixels;
+  for (let i = 0; i < 400; i++) {
+    const x = 100 + i * 0.0137, { left, wide } = m.ballBox(x, 0, r);
+    widths.add(snap(left + wide) - snap(left));
+    assert.ok(Math.abs(snap(left) + wide / 2 - x) <= 0.5 / pixels + 1e-9, "as near its place as whole pixels allow");
+  }
+  assert.equal(widths.size, 1, `a ball of ${r} keeps its size as it moves`);
+}
+ok("balls keep their size as they move");
+
 for (const file of process.argv.slice(2)) {
   const kind = m.structureKind(path.basename(file)), t0 = performance.now();
   const frames = m.splitFrames(kind, fs.readFileSync(file, "utf8"), false), s = m.readModel(kind, frames[0]);

@@ -133,6 +133,32 @@ export function openEditorMenu({ path, machine, isDir }, event) {
 
 export const hasOvitoRow = ({ path, isDir = false }) => !isDir && ovitoReads(baseName(path));
 
+/** The button above a preview: opens the file in OVITO if that reads it, else in the chosen app, which is then on the
+ *  right-click menu. @param {any} t @param {import("../preview/index.js").PreviewFile} file */
+export function openFileButton(t, { host, path, name }) {
+  const editor = chosenEditor();
+  const ovito = hasOvitoRow({ path });
+  return div()
+    .id("preview-open-editor")
+    .size(24).flex_none().flex().items_center().justify_center()
+    .rounded(5).text_color(t.muted).cursor_pointer()
+    .tooltip(ovito ? `Open in OVITO (right-click: ${editorMenuLabel(editor)})` : editorMenuLabel(editor))
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .when(ovito, (el) => el.on_mouse_down("right", (e, cx) => {
+      cx.stop_propagation();
+      openEditorMenu({ path, machine: host, isDir: false }, e);
+    }))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      cx.spawn(async () => {
+        if (ovito) await openInOvito({ host, path, name });
+        else await openExternalTarget(editor, { path, machine: host, isDir: false });
+      });
+    })
+    .child(svg(ICON[ovito ? "ovito" : editor]).size(14));
+}
+
 /** One "Open in <chosen app>" menu row for a file or folder; it closes its menu. */
 export function editorMenuRow(t, { path, machine = null, isDir = false, ...look }) {
   const action = chosenEditor();

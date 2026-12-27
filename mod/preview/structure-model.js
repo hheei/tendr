@@ -515,3 +515,10 @@ export function ballSvg(elem, size) {
 export const BALLS = [32, 256];
 /** Which of BALLS to use. @param {number} r on the screen */
 export const ballFor = (r) => Number(r > 12);
+
+/** Where the picture of a ball goes. Herdr puts each of its sides on a whole pixel by itself, so a width that is not
+ *  whole would change by a pixel as the ball moves. @param {number} x @param {number} y @param {number} r */
+export function ballBox(x, y, r) {
+  const wide = Math.max(1, Math.round(2 * r));
+  return { left: x - wide / 2, top: y - wide / 2, wide };
+}

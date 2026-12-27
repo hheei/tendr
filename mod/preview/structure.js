@@ -10,7 +10,7 @@ import { openPointerPopup } from "../lib/popup.js";
 import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { PreviewError } from "./error.js";
 import { scratchName } from "./scratch.js";
-import { BALLS, STYLES, THICK, VIEWS, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
+import { BALLS, STYLES, THICK, VIEWS, ballBox, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
 
 const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
@@ -77,7 +77,7 @@ export const structurePreviewer = {
 
     let view = VIEWS.start, zoom = 1, moved = { x: 0, y: 0 }, size = { width: 0, height: 0 };
     let choosing = false; // the list of views is open
-    let drag = /** @type {{ x: number, y: number, moves: boolean, still: boolean, asked: any } | null} */ (null); // `asked`: the right click it may be
+    let drag = /** @type {{ x: number, y: number, moves: boolean, still: boolean } | null} */ (null);
     let pivot = /** @type {import("./structure-model.js").Vec | null} */ (null); // null: the middle
     const look = (next, cx) => { if (next === VIEWS.start) pivot = null; view = next; zoom = 1; moved = { x: 0, y: 0 }; cx.notify(); };
     const below = frames.length > 1 ? 52 : 0; // kept free for the timeline
@@ -103,19 +103,17 @@ export const structurePreviewer = {
       zoom = next;
       redraw(cx);
     };
-    const grab = (moves, asks = false) => (e, cx) => {
+    const grab = (moves) => (e, cx) => {
       cx.stop_propagation();
       choosing = false;
       if (e.click_count === 2 && !moves) turnAround(e.local_position);
-      drag = { x: e.position.x, y: e.position.y, moves: moves || Boolean(e.modifiers?.shift), still: true, asked: asks ? e : null };
+      drag = { x: e.position.x, y: e.position.y, moves: moves || Boolean(e.modifiers?.shift), still: true };
       cx.notify();
     };
     const drop = (_e, cx) => {
       if (!drag) return;
-      const { asked, still } = drag;
       drag = null;
       cx.notify();
-      if (asked && still) openPointerPopup({ mod: "tendr", width: 176, height: 78, props: { view: "structure-menu" } }, asked);
     };
     const timeline = frames.length > 1 ? SliderState.new({ min: 1, max: frames.length, step: 1, value: 1 }) : null;
     let wanted = 0, going = false;
@@ -177,7 +175,10 @@ export const structurePreviewer = {
       if (!width || !height) return [];
       const all = items(), drawn = [];
       const paint = (path, fill) => drawn.push(globalThis.window.paint_path(path.build(), fill).absolute().left(0).top(0).size_full());
-      const ball = (item) => drawn.push(image(balls.get(item.elem)[ballFor(item.r)]).absolute().left(item.x - item.r).top(item.y - item.r).size(2 * item.r));
+      const ball = (item) => {
+        const { left, top, wide } = ballBox(item.x, item.y, item.r);
+        drawn.push(image(balls.get(item.elem)[ballFor(item.r)]).absolute().left(left).top(top).size(wide));
+      };
       const lines = (group, wide, fill) => {
         const path = PathBuilder.stroke(wide);
         for (const item of group) path.move_to(item.x, item.y).line_to(item.x2, item.y2);
@@ -255,7 +256,6 @@ export const structurePreviewer = {
     };
 
     const viewMenu = (t) => {
-      const style = getTendrPrefs().structureStyle;
       const row = (id, label, act, on = view === VIEWS[id]) => div().id(`structure-view-${id}`).h(26).px(8).flex().items_center().rounded(5)
         .text_size(12).text_color(on ? t.foreground : t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -272,9 +272,7 @@ export const structurePreviewer = {
         .when(choosing, (el) => el.child(v_flex().mt(4).w(140).p(4).rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
           .children(NAMES.map(([id, label]) => row(id, label, (cx) => look(VIEWS[id], cx))))
           .child(div().h(1).my(4).bg(t.border))
-          .child(row("start", "Reset", (cx) => look(VIEWS.start, cx), false))
-          .child(div().h(1).my(4).bg(t.border))
-          .children(LOOKS.map(([id, label]) => row(id, label, (cx) => { setTendrPrefs({ structureStyle: id }); cx.notify(); }, id === style)))));
+          .child(row("start", "Reset", (cx) => look(VIEWS.start, cx), false))));
     };
 
     const timelineBar = (t, width) => {
@@ -297,9 +295,10 @@ export const structurePreviewer = {
     };
 
     return {
+      menu: (e) => openPointerPopup({ mod: "tendr", width: 176, height: 78, props: { view: "structure-menu" } }, e),
       render(cx) {
         const t = /** @type {Record<string, any>} */ (theme());
-        if (lacksBonds()) go(wanted, cx); // the style was changed, here or in the menu
+        if (lacksBonds()) go(wanted, cx); // the style was changed in the menu
         drawnAt = Date.now();
         stale = false;
         const atoms = scene(t);
@@ -309,7 +308,7 @@ export const structurePreviewer = {
         return div().id("structure-scene").relative().size_full().rounded_b(10).bg(background()).min_h(0).overflow_hidden()
           .on_size_change((next, cx) => { size = next; cx.notify(); })
           .on_mouse_down("left", grab(false))
-          .on_mouse_down("right", grab(true, true))
+          .on_mouse_down("right", grab(true))
           .on_mouse_down("middle", grab(true))
           .on_mouse_up("left", drop).on_mouse_up("right", drop).on_mouse_up("middle", drop)
           .on_window_mouse_move((e, cx) => {
@@ -334,7 +333,7 @@ export const structurePreviewer = {
   },
 };
 
-/** The right-click menu: how atoms are drawn, here and in every structure opened later. */
+/** The right-click menu of the 3D button: how atoms are drawn, here and in every structure opened later. */
 export function renderStructureMenu(p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const now = getTendrPrefs().structureStyle;

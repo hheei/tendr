@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, settings, window, props } from "herdr";
 import { baseName } from "../lib/hosts.js";
-import { openEditorMenu } from "../lib/launcher.js";
+import { openEditorMenu, openFileButton } from "../lib/launcher.js";
 import { closePreview, openPreview, renderPreview } from "../preview/index.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
@@ -354,7 +354,8 @@ export function renderFiles(view, cx) {
         .child(
           div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim)
             .child(view.file ?? view.root?.split(/[\\/]/).pop() ?? ""),
-        ),
+        )
+        .when(Boolean(view.preview), (el) => el.child(openFileButton(t, view.preview.file))),
     )
     .when(!view.file, (el) => el.child(
       v_flex()
