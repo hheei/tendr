@@ -6,7 +6,6 @@ import { exec, spaces, panes, run, openOverlay, closeOverlay, theme, window, sha
 import { initChatDetector, syncChatDetector } from "./chat/index.js";
 import { SFTP_OVERLAY_KEY } from "./sftp/index.js";
 import { SKILLSHARE_OVERLAY_KEY } from "./skillshare/index.js";
-import { SETTINGS_OVERLAY_KEY } from "./settings.js";
 import { isSidebarFolded, toggleSidebar } from "./sidebar.js";
 import { openPointerPopup } from "./lib/popup.js";
 
@@ -24,7 +23,6 @@ export function initTabs(view, cx) {
   view.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
   if (shared(SFTP_OVERLAY_KEY)) setShared(SFTP_OVERLAY_KEY, null);
   if (shared(SKILLSHARE_OVERLAY_KEY)) setShared(SKILLSHARE_OVERLAY_KEY, null);
-  if (shared(SETTINGS_OVERLAY_KEY)) setShared(SETTINGS_OVERLAY_KEY, null);
   initChatDetector(view, cx);
   view.skillshareHosts = new Set();
 }

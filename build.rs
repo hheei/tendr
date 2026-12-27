@@ -36,6 +36,18 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         walk(&base.join("plugins"), base, &base.join("plugins"), &mut ours);
         lines.extend(ours.into_iter().map(|line| line.replacen("(\"", "(\"tendr/", 1)));
     }
+    if name == "FRAME_MODS" {
+        // Settings can import only its own files, so its Tendr page gets a copy of these.
+        for (file, source) in [
+            ("settings.js", "settings.js"),
+            ("lib/prefs.js", "lib/prefs.js"),
+            ("chat/config.js", "chat/config.js"),
+            ("settings.svg", "icons/plugin-settings.svg"),
+        ] {
+            println!("cargo:rerun-if-changed=plugins/{source}");
+            lines.push(format!("    (\"settings/tendr/{file}\", include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/plugins/{source}\"))),"));
+        }
+    }
     let code = format!("pub const {name}: &[(&str, &[u8])] = &[\n{}\n];\n", lines.join("\n"));
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join(file), code).unwrap();
 }

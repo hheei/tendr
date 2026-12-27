@@ -16,7 +16,7 @@
 | 紅框的另一頁 | `main-surface` → `chat-surface` | `tendr` `view: "chat"` | 和 `main` 疊在一起，切換顯示 |
 | 藍框（右側面板） | `panel` → `panel-body` → `files` | `tendr` `view: "files"` | 寬 `368`。加一頁：在 `panel-body.children` 加 block，再到 `tabs.js` 加按鈕 |
 | 同上 | `panel-body` → `changes` | `changes`（**原生**） | |
-| 淺綠框（底部） | `footer`（高 `28`） | `tendr` `view: "footer"` | 程式在 `settings.js` |
+| 淺綠框（底部） | `footer`（高 `28`） | `tendr` `view: "footer"` | 程式在 `footer.js` |
 
 ## 額外可客製化能力（圖中未顯示）
 

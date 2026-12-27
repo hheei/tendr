@@ -12,7 +12,7 @@ import {
   initSkillshare, renderSkillshare, closeSkillshare,
   initSkillshareDialog, renderSkillshareDialog, closeSkillshareDialog,
 } from "./skillshare/index.js";
-import { initSettings, renderSettings, closeSettings, renderFooter } from "./settings.js";
+import { renderFooter } from "./footer.js";
 import { initSidebar, renderSidebar, renderSidebarTop } from "./sidebar.js";
 import { initChat, renderChat, closeChat, closeChatDetector } from "./chat/index.js";
 import {
@@ -38,7 +38,6 @@ export default class Tendr extends View {
     else if (view === "sftp") initSftp(this, cx);
     else if (view === "skillshare") initSkillshare(this, cx);
     else if (view === "skillshare-dialog") initSkillshareDialog(this, cx);
-    else if (view === "settings") initSettings(this, cx);
     else if (view === "sidebar") initSidebar(this, cx);
     else if (view === "chat") initChat(this, cx);
     else if (view === "chat-model-menu") initChatModelOverlay(this);
@@ -52,7 +51,6 @@ export default class Tendr extends View {
     if (this.view === "sftp") closeSftp(this);
     if (this.view === "skillshare") closeSkillshare(this);
     if (this.view === "skillshare-dialog") closeSkillshareDialog(this);
-    if (this.view === "settings") closeSettings(this);
     if (this.view === "chat-model-menu") closeChatModelOverlay(this);
     if (this.view === "preview") closePreviewDialog(this);
   }
@@ -67,7 +65,6 @@ export default class Tendr extends View {
     if (view === "sftp") return renderSftp(this, cx);
     if (view === "skillshare") return renderSkillshare(this, cx);
     if (view === "skillshare-dialog") return renderSkillshareDialog(this, cx);
-    if (view === "settings") return renderSettings(this, cx);
     if (view === "sidebar-top") return renderSidebarTop();
     if (view === "sidebar") return renderSidebar(this, cx);
     if (view === "footer") return renderFooter();

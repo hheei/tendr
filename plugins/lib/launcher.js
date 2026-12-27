@@ -1,18 +1,17 @@
 // @ts-check
-// "Open in <editor>" for the pane header, Files panel and SFTP. The app is chosen only in Tendr Settings;
+// "Open in <editor>" for the pane header, Files panel and SFTP. The app is chosen only in Settings → Tendr;
 // files with atoms open in OVITO, with the chosen app as the other choice.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  theme, window, focused, spaces, exec, shared,
+  theme, window, focused, spaces, exec,
   notify, closeOverlay,
 } from "herdr";
 import { baseName } from "./hosts.js";
 import { openInOvito, ovitoReads } from "./ovito.js";
 import { openPointerPopup } from "./popup.js";
+import { chosenEditor } from "./prefs.js";
 
-export const EDITOR_KEY = "tendr.launcher.last-action";
-const EDITOR_ACTIONS = /** @type {const} */ (["vscode", "zed", "finder"]);
 export const ICON = {
   vscode: "mods/tendr/icons/vscode.svg",
   zed: "mods/tendr/icons/zed.svg",
@@ -28,12 +27,6 @@ function editorLabel(action) {
 
 export function editorMenuLabel(action) {
   return `Open in ${editorLabel(action)}`;
-}
-
-/** The app chosen in Tendr Settings. */
-export function chosenEditor() {
-  const saved = shared(EDITOR_KEY);
-  return typeof saved === "string" && EDITOR_ACTIONS.includes(/** @type {any} */ (saved)) ? saved : "vscode";
 }
 
 function parentDir(filePath) {

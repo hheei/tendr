@@ -26,16 +26,17 @@ flowchart TD
 | `defaults/layouts/tendr.json` | 完整的 layout：每一塊的位置和 `view`。對照圖見 [ui-anatomy.md](ui-anatomy.md) |
 | `plugins/main.js` | `init` / `render` / `close` 三張路由表 |
 | `plugins/lib/hosts.js` | 主機：跑 shell、讀寫文字檔、SSH 參數、POSIX 路徑。`host` 是 `null`（本機）、Herdr machine 名，或 `~/.ssh/config` 的別名 |
-| `plugins/lib/launcher.js` | 「Open in <app>」；用哪個 app 只看 Tendr Settings；結構檔預設用 OVITO，右鍵可選回設定的 app |
+| `plugins/lib/launcher.js` | 「Open in <app>」；用哪個 app 只看 Settings → Tendr；結構檔預設用 OVITO，右鍵可選回設定的 app |
 | `plugins/lib/popup.js` | 所有跟著游標的選單都由這裡開（測試會擋其他寫法） |
-| `plugins/lib/prefs.js` | Tendr Settings 的值 |
+| `plugins/lib/prefs.js` | Settings → Tendr 的值 |
 | `plugins/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
 | `plugins/preview/` | 顯示一個檔案，見[下一節](#預覽) |
 | `plugins/files.js` | 右側 Files 面板 |
 | `plugins/sftp/` | `index` 面板、`ops` 主機清單與檔案操作、`transfer` 複製引擎、`overlays` 選單、`icons` 圖示與大小 |
 | `plugins/chat/` | `index` 畫面、`session` 連線與生命週期、`actions` 輸入與指令、`backend` moshi-hook 介面、`model` 純狀態運算、`cards` / `minimap` / `overlays` 元件、`config` 設定 |
 | `plugins/skillshare/` | `index` 視窗、`model` 純運算與腳本、`loader` 讀取、`operations` 動作、`jobs` 長時間工作、`channel` 視窗間溝通 |
-| `plugins/{tabs,pane,sidebar,settings}.js` | 分頁列、pane 頂條、側欄、設定視窗與底部列 |
+| `plugins/{tabs,pane,sidebar,footer}.js` | 分頁列、pane 頂條、側欄、底部列 |
+| `plugins/settings.js` | 原生 Settings 視窗裡的 Tendr 頁；`build.rs` 把它和 `lib/prefs.js`、`chat/config.js` 複製到 `frame/settings/tendr/`，所以只能再 import 這兩個 |
 
 `plugins/icons/`、`themes/` 是素材（`themes/` 的每個檔都會內置）；`plugins/vendor/` 是別人的程式碼，由 `scripts/tendr-3dmol` 產生，不要手改。
 

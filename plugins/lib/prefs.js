@@ -61,3 +61,11 @@ export function setTendrPrefs(patch) {
   setShared(TENDR_PREFS_KEY, next);
   return next;
 }
+
+export const EDITOR_KEY = "tendr.launcher.last-action";
+
+/** The app behind every "Open in" button. */
+export function chosenEditor() {
+  const saved = shared(EDITOR_KEY);
+  return saved === "zed" || saved === "finder" ? saved : "vscode";
+}

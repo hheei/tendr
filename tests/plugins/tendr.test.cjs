@@ -293,6 +293,7 @@ const bundle = [
   "chat/actions.js",
   "chat/index.js",
   "settings.js",
+  "footer.js",
   "sidebar.js",
   "tabs.js",
   "main.js",
@@ -303,7 +304,12 @@ const parsers = `const { conversionMatrix3, parsers } = (() => {
 ${fs.readFileSync(path.join(modDir, "vendor/3dmol-parsers.js"), "utf8").replace(/^export \{[\s\S]*?\};?\s*$/m, "return { conversionMatrix3, parsers };")}
 })();\n`;
 
-vm.runInNewContext(parsers + bundle + "\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+// The page runs on the Settings window's own parts, so a change upstream makes to them shows here.
+const settingsUi = `const settingsUi = (() => {
+${stripImportsExports(path.join(__dirname, "../../defaults/frame/settings/ui.js"))}
+return ui; })();\n`;
+
+vm.runInNewContext(parsers + settingsUi + bundle + "\nthis.settingsPage = { ...settingsUi, ...tendrPage };\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -395,21 +401,16 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code" && x[1][0] === "/home/user/project with spaces"),
     "uses this pane's own cwd rather than focused()");
 
-  // The app is chosen in Tendr Settings and nowhere else
+  // The app is chosen in Settings → Tendr and nowhere else
   assert.equal(button.handlers["on_mouse_down:right"], undefined, "no quick setting on the pane launcher");
-  const editorSettings = new box.Tendr();
-  const chooseEditor = async (idx) => {
-    state.props = { view: "settings", overlay: "overlay-editor" };
-    editorSettings.init(state.props, cx);
-    await drain();
+  const settingsTree = () => box.settingsPage.tendr(box.theme());
+  const chooseEditor = async (label) => {
     calls.length = 0;
-    findById(editorSettings.render(cx), `ts-launcher-${idx}`).handlers.on_click(null, cx);
+    findById(settingsTree(), `tendr-open-in-${label}`).handlers.on_click(null, cx);
     await drain();
     assert.equal(calls.some((x) => ["code", "zed", "xdg-open"].includes(x?.[0])), false, "choosing does not launch");
-    await editorSettings.close();
-    state.props = { view: "pane", pane: "p1", terminal: "term-1" };
   };
-  await chooseEditor(1);
+  await chooseEditor("Zed");
   assert.equal(preferences["tendr.launcher.last-action"], "zed");
 
   state.props = { view: "pane", pane: "p1", terminal: "term-1" };
@@ -421,7 +422,7 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "/home/user/project with spaces"));
 
   // Finder
-  await chooseEditor(2);
+  await chooseEditor("Finder");
   button = findById(paneMod.render(cx), "tendr-launcher-p1");
   assert.equal(button.kids[0].icon, "mods/tendr/icons/finder.svg");
   calls.length = 0;
@@ -437,14 +438,14 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "notify" && x[1].title === "Remote folder"));
 
   calls.length = 0;
-  await chooseEditor(1);
+  await chooseEditor("Zed");
   findById(paneMod.render(cx), "tendr-launcher-p1").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed"
     && x[1][0] === "ssh://gpu-server/home/user/project with spaces"));
 
   calls.length = 0;
-  await chooseEditor(0);
+  await chooseEditor("VS Code");
   findById(paneMod.render(cx), "tendr-launcher-p1").handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code"
@@ -535,9 +536,8 @@ async function main() {
   })(layoutTree);
   const origSidebarSize = sidebarNode.size;
 
-  // Unified full-width footer always preserves host switcher + Settings + Tendr Settings + palette
+  // Unified full-width footer always preserves host switcher + Settings + palette
   calls.length = 0;
-  assert.equal(findById(tabsTree, "panel-settings"), null, "top tab bar stays clean without duplicate settings icon");
   state.props = { view: "footer" };
   const footerMod = new box.Tendr();
   footerMod.init({ view: "footer" }, cx);
@@ -546,9 +546,7 @@ async function main() {
   assert.equal(footerTree.nodeId, "tendr-footer");
   assert.ok(findById(footerTree, "sheet-machines"), "full-width footer keeps host switcher even when sidebar is folded");
   assert.ok(findById(footerTree, "sheet-settings"), "full-width footer keeps native Settings even when sidebar is folded");
-  assert.ok(findById(footerTree, "panel-settings"), "full-width footer keeps Tendr Settings even when sidebar is folded");
   assert.ok(findById(footerTree, "palette"), "full-width footer includes command palette hint");
-  findById(footerTree, "panel-settings").handlers.on_click(null, cx);
 
   // Unified sidebar: custom machine ordering + drag-reorder in folded rail + readable space glyphs
   assert.equal(box.sidebarApi.spaceGlyph("pkuepe"), "P");
@@ -678,47 +676,18 @@ async function main() {
 
   delete preferences[box.sidebarApi.MACHINE_ORDER_KEY];
   state.spaces = prevSpaces;
-  const settingsOverlayCall = calls.find((c) => c[0] === "overlay" && c[1]?.props?.view === "settings");
-  assert.ok(settingsOverlayCall, "clicking Settings opens dialog overlay");
-  assert.equal(settingsOverlayCall[1].kind, "dialog");
-  assert.equal(settingsOverlayCall[1].key, "tendr-settings");
-  assert.equal(settingsOverlayCall[1].width, 880);
-  assert.equal(settingsOverlayCall[1].height, 580);
-  state.props = { view: "settings", overlay: "settings-win-1" };
-  const settingsMod = new box.Tendr();
-  settingsMod.init({ view: "settings", overlay: "settings-win-1" }, cx);
+
+  // Settings → Tendr: one of each kind of setting is saved and applied at once
+  const toggleSetting = (id) => findById(settingsTree(), id).handlers.on_click(null, cx);
+  toggleSetting("tendr-sftpFollowTerminal");
+  assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, false);
+  toggleSetting("tendr-sftpFollowTerminal");
+  assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, true);
+  toggleSetting("tendr-chat-density-All");
   await drain();
-  const settingsTree = settingsMod.render(cx);
-  assert.ok(findById(settingsTree, "tendr-settings"), "Tendr Settings root renders");
-  assert.equal(findById(settingsTree, "ts-open-herdr-settings"), null, "no redundant button linking back to native Herdr Settings");
-  assert.equal(findById(settingsTree, "ts-s-themes"), null, "Plugin Settings omits Themes tab (handled by native Settings)");
-  // Starts on Panes section and writes layout option to settings.json
-  calls.length = 0;
-  findById(settingsTree, "ts-veil-3").handlers.on_click(null, cx);
+  assert.equal(preferences["tendr.chat.config"]?.toolDensity, "all", "an open chat hears of it through shared()");
+  toggleSetting("tendr-chat-density-Compact");
   await drain();
-  assert.ok(JSON.parse(state.settingsJson).layouts.tendr.pane_veil === "strong", "layout option saves to settings.json");
-  // Switch to SFTP section and toggle follow terminal + ls --color
-  findById(settingsTree, "ts-s-sftp").handlers.on_click(null, cx);
-  const sftpSettingsTree = settingsMod.render(cx);
-  assert.ok(findById(sftpSettingsTree, "ts-sftp-follow"), "Follow focused terminal toggle lives in Tendr Settings -> SFTP");
-  findById(sftpSettingsTree, "ts-sftp-follow").handlers.on_click(null, cx);
-  assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, false, "Follow focused terminal toggle persists");
-  box.settingsApi.setTendrPrefs({ sftpFollowTerminal: true });
-  findById(sftpSettingsTree, "ts-sftp-ls").handlers.on_click(null, cx);
-  assert.equal(box.settingsApi.getTendrPrefs().sftpLsColors, false, "SFTP ls --color toggle persists");
-  box.settingsApi.setTendrPrefs({ sftpLsColors: true });
-  // Switch to Chat section & verify live broadcast via shared() + no in-page close "x" button
-  findById(sftpSettingsTree, "ts-s-chat").handlers.on_click(null, cx);
-  const chatSettingsTree = settingsMod.render(cx);
-  assert.ok(findById(chatSettingsTree, "ts-chat-density-0"), "Chat settings section renders");
-  findById(chatSettingsTree, "ts-chat-density-1").handlers.on_click(null, cx);
-  await drain();
-  assert.equal(preferences["tendr.chat.config"]?.toolDensity, "all", "Chat settings broadcast via shared() for live refresh");
-  findById(chatSettingsTree, "ts-chat-density-0").handlers.on_click(null, cx);
-  await drain();
-  assert.equal(findById(chatSettingsTree, "ts-close"), null, "dialog omits in-page close button like native Settings");
-  chatSettingsTree.handlers.on_key_down({ key: "escape" }, cx);
-  assert.equal(preferences["tendr.settingsOverlay"], null);
 
   // Floating Sftp overlay renders close button and clears shared state on close
   calls.length = 0;

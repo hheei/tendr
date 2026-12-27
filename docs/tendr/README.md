@@ -18,7 +18,7 @@ Everything here is in [`plugins/`](../../plugins), built into the app and shown 
 - **Skills**: manage [Skillshare](#skillshare) on each machine.
 - **Themes**: 42 of them.
 
-**Tendr Settings → Panes → Open in** chooses the app for every "Open in" button: VS Code, Zed, or Finder / File Manager. Files with atoms open in OVITO first.
+**Settings → Tendr → Open in** chooses the app for every "Open in" button: VS Code, Zed, or Finder / File Manager. Files with atoms open in OVITO first.
 
 **Changes** and the terminals are Herdr's own.
 
