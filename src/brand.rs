@@ -21,3 +21,19 @@ fn text_names_this_app_and_keeps_repository_links() {
         "`tendr do` in ~/.config/tendr, see github.com/herdrdev/herdr-app/issues"
     );
 }
+
+/// A merge can bring a new place that names the app to the system: it must use this file.
+#[test]
+fn upstream_added_no_new_app_name() {
+    for (file, source) in [
+        ("main.rs", include_str!("main.rs")),
+        ("macos.rs", include_str!("macos.rs")),
+        ("setup.rs", include_str!("setup.rs")),
+        ("mods.rs", include_str!("mods.rs")),
+        ("cli_link.rs", include_str!("core_bin/cli_link.rs")),
+    ] {
+        for name in ["\"dev.herdr.app\"", "\"Herdr\"", "\"herdr-app\"", "Quit Herdr", ".local/bin/herdr-app"] {
+            assert!(!source.contains(name), "{file} still says {name}");
+        }
+    }
+}
