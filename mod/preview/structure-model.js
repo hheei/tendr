@@ -6,9 +6,9 @@ import { elementLook, symbolOf } from "./elements.js";
 
 /**
  * @typedef {[number, number, number]} Vec
- * @typedef {{ elems: string[], at: Float64Array, bonds: Int32Array, edges: [Vec, Vec][], center: Vec, reach: number }} Model
+ * @typedef {{ elems: string[], at: Float64Array, bonds: Int32Array | null, edges: [Vec, Vec][], center: Vec, reach: number }} Model
  * Packed, as every step of a trajectory that was shown is kept: `at` has x y z of each atom after each other,
- * `bonds` two atoms each. `edges` are those of the cell; everything lies within `reach` of `center`.
+ * `bonds` two atoms each, null where they were not asked for. `edges` are those of the cell; everything lies within `reach` of `center`.
  * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, elem: string, index: number }
  *   | Stick | { kind: "edge", x: number, y: number, x2: number, y2: number, depth: number }} Item
  * @typedef {{ kind: "stick", x: number, y: number, x2: number, y2: number, wide: number, bulge: number, rise: number, depth: number, under: number, elem: string }} Stick
@@ -116,10 +116,11 @@ function cellPlace({ vectors: [a, b, c] }) {
   return (at) => across.map((n) => ((Math.round(dot(at, n) / volume * 200) % 200) + 200) % 200).join();
 }
 
-/** Reads one step. Throws when there are no atoms in it. @returns {Model} */
-export function readModel(kind, frame) {
+/** Reads one step. Throws when there are no atoms in it. To find the bonds takes ten times as long as the rest.
+ *  @param {string} kind @param {string} frame @param {boolean} [withBonds] @returns {Model} */
+export function readModel(kind, frame, withBonds = true) {
   const parsed = parsers[kind](kind === "xyz" ? orderColumns(frame) : frame, {
-    assignBonds: true, noComputeSecondaryStructure: true,
+    assignBonds: withBonds, noComputeSecondaryStructure: true,
     // A CIF holds only the atoms that symmetry does not repeat.
     ...(kind === "cif" ? { doAssembly: true, duplicateAssemblyAtoms: true, normalizeAssembly: true } : {}),
   });
@@ -143,7 +144,7 @@ export function readModel(kind, frame) {
 
   const seen = new Set();
   const bonds = /** @type {number[]} */ ([]);
-  raw.forEach((a, i) => {
+  if (withBonds) raw.forEach((a, i) => {
     for (const other of a.bonds ?? []) {
       const [p, q] = [index[i], index[other]].sort((x, y) => x - y);
       if (q === undefined || p === q || seen.has(p * elems.length + q)) continue;
@@ -171,7 +172,7 @@ export function readModel(kind, frame) {
   const center = /** @type {Vec} */ ([middle(0), middle(1), middle(2)]);
   let reach = 1;
   for (const p of points) reach = Math.max(reach, Math.hypot(...sub(p, center)) + 0.5);
-  return { elems, at: new Float64Array(places), bonds: new Int32Array(bonds), edges, center, reach };
+  return { elems, at: new Float64Array(places), bonds: withBonds ? new Int32Array(bonds) : null, edges, center, reach };
 }
 
 // A view is three rows: which way in the structure is right, up, and towards the viewer. Right is always level.
@@ -228,9 +229,10 @@ function layOut(model, style) {
   const lines = /** @type {Line[]} */ ([]);
   const line = (p, q, from, to, elem, length) => lines.push({ p, q, from, to, elem, length: length * (to - from) });
   const apart = (p, q) => Math.hypot(points[3 * p] - points[3 * q], points[3 * p + 1] - points[3 * q + 1], points[3 * p + 2] - points[3 * q + 2]);
-  for (let i = 0; style.bond && i < model.bonds.length; i += 2) {
+  const bonds = style.bond && model.bonds || [];
+  for (let i = 0; i < bonds.length; i += 2) {
     // From where it leaves one ball to where it enters the other.
-    const p = model.bonds[i], q = model.bonds[i + 1], length = apart(p, q);
+    const p = bonds[i], q = bonds[i + 1], length = apart(p, q);
     const begin = Math.sqrt(Math.max(0, radii[p] ** 2 - style.bond ** 2)) / length;
     const end = 1 - Math.sqrt(Math.max(0, radii[q] ** 2 - style.bond ** 2)) / length, middle = (begin + end) / 2;
     if (!(begin < end)) continue;

@@ -65,7 +65,7 @@ const cx = {
   focus_handle() { return { focus() { calls.push(["focus"]); } }; },
   timer: { every() {} },
   sleep: async () => {},
-  spawn(cb) { calls.push(Promise.resolve().then(() => cb(cx))); },
+  spawn(cb) { calls.push(cb(cx)); },
 };
 function safeRender(view) {
   inRender = true;
@@ -1353,7 +1353,7 @@ async function main() {
     const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
     const paths = (n) => each(n).filter((k) => k.kind === "path").length;
     const bonds = () => paths(scene()) - paths(findById(scene(), "structure-axes"));
-    assert.deepEqual([balls(), bonds()], [3, 8], "three atoms, and two bonds of two halves with two shapes each");
+    assert.deepEqual([balls(), bonds()], [3, 0], "three atoms, as in OVITO without bonds");
     calls.length = 0;
     const rightClick = (to) => {
       scene().handlers["on_mouse_down:right"](pointer1(10), cx);
@@ -1369,17 +1369,29 @@ async function main() {
     state.props = { ...calls.find((x) => x[0] === "overlay")[1].props, overlay: "ov-style" };
     const styles = new box.Tendr();
     styles.init(state.props, cx);
-    assert.deepEqual(collectText(styles.render(cx)), ["Ball and stick", "Spheres (OVITO)"]);
+    assert.deepEqual(collectText(styles.render(cx)), ["Spheres (OVITO)", "Ball and stick"]);
     const rows = styles.render(cx);
     state.props = kept;
-    findById(rows, "structure-style-spheres").handlers.on_click(null, cx);
-    assert.deepEqual([balls(), bonds()], [3, 0], "spheres have no bonds");
     findById(rows, "structure-style-sticks").handlers.on_click(null, cx);
+    const { sleep } = cx;
+    let wake;
+    cx.sleep = () => new Promise((done) => { wake = done; });
+    bonds();
+    for (let i = 0; i < 20; i++) await null;
+    assert.deepEqual([balls(), bonds()], [3, 0], "the bonds are not looked for while it draws");
+    cx.sleep = sleep;
+    wake();
+    await drain();
+    assert.deepEqual([balls(), bonds()], [3, 8], "two bonds of two halves with two shapes each");
     assert.ok(collectText(atoms.render(cx)).includes("1 / 9"));
     findById(atoms.render(cx), "structure-next").handlers.on_click(null, cx);
     await drain();
     assert.ok(collectText(atoms.render(cx)).includes("2 / 9"), "steps through a trajectory");
     assert.equal(sliders[0].at, 2, "and the slider follows");
+    assert.equal(bonds(), 8, "the next step has its bonds at once");
+    findById(rows, "structure-style-spheres").handlers.on_click(null, cx);
+    assert.equal(bonds(), 0, "spheres have no bonds");
+    findById(rows, "structure-style-sticks").handlers.on_click(null, cx);
     for (const v of [4, 5, 8]) sliders[0].change(v, cx);
     await drain();
     assert.ok(collectText(atoms.render(cx)).includes("8 / 9"), "dragging the slider ends on the last step asked for");

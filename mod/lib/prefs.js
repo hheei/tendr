@@ -26,7 +26,7 @@ export const DEFAULT_TENDR_PREFS = {
   sftpLsColors: true,
   sftpDirCounts: true,
   structures3d: true,
-  structureStyle: "sticks",
+  structureStyle: "spheres",
 };
 
 /** @param {any} raw @returns {TendrPrefs} */
@@ -51,7 +51,7 @@ export function normalizeTendrPrefs(raw) {
     structures3d: typeof raw?.structures3d === "boolean"
       ? raw.structures3d
       : DEFAULT_TENDR_PREFS.structures3d,
-    structureStyle: raw?.structureStyle === "spheres" ? "spheres" : "sticks",
+    structureStyle: raw?.structureStyle === "sticks" ? "sticks" : DEFAULT_TENDR_PREFS.structureStyle,
   };
 }
 

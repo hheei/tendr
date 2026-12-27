@@ -27,7 +27,7 @@ export function closePreviewDialog(view) {
   closePreview(view.preview);
 }
 
-export function renderPreviewDialog(view, p) {
+export function renderPreviewDialog(view, p, cx) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const { preview } = view;
   const { host, path, name } = preview.file;
@@ -85,5 +85,5 @@ export function renderPreviewDialog(view, p) {
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click(close)
         .child("×")))
-    .child(renderPreview(preview));
+    .child(renderPreview(preview, cx));
 }

@@ -22,7 +22,7 @@ const MOST_RODS = 200, LAYERS = 24;
 const FRAME = 12; // ms at least from one picture to the next: 60 a second, on a screen of 120 too
 const AXES = /** @type {const} */ ([["x", "#ef4444"], ["y", "#22b455"], ["z", "#3b82f6"]]);
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
-const LOOKS = /** @type {const} */ ([["sticks", "Ball and stick"], ["spheres", "Spheres (OVITO)"]]);
+const LOOKS = /** @type {const} */ ([["spheres", "Spheres (OVITO)"], ["sticks", "Ball and stick"]]);
 const background = () => /** @type {`#${string}`} */ (/^#[0-9a-f]{6}/i.exec(/** @type {Record<string, string>} */ (theme()).popover)?.[0] ?? "#ffffff");
 
 /** @type {import("./index.js").Previewer} */
@@ -53,14 +53,15 @@ export const structurePreviewer = {
     let step = 0, model = null;
     const steps = /** @type {Map<number, import("./structure-model.js").Model>} */ (new Map()); // those read so far; smaller than their text
 
+    const wantsBonds = () => STYLES[getTendrPrefs().structureStyle].bond > 0;
     /** @param {number} next */
     const show = async (next) => {
       let read = steps.get(next);
-      if (!read) try {
+      if (!read || (!read.bonds && wantsBonds())) try {
         if (!frames[next]) throw new Error("no atoms");
         // Herdr would stop the reading of far too many without a word; here an atom is a line.
         if (/^(?:xyz|lammpstrj|gro|pdb)$/.test(kind) && frames[next].split("\n", 2 * MOST_ATOMS).length === 2 * MOST_ATOMS) throw new PreviewError("Too many atoms to show here");
-        read = readModel(kind, frames[next]);
+        read = readModel(kind, frames[next], wantsBonds());
       } catch (e) {
         if (e instanceof PreviewError) throw e;
         throw new PreviewError("No structure could be read from this file");
@@ -118,17 +119,22 @@ export const structurePreviewer = {
     };
     const timeline = frames.length > 1 ? SliderState.new({ min: 1, max: frames.length, step: 1, value: 1 }) : null;
     let wanted = 0, going = false;
-    /** Shows a step; while one is being read, only the last one asked for comes next. */
+    const lacksBonds = () => wantsBonds() && !model.bonds;
+    /** Shows a step, with its bonds if the style has them; while one is being read, only the last one asked for comes next. */
     const go = (next, cx) => {
       wanted = next;
-      if (going || wanted === step) return;
+      if (going || (wanted === step && !lacksBonds())) return;
       going = true;
       cx.spawn(async (later) => {
-        while (wanted !== step) {
+        while (wanted !== step || lacksBonds()) {
+          // Not at once: it may be drawing, which has 50 ms, and the steps on the way would never be seen.
+          await later.sleep(1);
           const to = wanted;
-          try { await show(to); } catch { if (wanted === to) wanted = step; } // stays on the step it shows
+          try { await show(to); } catch { // stays on the step it shows
+            if (to === step) model.bonds = new Int32Array();
+            else if (wanted === to) wanted = step;
+          }
           later.notify();
-          await later.sleep(1); // or the steps on the way would never be seen
         }
         going = false;
       });
@@ -144,7 +150,7 @@ export const structurePreviewer = {
     }
 
     const scaleNow = () => 0.47 * Math.min(size.width, size.height - below) / model.reach * zoom;
-    const crowded = () => model.bonds.length / 2 > MOST_BONDS && STYLES[getTendrPrefs().structureStyle].bond > 0;
+    const crowded = () => wantsBonds() && (model.bonds?.length ?? 0) / 2 > MOST_BONDS;
     const items = () => {
       const style = STYLES[getTendrPrefs().structureStyle];
       return project(model, {
@@ -291,8 +297,9 @@ export const structurePreviewer = {
     };
 
     return {
-      render() {
+      render(cx) {
         const t = /** @type {Record<string, any>} */ (theme());
+        if (lacksBonds()) go(wanted, cx); // the style was changed, here or in the menu
         drawnAt = Date.now();
         stale = false;
         const atoms = scene(t);

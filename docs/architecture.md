@@ -97,7 +97,7 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 ### 原子結構
 
 - 讀檔用 3Dmol.js 的 parser（`mod/vendor/3dmol-parsers.js`），鍵結也是它算的。它的幾個錯處在 `structure-model.js` 修正：POSCAR 的斜晶格是轉置的、extxyz 的 `Properties` 不看、XYZ 用原子序代替元素符號時認不得（`symbolOf`）、CIF 對稱會產生重複原子。
-- Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG（大小各一，`BALLS`；大圖縮得很小時邊緣會破），由遠到近疊起來；棒和晶胞是 `paint_path`。樣式在 `STYLES`，使用者選的存在 `structureStyle`。
+- Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG（大小各一，`BALLS`；大圖縮得很小時邊緣會破），由遠到近疊起來；棒和晶胞是 `paint_path`。樣式在 `STYLES`，使用者選的存在 `structureStyle`，預設是 OVITO 的整顆球（`spheres`）。鍵結佔讀檔時間約九成，所以選了球棒才算（`readModel` 的 `withBonds`）；切換時先畫原子，由 `go` 補讀目前這一步。`cx.spawn` 會同步執行到第一個 `await`，所以從 `render` 叫 `go` 時要先 `sleep` 再讀，否則算在 render 的 50 ms 內而被中斷。
 - 光照用 OVITO 的公式，不要自己另創，也不按遠近淡化（試過，轉動時會變色，使用者不要）：顏色 ×（0.4 + 0.6 n），n 是表面朝向觀看者的程度，再加白色高光 0.25 r⁶（`LIGHT`、`facing`、`shade`）。由 OVITO 截圖量得，球的誤差約 1/255。
 - 棒（一條鍵兩半，各用自己原子的顏色）有兩種畫法。畫面上不超過 `MOST_RODS` 段而且夠粗（`THICK`）：每段兩個漸層多邊形（`rod`），亮線在中間，隨高光連續移動；GPUI 的漸層會隨外框變形，由 `across` 換算，外框超出畫面的部分先由 `inside` 裁掉。更多時：按深度分 `LAYERS` 層，鍵固定跟較遠的那個原子同層（按自己的深度分，轉動時會在球的前後跳動），同層同元素的棒合成一條路徑（`rodLines`）。
 - 轉動時畫法不可以變：用哪種棒在按下滑鼠時決定（`counted`）。

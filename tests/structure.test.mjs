@@ -48,6 +48,7 @@ isWater(r, "extxyz"); isBox(r, skew, "extxyz"); ok("extended xyz with a skew cel
 r = m.readModel("xyz", `3\nLattice="${flat}" Properties=id:I:1:forces:R:3:pos:R:3:species:S:1\n${water.map(([e, ...p], i) => `${i} 9 9 9 ${p.join(" ")} ${e}`).join("\n")}\n`);
 isWater(r, "other columns"); isBox(r, skew, "other columns"); ok("extended xyz with other columns");
 const byNumber = water.map(([e, ...p]) => [e === "O" ? 8 : 1, ...p]);
+assert.equal(m.readModel("xyz", `3\nwater\n${rows}\n`, false).bonds, null, "no bonds where they are not asked for");
 isWater(m.readModel("xyz", `3\nwater\n${byNumber.map((l) => l.join(" ")).join("\n")}\n`), "atomic numbers");
 isWater(m.readModel("xyz", `3\nProperties=pos:R:3:species:S:1\n${byNumber.map(([e, ...p]) => [...p, e].join(" ")).join("\n")}\n`), "atomic numbers in another column");
 ok("xyz with atomic numbers for elements");

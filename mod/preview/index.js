@@ -18,7 +18,7 @@ import { textPreviewer } from "./text.js";
  *
  * What a previewer makes of one file.
  * @typedef {{
- *   render: () => any,
+ *   render: (cx: any) => any,
  *   dirty?: boolean,
  *   save?: () => Promise<void>,
  * }} PreviewBody
@@ -88,13 +88,13 @@ function unload(preview) {
   for (const release of free) release();
 }
 
-/** @param {Preview} preview */
-export function renderPreview(preview) {
+/** @param {Preview} preview @param {any} cx */
+export function renderPreview(preview, cx) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   return v_flex().flex_1().min_h(0)
     .children(renderBar(preview, t))
     .child(div().flex_1().min_h(0).child(preview.body
-      ? preview.body.render()
+      ? preview.body.render(cx)
       : div().p(14).text_size(12.5).text_color(t.dim).child(preview.error || "Loading file…")));
 }
 

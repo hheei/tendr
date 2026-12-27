@@ -369,5 +369,5 @@ export function renderFiles(view, cx) {
             .child("File list limited to 500 entries per folder and 5,000 total"),
         )),
     ))
-    .when(Boolean(view.preview), (el) => el.child(renderPreview(view.preview)));
+    .when(Boolean(view.preview), (el) => el.child(renderPreview(view.preview, cx)));
 }

@@ -79,7 +79,7 @@ export default class Tendr extends View {
     if (view === "chat-model-menu") return renderChatModelOverlay(this, p);
     if (view === "sftp-dir-menu") return renderSftpDirMenu(p);
     if (view === "sftp-item-menu") return renderSftpItemMenu(p);
-    if (view === "preview") return renderPreviewDialog(this, p);
+    if (view === "preview") return renderPreviewDialog(this, p, cx);
     return renderPane(this, cx);
   }
 }
