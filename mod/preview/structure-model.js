@@ -340,8 +340,9 @@ export function rod({ x, y, x2, y2, wide, bulge, rise, elem }, box) {
   return [fill(-Math.PI / 2, -1), fill(Math.asin(crest), 1)].filter((shape) => shape.points.length);
 }
 
-/** Half as wide in pixels, a rod cannot look round. */
-export const THIN = 2;
+/** Half its width in pixels: below THIN a rod cannot look round, from THICK on lines show that they are lines. */
+const THIN = 2;
+export const THICK = 5;
 /** The same from plain lines over each other, for many rods at once: how wide each is, and its light. Three
  *  for each of thousands would take too long. @param {number} wide half of it, in pixels @param {number} count */
 export const rodLines = (wide, count) => (wide < THIN || count > 1200 ? [[1, 0.85]] : [[1, 0.52], [0.75, 0.79], [0.4, 0.96]]);

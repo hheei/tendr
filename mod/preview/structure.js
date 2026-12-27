@@ -10,7 +10,7 @@ import { openPointerPopup } from "../lib/popup.js";
 import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { PreviewError } from "./error.js";
 import { scratchName } from "./scratch.js";
-import { BALLS, STYLES, THIN, VIEWS, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
+import { BALLS, STYLES, THICK, VIEWS, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
 
 const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
@@ -19,7 +19,7 @@ const MOST_BONDS = 2400; // with more, only the atoms are drawn
 // More halves of bonds than this are drawn together, in this many layers from far to near. Every element costs
 // Herdr time, and it stops a render after 50 ms.
 const MOST_RODS = 200, LAYERS = 24;
-const FRAME = 33; // ms at least between two pictures while something moves
+const FRAME = 12; // ms at least from one picture to the next: 60 a second, on a screen of 120 too
 const AXES = /** @type {const} */ ([["x", "#ef4444"], ["y", "#22b455"], ["z", "#3b82f6"]]);
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
 const LOOKS = /** @type {const} */ ([["sticks", "Ball and stick"], ["spheres", "Spheres (OVITO)"]]);
@@ -78,18 +78,20 @@ export const structurePreviewer = {
     let pivot = /** @type {import("./structure-model.js").Vec | null} */ (null); // null: the middle
     const look = (next, cx) => { if (next === VIEWS.start) pivot = null; view = next; zoom = 1; moved = { x: 0, y: 0 }; cx.notify(); };
     const below = frames.length > 1 ? 52 : 0; // kept free for the timeline
-    let drawnAt = 0, took = 0, due = false; // when the last picture was made, and about how many ms that took
-    /** Draws again soon: the pointer reports far more often than anyone can see, and a slow picture is made
-     *  less often, so that two thirds of the time stay free. */
+    let drawnAt = 0, took = 0; // when the last picture was made, and about how many ms that took
+    let stale = false, due = false; // it does not show the last move yet; a timer will see to that
+    /** Draws again, unless the last picture is too fresh: a third of the time stays free. It is the pointer that
+     *  sets the beat. A timer comes late for the screen, so it is there only for the last move. */
     const redraw = (cx) => {
+      stale = true;
+      const wait = () => Math.max(FRAME, 1.5 * took) - (Date.now() - drawnAt);
+      if (wait() <= 0) return cx.notify();
       if (due) return;
-      const wait = Math.max(FRAME, 3 * took) - (Date.now() - drawnAt);
-      if (wait <= 0) return cx.notify();
       due = true;
       cx.spawn(async (later) => {
-        await later.sleep(Math.ceil(wait));
+        while (stale && wait() > 0) await later.sleep(Math.ceil(wait()));
         due = false;
-        later.notify();
+        if (stale) later.notify();
       });
     };
     const zoomBy = (factor, cx) => { // the middle of the screen stays where it is
@@ -177,7 +179,7 @@ export const structurePreviewer = {
       for (const item of all) if (item.kind === "stick") { sticks++; wide = item.wide; }
       // While it turns some come and go. The rest must not change their look for that.
       if (!drag || drag.still || sticks > 2 * counted + 100) counted = sticks;
-      if (counted <= MOST_RODS && (wide >= THIN || !sticks)) {
+      if (counted <= MOST_RODS && (wide >= THICK || !sticks)) {
         for (const item of all) {
           if (item.kind === "atom") ball(item);
           else if (item.kind === "edge") edges([item]);
@@ -289,6 +291,7 @@ export const structurePreviewer = {
       render() {
         const t = /** @type {Record<string, any>} */ (theme());
         drawnAt = Date.now();
+        stale = false;
         const atoms = scene(t);
         took = Date.now() - drawnAt + atoms.length * 0.007; // and what Herdr needs for each element
         const barWidth = Math.min(480, size.width - 24);
