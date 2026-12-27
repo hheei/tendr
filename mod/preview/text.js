@@ -2,7 +2,7 @@
 // Text and code: highlighted, and editable where the panel allows it. Takes any file, so it goes last.
 import { Editor, EditorState } from "gpui-base";
 import { settings, theme } from "herdr";
-import { readRemoteText, writeRemoteText } from "../lib/hosts.js";
+import { readTextHead, writeRemoteText } from "../lib/hosts.js";
 import { PreviewError } from "./error.js";
 
 const MAX_CHARS = 400000;
@@ -17,7 +17,8 @@ export const textPreviewer = {
   id: "text",
   matches: () => true,
   async open(file, { editable = false, fontSize, onClose }) {
-    const text = await readRemoteText(file.host, file.path);
+    // No character takes more than three bytes for each of its places in a string, so a longer file shows as one.
+    const text = await readTextHead(file.host, file.path, 3 * MAX_CHARS + 1);
     if (text === null) throw new PreviewError("This file is no longer available");
     if (text.includes("\0")) throw new PreviewError("Binary file · no text preview");
     const ext = file.name.includes(".") ? file.name.split(".").pop() : "txt";

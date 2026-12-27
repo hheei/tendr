@@ -57,8 +57,9 @@ export function openPreview(file, options, cx) {
   return preview;
 }
 
-/** @param {Preview} preview @param {Previewer} as @param {any} cx @param {string} [why] why it is not shown in its own look */
-function load(preview, as, cx, why) {
+/** @param {Preview} preview @param {Previewer} as @param {any} cx
+ *  @param {{ why?: string | null, asked?: boolean }} [from] `why` it is not shown in its own look; `asked`: the user switched to it */
+function load(preview, as, cx, { why, asked } = {}) {
   const { file, options } = preview;
   unload(preview);
   preview.as = as;
@@ -72,7 +73,11 @@ function load(preview, as, cx, why) {
     } catch (err) {
       if (!current()) return;
       const reason = err instanceof PreviewError ? err.message : null;
-      if (as !== textPreviewer && as.hasSource?.(file)) return load(preview, textPreviewer, context, reason);
+      if (as !== textPreviewer && as.hasSource?.(file)) {
+        if (asked) notify({ title: `Cannot show this as ${as.label}`, body: reason ?? "The file could not be read", level: "warning" });
+        load(preview, textPreviewer, context, { why: reason });
+        return context.notify();
+      }
       preview.error = why ?? reason ?? "Cannot preview this file (binary, too large, or unreadable)";
     }
     if (current()) context.notify();
@@ -98,26 +103,22 @@ export function renderPreview(preview, cx) {
       : div().p(14).text_size(12.5).text_color(t.dim).child(preview.error || "Loading file…")));
 }
 
-/** The switch between a file's own look and its text, for those that have both. */
+/** For a file that has a look of its own and is text too: a button that says which shows, and switches. */
 function renderBar(preview, t) {
   const { file } = preview;
   const special = PREVIEWERS.find((p) => p.matches(file));
   if (!special?.hasSource?.(file)) return [];
-  const choice = (as, label) => {
-    const on = preview.as === as;
-    return div().id(`preview-as-${as.id}`).h(20).px(8).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
-      .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.hover)).hover((s) => s.text_color(t.foreground))
+  const [now, other] = preview.as === textPreviewer ? ["Text", special.label] : [special.label, "Text"];
+  return [h_flex().id("preview-bar").h(30).flex_none().px(8).items_center().border_b(1).border_color(t.border)
+    .child(div().id("preview-switch").h(20).px(8).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
+      .bg(t.hover).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+      .tooltip(`Switch to ${other}`)
       .on_click((_e, cx) => {
-        if (on) return;
         if (preview.body?.dirty) return notify({ title: "Unsaved changes", body: "Save the text first.", level: "warning" });
-        load(preview, as, cx);
+        load(preview, preview.as === textPreviewer ? special : textPreviewer, cx, { asked: true });
         cx.notify();
       })
-      .child(label);
-  };
-  return [h_flex().id("preview-bar").h(30).flex_none().px(8).gap(2).items_center().border_b(1).border_color(t.border)
-    .child(choice(special, special.label))
-    .child(choice(textPreviewer, "Text"))];
+      .child(now))];
 }
 
 /** @param {Preview | null | undefined} preview */

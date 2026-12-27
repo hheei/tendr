@@ -25,7 +25,7 @@ export const DEFAULT_TENDR_PREFS = {
   sftpFollowTerminal: true,
   sftpLsColors: true,
   sftpDirCounts: true,
-  structures3d: true,
+  structures3d: false,
   structureStyle: "spheres",
 };
 

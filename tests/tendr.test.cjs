@@ -233,7 +233,7 @@ const box = {
     if (args[0] === "ssh" && args[1]?.at(-1)?.includes("sftp")) {
       return { code: 0, stdout: "f\x00remote.log\x00S\x0015360\n", stderr: "@exit 0\n" };
     }
-    if (args[1]?.[2] === "read-head") return { code: 0, stdout: state.text, stderr: "" };
+    if (args[1]?.[2] === "read-head") return { code: 0, stdout: state.text ?? "hello\n", stderr: "" };
     if (args[0] === "od") return { code: 0, stdout: state.head, stderr: "" };
     if (args[0] === "ssh" || args[1]?.[2] === "sftp-save" || ["bring", "to-file"].includes(args[1]?.[2])) return { code: 0, stdout: "", stderr: "@exit 0\n" };
     return { code: 0, stdout: "", stderr: "" };
@@ -1347,6 +1347,12 @@ async function main() {
     const water = "3\nstep\nO 0 0 0\nH .76 .59 0\nH -.76 .59 0\n";
     state.text = water.repeat(9);
     const atoms = await picture("judy", "w.xyz");
+    const label = (view) => collectText(findById(view.render(cx), "preview-switch"))[0];
+    const flip = (view) => findById(view.render(cx), "preview-switch").handlers.on_click(null, cx);
+    assert.deepEqual([label(atoms), findById(atoms.render(cx), "structure-scene")], ["Text", null], "a structure opens as text");
+    flip(atoms);
+    await drain();
+    assert.equal(label(atoms), "3D", "one click shows it in 3D");
     const scene = () => findById(atoms.render(cx), "structure-scene");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
     const balls = () => each(scene()).filter((n) => n.kind === "image").length - 4; // less the two of each element kept ready
@@ -1442,20 +1448,21 @@ async function main() {
     opener.handlers["on_mouse_down:right"]({ position: { x: 5, y: 6 } }, cx);
     assert.equal(calls.find((x) => x[0] === "overlay")[1].props.view, "launcher-menu", "the chosen app is on its right-click menu");
     calls.length = 0;
-    findById(atoms.render(cx), "preview-as-text").handlers.on_click(null, cx);
+    flip(atoms);
     assert.ok(ran("preview-free"), "the balls are removed");
     assert.ok(sliders[0].released);
     await drain();
     assert.equal(findById(atoms.render(cx), "structure-scene"), null, "the same file as text");
     assert.equal(editors.at(-1).opts.readonly, false, "and editable");
     atoms.preview.body.dirty = true;
-    findById(atoms.render(cx), "preview-as-structure").handlers.on_click(null, cx);
+    flip(atoms);
     assert.ok(atoms.preview.body.dirty, "unsaved text is not thrown away");
     atoms.preview.body.dirty = false;
-    findById(atoms.render(cx), "preview-as-structure").handlers.on_click(null, cx);
+    flip(atoms);
     await drain();
     assert.ok(findById(atoms.render(cx), "structure-scene"), "and back");
     atoms.close();
+    box.settingsApi.setTendrPrefs({ structures3d: true });
     state.text = `300\n\n${Array.from({ length: 300 }, (_, i) => `C ${i % 20 * 1.4} ${Math.floor(i / 20) * 1.4} 0`).join("\n")}\n`;
     const sheet = findById((state.sheet = await picture("judy", "sheet.xyz")).render(cx), "structure-scene");
     sheet.handlers.on_size_change({ width: 400, height: 300 }, cx);
@@ -1467,11 +1474,17 @@ async function main() {
     drawnSheet().handlers["on_mouse_up:right"](pointer1(9000), cx);
     state.text = "not a structure\n";
     assert.equal(findById((await picture("judy", "POSCAR")).render(cx), "structure-scene"), null, "what cannot be read shows as text");
+    const broken = await picture("judy", "POSCAR");
+    calls.length = 0;
+    flip(broken);
+    await drain();
+    assert.equal(label(broken), "Text");
+    assert.ok(calls.some((x) => x[0] === "notify"), "and says why when 3D was asked for");
     state.text = water;
     box.settingsApi.setTendrPrefs({ structures3d: false });
     const plainly = await picture("judy", "w.xyz");
-    assert.equal(findById(plainly.render(cx), "structure-scene"), null, "Settings can turn 3D off");
-    findById(plainly.render(cx), "preview-as-structure").handlers.on_click(null, cx);
+    assert.equal(findById(plainly.render(cx), "structure-scene"), null, "Settings decide what shows first");
+    flip(plainly);
     await drain();
     assert.ok(findById(plainly.render(cx), "structure-scene"), "the switch still offers it");
     box.settingsApi.setTendrPrefs({ structures3d: true });

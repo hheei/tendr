@@ -70,7 +70,7 @@ Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
    ```js
    // @ts-check
    import { TextView } from "gpui-base";
-   import { readRemoteText } from "../lib/hosts.js";
+   import { readTextHead } from "../lib/hosts.js";
    import { PreviewError } from "./error.js";
 
    /** @type {import("./index.js").Previewer} */
@@ -78,7 +78,7 @@ Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
      id: "markdown",
      matches: (file) => /\.(md|markdown)$/i.test(file.name),
      async open(file) {
-       const text = await readRemoteText(file.host, file.path);
+       const text = await readTextHead(file.host, file.path, 400_000);
        if (text === null) throw new PreviewError("This file is no longer available");
        return {
          render: () => TextView.markdown(`preview-${file.path}`, text).selectable(true),
@@ -92,7 +92,7 @@ Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
 
 Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫存檔），做的時候就交給 `onClose(() => …)`；讀到一半就關掉也會執行。能編輯的 previewer 另外提供 `dirty` 和 `save()`，視窗的未儲存圓點和 Cmd/Ctrl+S 就會生效；要遵守傳進來的 `editable`。
 
-檔案本身就是文字的類型，加上 `label` 和 `hasSource: () => true`，上方就會有「<label>／Text」切換；`open` 失敗時也會自動改為顯示文字。`startsAsSource` 決定一開始顯示哪個。有未儲存的修改時不能切換。
+檔案本身就是文字的類型，加上 `label` 和 `hasSource: () => true`，上方就會有一個按鈕，寫著現在顯示的是 `Text` 還是 `<label>`，按一下換成另一個；`open` 失敗時會自動改為顯示文字，是使用者按的就說明原因。`startsAsSource` 決定一開始顯示哪個（結構檔預設是文字，設定 `structures3d`）。有未儲存的修改時不能切換。
 
 ### 原子結構
 
@@ -127,7 +127,7 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 
 - **Markdown**：會取代現在的文字編輯，SFTP 就不能直接改 `.md` 了。給它 `hasSource`，就能切到文字來改，SVG 就是這樣。
 - **壓縮檔、試算表這類**：在檔案所在的主機上跑指令，只取回文字結果（`runHostShell`）。`exec` 的輸出是文字，最多 8 MiB；二進位內容用 `runToFile` 寫到檔案。
-- `readRemoteText` 讀文字最多約 400 KB（SSH 主機）或 1 MiB（本機與 Herdr machine），超過會截斷或報錯。
+- 文字用 `readTextHead` 讀，只讀開頭，檔案多大都行。文字 previewer 顯示前 40 萬字，更長的會截斷並唯讀。
 - `window()` 在視窗剛建立時是 `null`。
 
 ## 加一個面板

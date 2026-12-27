@@ -215,7 +215,7 @@ try {
     await fails("save: refused when the file changed meanwhile", () => ops.writeRemoteText(host, f, "mine", "one\ntwo 檔\n"));
     check("save: the other change is still there", on(host, 'cat "$1"', f), "three\n檔四");
     await ops.writeRemoteText(host, f, "", "three\n檔四");
-    check("save: empty text", await ops.readRemoteText(host, f), "");
+    check("save: empty text", await ops.readTextHead(host, f, 100), "");
   }
   // A file brought here to be shown: any bytes, any name, and a reason when it cannot be.
   for (const h of host ? [null, host] : [null]) {

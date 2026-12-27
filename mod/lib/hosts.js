@@ -1,7 +1,7 @@
 // @ts-check
 // Talking to a host: running a shell script there, reading and writing its text files, POSIX paths.
 // A host is null (this computer), a Herdr machine's name, or an alias from ~/.ssh/config.
-import { exec, machines, readTextFile, writeTextFile } from "herdr";
+import { exec, machines, writeTextFile } from "herdr";
 
 // Reuse a single multiplexed SSH connection per host (5 min idle timeout) across ssh & scp.
 export const SSH_MUX_ARGS = [
@@ -80,15 +80,6 @@ export async function runHostShell(host, script, tag, args = [], { timeout = und
 /** Throws what the command said when it failed. */
 export function checkResult(r, fallback) {
   if (r.code !== 0) throw new Error((r.stderr || r.stdout || fallback).trim());
-}
-
-/** Read a text file on local, Herdr machine, or SSH host (bounded to 400 KB). */
-export async function readRemoteText(host, filePath) {
-  if (!host || isHerdrMachine(host)) {
-    return readTextFile(filePath, { on: host ?? null });
-  }
-  const r = await runHostShell(host, 'head -c 400001 "$1"', "sftp-read", [filePath]);
-  return r.code === 0 ? r.stdout : null;
 }
 
 /** The first `bytes` of a text file of any size; null when it cannot be read. */
