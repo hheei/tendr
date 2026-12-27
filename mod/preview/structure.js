@@ -10,7 +10,7 @@ import { openPointerPopup } from "../lib/popup.js";
 import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { PreviewError } from "./error.js";
 import { scratchName } from "./scratch.js";
-import { BALLS, STYLES, VIEWS, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
+import { BALLS, STYLES, THIN, VIEWS, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
 
 const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
@@ -79,12 +79,12 @@ export const structurePreviewer = {
     let pivot = /** @type {import("./structure-model.js").Vec | null} */ (null); // null: the middle
     const look = (next, cx) => { if (next === VIEWS.start) pivot = null; view = next; zoom = 1; moved = { x: 0, y: 0 }; cx.notify(); };
     const below = frames.length > 1 ? 52 : 0; // kept free for the timeline
-    let drawnAt = 0, took = 0, due = false; // when the last picture was made, and how many ms that took here
-    /** Draws again soon: the pointer reports far more often than anyone can see. Herdr needs about three times
-     *  what a picture `took` here to show it, so slow ones are made less often. */
+    let drawnAt = 0, took = 0, due = false; // when the last picture was made, and about how many ms that took
+    /** Draws again soon: the pointer reports far more often than anyone can see, and a slow picture is made
+     *  less often, so that two thirds of the time stay free. */
     const redraw = (cx) => {
       if (due) return;
-      const wait = Math.max(FRAME, 6 * took) - (Date.now() - drawnAt);
+      const wait = Math.max(FRAME, 3 * took) - (Date.now() - drawnAt);
       if (wait <= 0) return cx.notify();
       due = true;
       cx.spawn(async (later) => {
@@ -181,8 +181,9 @@ export const structurePreviewer = {
         paint(path, fill);
       };
       const edges = (group) => lines(group, 1, Background.solid(t.dim).opacity(1 - group[0].haze));
-      const sticks = all.reduce((n, item) => n + Number(item.kind === "stick"), 0);
-      if (sticks <= MOST_RODS) {
+      let sticks = 0, wide = 0;
+      for (const item of all) if (item.kind === "stick") { sticks++; wide = item.wide; }
+      if (sticks <= MOST_RODS && (wide >= THIN || !sticks)) {
         for (const item of all) {
           if (item.kind === "atom") ball(item);
           else if (item.kind === "edge") edges([item]);
@@ -203,7 +204,7 @@ export const structurePreviewer = {
           }
           if (cell.length) edges(cell);
           // Balls last: they hide the ends of their bonds.
-          for (const [part, light] of rodLines(rods.values().next().value?.[0].wide ?? 0, sticks)) {
+          for (const [part, light] of rodLines(wide, sticks)) {
             for (const [elem, group] of rods) lines(group, 2 * group[0].wide * part, Background.solid(shade(elem, light, 0, { haze: group[0].haze, behind })));
           }
           atoms.forEach(ball);
@@ -293,7 +294,7 @@ export const structurePreviewer = {
         const t = /** @type {Record<string, any>} */ (theme());
         drawnAt = Date.now();
         const atoms = scene(t);
-        took = Date.now() - drawnAt;
+        took = Date.now() - drawnAt + atoms.length * 0.007; // and what Herdr needs for each element
         const barWidth = Math.min(480, size.width - 24);
         const shown = timeline !== null && barWidth > 0;
         return div().id("structure-scene").relative().size_full().rounded_b(10).bg(behind).min_h(0).overflow_hidden()

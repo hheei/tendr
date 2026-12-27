@@ -204,64 +204,82 @@ export const STYLES = {
 
 const MOST_HAZE = 0.15, THICK = 12, EDGE_PIECES = 4; // THICK in Å
 
+/** What is the same from every side, so that turning has little left to do: `at` the atoms' places, `lines`
+ *  the two ends of each half of a bond and each piece of a cell edge (no `elem`), x y z after each other.
+ *  @typedef {{ at: Float64Array, radii: number[], lines: Float64Array, elems: (string | null)[], lengths: number[] }} Laid */
+const laidOut = /** @type {WeakMap<Model, { style: { balls: number, bond: number }, laid: Laid }>} */ (new WeakMap());
+
+/** @param {Model} model @param {{ balls: number, bond: number }} style @returns {Laid} */
+function layOut(model, style) {
+  const known = laidOut.get(model);
+  if (known && known.style.balls === style.balls && known.style.bond === style.bond) return known.laid;
+  const radii = model.atoms.map((a) => elementLook(a.elem).radius * style.balls);
+  const ends = /** @type {number[]} */ ([]), elems = /** @type {(string | null)[]} */ ([]), lengths = /** @type {number[]} */ ([]);
+  const line = (a, b, from, to, elem) => {
+    for (const f of [from, to]) for (let i = 0; i < 3; i++) ends.push(a[i] + (b[i] - a[i]) * f);
+    elems.push(elem);
+    lengths.push(Math.hypot(...sub(b, a)) * (to - from));
+  };
+  for (const [p, q] of style.bond ? model.bonds : []) {
+    // From where it leaves one ball to where it enters the other.
+    const a = model.atoms[p], b = model.atoms[q], length = Math.hypot(...sub(b.at, a.at));
+    const begin = Math.sqrt(Math.max(0, radii[p] ** 2 - style.bond ** 2)) / length;
+    const end = 1 - Math.sqrt(Math.max(0, radii[q] ** 2 - style.bond ** 2)) / length;
+    if (!(begin < end)) continue;
+    if (a.elem === b.elem) line(a.at, b.at, begin, end, a.elem);
+    else {
+      line(a.at, b.at, begin, (begin + end) / 2, a.elem);
+      line(a.at, b.at, (begin + end) / 2, end, b.elem);
+    }
+  }
+  // In pieces, each with its own place among the atoms.
+  for (const [a, b] of model.edges) for (let i = 0; i < EDGE_PIECES; i++) line(a, b, i / EDGE_PIECES, (i + 1) / EDGE_PIECES, null);
+  const laid = { at: new Float64Array(model.atoms.flatMap((a) => a.at)), radii, lines: new Float64Array(ends), elems, lengths };
+  laidOut.set(model, { style, laid });
+  return laid;
+}
+
 /** Where everything is on the screen, the farthest first.
  *  @param {Model} model
  *  @param {{ view: Vec[], scale: number, x: number, y: number, width: number, height: number, center?: Vec, style: { balls: number, bond: number } }} camera
  *  `scale` in pixels per Å; `x`, `y` is where the center goes, the model's own if there is no other. @returns {Item[]} */
 export function project(model, { view: [right, up, out], scale, x, y, width, height, center = model.center, style }) {
+  const { at, radii, lines, elems, lengths } = layOut(model, style);
+  // Written out and without small arrays: this runs for thousands of points in every picture.
+  const [rx, ry, rz] = right.map((v) => v * scale), [ux, uy, uz] = up.map((v) => v * scale), [ox, oy, oz] = out;
   const [c0, c1, c2] = center;
-  const put = (p) => {
-    const a = p[0] - c0, b = p[1] - c1, c = p[2] - c2;
-    return [
-      x + scale * (right[0] * a + right[1] * b + right[2] * c),
-      y - scale * (up[0] * a + up[1] * b + up[2] * c),
-      out[0] * a + out[1] * b + out[2] * c,
-    ];
-  };
-  const items = /** @type {Item[]} */ ([]);
+  const x0 = x - (rx * c0 + ry * c1 + rz * c2), y0 = y + (ux * c0 + uy * c1 + uz * c2), d0 = -(ox * c0 + oy * c1 + oz * c2);
+  const count = radii.length, depths = new Float64Array(count), items = /** @type {Item[]} */ ([]);
   let near = -Infinity, far = Infinity;
-  const size = (i) => elementLook(model.atoms[i].elem).radius * style.balls;
-  const places = model.atoms.map((a) => put(a.at));
-  for (const [, , depth] of places) { if (depth > near) near = depth; if (depth < far) far = depth; }
+  for (let i = 0, k = 0; i < count; i++, k += 3) {
+    const depth = depths[i] = d0 + ox * at[k] + oy * at[k + 1] + oz * at[k + 2];
+    if (depth > near) near = depth;
+    if (depth < far) far = depth;
+  }
   // A thin structure has nothing that is far.
-  const haze = (depth) => Math.min(1, Math.max(0, (near - depth) / Math.max(near - far, THICK))) * MOST_HAZE;
-  model.atoms.forEach((a, i) => {
-    const [px, py, depth] = places[i], r = size(i) * scale;
-    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth, haze: haze(depth), elem: a.elem, index: i });
-  });
-  const outside = (a, b, wide) => Math.max(a[0], b[0]) < -wide || Math.min(a[0], b[0]) > width + wide
-    || Math.max(a[1], b[1]) < -wide || Math.min(a[1], b[1]) > height + wide;
-  if (style.bond) {
-    const wide = style.bond * scale;
-    for (const [p, q] of model.bonds) {
-      const [far, near] = places[p][2] <= places[q][2] ? [p, q] : [q, p];
-      const a = places[far], b = places[near];
-      if (outside(a, b, wide)) continue;
-      const rise = b[2] - a[2], length = Math.hypot(a[0] - b[0], a[1] - b[1], rise * scale) / scale;
-      // It begins where it leaves the far ball; the near ball hides the other end.
-      const begin = Math.sqrt(Math.max(0, size(far) ** 2 - style.bond ** 2)) / length;
-      const end = 1 - Math.sqrt(Math.max(0, size(near) ** 2 - style.bond ** 2)) / length;
-      if (begin >= end) continue;
-      const at = (f) => a.map((v, i) => v + (b[i] - v) * f), middle = (begin + end) / 2;
-      const alike = model.atoms[far].elem === model.atoms[near].elem;
-      for (const [from, to, atom] of /** @type {[number[], number[], number][]} */ (alike ? [[at(begin), at(end), far]]
-        : [[at(begin), at(middle), far], [at(middle), at(end), near]])) {
-        items.push({
-          kind: "stick", x: from[0], y: from[1], x2: to[0], y2: to[1], depth: (from[2] + to[2]) / 2, haze: haze((from[2] + to[2]) / 2),
-          wide, bulge: wide * rise / length, rise: rise / length, elem: model.atoms[atom].elem,
-        });
-      }
+  const paler = MOST_HAZE / Math.max(near - far, THICK), haze = (depth) => Math.min(MOST_HAZE, Math.max(0, (near - depth) * paler));
+  for (let i = 0, k = 0; i < count; i++, k += 3) {
+    const a = at[k], b = at[k + 1], c = at[k + 2], r = radii[i] * scale;
+    const px = x0 + rx * a + ry * b + rz * c, py = y0 - ux * a - uy * b - uz * c;
+    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth: depths[i], haze: haze(depths[i]), elem: model.atoms[i].elem, index: i });
+  }
+  const wide = style.bond * scale;
+  for (let i = 0, k = 0; i < elems.length; i++, k += 6) {
+    const a = lines[k], b = lines[k + 1], c = lines[k + 2], d = lines[k + 3], e = lines[k + 4], f = lines[k + 5];
+    const ax = x0 + rx * a + ry * b + rz * c, bx = x0 + rx * d + ry * e + rz * f;
+    if ((ax < -wide && bx < -wide) || (ax > width + wide && bx > width + wide)) continue;
+    const ay = y0 - ux * a - uy * b - uz * c, by = y0 - ux * d - uy * e - uz * f;
+    if ((ay < -wide && by < -wide) || (ay > height + wide && by > height + wide)) continue;
+    const az = d0 + ox * a + oy * b + oz * c, bz = d0 + ox * d + oy * e + oz * f, depth = (az + bz) / 2, elem = elems[i];
+    if (elem === null) items.push({ kind: "edge", x: ax, y: ay, x2: bx, y2: by, depth, haze: haze(depth) });
+    else {
+      const rise = Math.abs(bz - az) / lengths[i], back = az > bz; // from the far end
+      items.push({ kind: "stick", x: back ? bx : ax, y: back ? by : ay, x2: back ? ax : bx, y2: back ? ay : by, depth, haze: haze(depth), wide, bulge: wide * rise, rise, elem });
     }
   }
-  for (const edge of model.edges) {
-    // In pieces, each with its own place among the atoms.
-    const a = put(edge[0]), b = put(edge[1]), at = (f) => a.map((v, i) => v + (b[i] - v) * f);
-    for (let i = 0; i < EDGE_PIECES; i++) {
-      const from = at(i / EDGE_PIECES), to = at((i + 1) / EDGE_PIECES), depth = (from[2] + to[2]) / 2;
-      if (!outside(from, to, 0)) items.push({ kind: "edge", x: from[0], y: from[1], x2: to[0], y2: to[1], depth, haze: haze(depth) });
-    }
-  }
-  return items.sort((a, b) => a.depth - b.depth);
+  // Numbers sort far faster than objects: the depth in steps of 0.1 mÅ, and which item it is.
+  const deepest = items.reduce((least, item) => Math.min(least, item.depth), Infinity);
+  return Array.from(new Float64Array(items.map((item, i) => Math.round((item.depth - deepest) * 1e4) * 65536 + i)).sort(), (key) => items[key % 65536]);
 }
 
 /** @typedef {{ haze: number, behind: string }} Air how much of the background's color, `behind`, is mixed in */
@@ -337,9 +355,11 @@ export function rod({ x, y, x2, y2, wide, bulge, rise, haze, elem }, box, behind
   return [fill(-Math.PI / 2, -1), fill(Math.asin(crest), 1)].filter((shape) => shape.points.length);
 }
 
-/** The same from plain lines over each other, for many rods at once: how wide each is, and its light. A thin
- *  one cannot look round, and thousands would take too long. @param {number} wide half of it, in pixels @param {number} count */
-export const rodLines = (wide, count) => (wide < 2 || count > 1200 ? [[1, 0.85]] : [[1, 0.52], [0.75, 0.79], [0.4, 0.96]]);
+/** Half as wide in pixels, a rod cannot look round. */
+export const THIN = 2;
+/** The same from plain lines over each other, for many rods at once: how wide each is, and its light. Three
+ *  for each of thousands would take too long. @param {number} wide half of it, in pixels @param {number} count */
+export const rodLines = (wide, count) => (wide < THIN || count > 1200 ? [[1, 0.85]] : [[1, 0.52], [0.75, 0.79], [0.4, 0.96]]);
 
 /** The part of an outline that is on the screen. Were it left to Herdr to cut, the gradient would move.
  *  @param {[number, number][]} points @param {{ width: number, height: number }} box */
