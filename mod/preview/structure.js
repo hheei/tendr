@@ -10,15 +10,13 @@ import { openPointerPopup } from "../lib/popup.js";
 import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { PreviewError } from "./error.js";
 import { scratchName } from "./scratch.js";
-import { BALLS, STYLES, THICK, VIEWS, ballBox, ballFor, ballSvg, project, readModel, rod, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
+import { BALLS, STYLES, VIEWS, ballFor, ballSvg, project, readModel, rodLines, shade, splitFrames, structureKind, turn } from "./structure-model.js";
 
 const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
 const MOST_ATOMS = 5000; // more turn too slowly, or are not even read in the time Herdr gives
 const MOST_BONDS = 2400; // with more, only the atoms are drawn
-// More halves of bonds than this are drawn together, in this many layers from far to near. Every element costs
-// Herdr time, and it stops a render after 50 ms.
-const MOST_RODS = 200, LAYERS = 24;
+const LAYERS = 24; // bonds are drawn together in so many, from far to near: every element costs Herdr time, and it stops a render after 50 ms
 const FRAME = 12; // ms at least from one picture to the next: 60 a second, on a screen of 120 too
 const AXES = /** @type {const} */ ([["x", "#ef4444"], ["y", "#22b455"], ["z", "#3b82f6"]]);
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
@@ -53,7 +51,8 @@ export const structurePreviewer = {
     let step = 0, model = null;
     const steps = /** @type {Map<number, import("./structure-model.js").Model>} */ (new Map()); // those read so far; smaller than their text
 
-    const wantsBonds = () => STYLES[getTendrPrefs().structureStyle].bond > 0;
+    const lookNow = () => STYLES[getTendrPrefs().structureStyle];
+    const wantsBonds = () => lookNow().bond > 0;
     /** @param {number} next */
     const show = async (next) => {
       let read = steps.get(next);
@@ -67,6 +66,8 @@ export const structurePreviewer = {
         throw new PreviewError("No structure could be read from this file");
       }
       if (read.elems.length > MOST_ATOMS) throw new PreviewError(`${read.elems.length} atoms are too many to show here`);
+      const crowded = (read.bonds?.length ?? 0) / 2 > MOST_BONDS;
+      if (crowded) read = { ...read, bonds: new Int32Array(), crowded };
       await makeBalls([...new Set(read.elems)].filter((e) => !balls.has(e)));
       steps.set(next, read);
       // The camera stays where the first step put it, or the others would jump about.
@@ -148,14 +149,9 @@ export const structurePreviewer = {
     }
 
     const scaleNow = () => 0.47 * Math.min(size.width, size.height - below) / model.reach * zoom;
-    const crowded = () => wantsBonds() && (model.bonds?.length ?? 0) / 2 > MOST_BONDS;
-    const items = () => {
-      const style = STYLES[getTendrPrefs().structureStyle];
-      return project(model, {
-        view, scale: scaleNow(), x: size.width / 2 + moved.x, y: (size.height - below) / 2 + moved.y, ...size, center: pivot ?? model.center,
-        style: crowded() ? { ...style, bond: 0 } : style,
-      });
-    };
+    const items = () => project(model, {
+      view, scale: scaleNow(), x: size.width / 2 + moved.x, y: (size.height - below) / 2 + moved.y, ...size, center: pivot ?? model.center, style: lookNow(),
+    });
     /** The atom under the pointer becomes what everything turns around, or the middle again where there is none.
      *  Nothing moves on the screen. */
     const turnAround = (at) => {
@@ -169,15 +165,15 @@ export const structurePreviewer = {
       moved = { x: moved.x + along(view[0]), y: moved.y - along(view[1]) };
     };
 
-    let counted = 0; // the halves of bonds on the screen, as of when the pointer took hold
     const scene = (t) => {
       const { width, height } = size;
       if (!width || !height) return [];
       const all = items(), drawn = [];
       const paint = (path, fill) => drawn.push(globalThis.window.paint_path(path.build(), fill).absolute().left(0).top(0).size_full());
       const ball = (item) => {
-        const { left, top, wide } = ballBox(item.x, item.y, item.r);
-        drawn.push(image(balls.get(item.elem)[ballFor(item.r)]).absolute().left(left).top(top).size(wide));
+        // Herdr puts each side on a whole pixel by itself: a width that is not whole would change as the ball moves.
+        const wide = Math.max(1, Math.round(2 * item.r));
+        drawn.push(image(balls.get(item.elem)[ballFor(item.r)]).absolute().left(item.x - wide / 2).top(item.y - wide / 2).size(wide));
       };
       const lines = (group, wide, fill) => {
         const path = PathBuilder.stroke(wide);
@@ -185,19 +181,9 @@ export const structurePreviewer = {
         paint(path, fill);
       };
       const edges = (group) => lines(group, 1, Background.solid(t.dim));
-      let sticks = 0, wide = 0;
-      for (const item of all) if (item.kind === "stick") { sticks++; wide = item.wide; }
-      // While it turns some come and go. The rest must not change their look for that.
-      if (!drag || drag.still || sticks > 2 * counted + 100) counted = sticks;
-      if (!sticks || (counted <= MOST_RODS && wide >= THICK)) {
-        for (const item of all) {
-          if (item.kind === "atom") ball(item);
-          else if (item.kind === "edge") edges([item]);
-          else for (const { points, angle, from, to } of rod(item, size)) {
-            paint(PathBuilder.fill().add_polygon(points, true), Background.linear_gradient(angle, Background.stop(from[0], from[1]), Background.stop(to[0], to[1])));
-          }
-        }
-      } else {
+      if (!wantsBonds()) {
+        for (const item of all) if (item.kind === "atom") ball(item); else edges([item]);
+      } else if (all.length) {
         const first = all[0].depth, thick = (all[all.length - 1].depth - first) / LAYERS || 1;
         const layers = Array.from({ length: LAYERS }, () => ({ atoms: [], cell: [], rods: new Map() }));
         for (const item of all) {
@@ -209,11 +195,13 @@ export const structurePreviewer = {
           else if (rods.has(item.elem)) rods.get(item.elem).push(item);
           else rods.set(item.elem, [item]);
         }
+        const wide = 2 * lookNow().bond * scaleNow(), many = model.bonds?.length / 2;
+        const strokes = rodLines(wide < 4 || many > 1200 ? 1 : many > 100 ? 3 : 7);
         for (const { atoms, cell, rods } of layers) {
           if (cell.length) edges(cell);
           // Balls last: they hide the ends of their bonds.
-          for (const [part, light] of rodLines(wide, counted)) {
-            for (const [elem, group] of rods) lines(group, 2 * group[0].wide * part, Background.solid(shade(elem, light)));
+          for (const { part, light } of strokes) {
+            for (const [elem, group] of rods) lines(group, wide * part, Background.solid(shade(elem, light)));
           }
           atoms.forEach(ball);
         }
@@ -325,7 +313,7 @@ export const structurePreviewer = {
           .on_pinch((e, cx) => { cx.stop_propagation(); zoomBy(1 + e.delta, cx); })
           .children(atoms)
           .child(tripod(t, shown && size.width - barWidth < 180))
-          .child(div().absolute().right(14).top(12).text_size(11.5).text_color(t.dim).child(`${model.elems.length} atoms${crowded() ? ", too many bonds to draw" : ""}`))
+          .child(div().absolute().right(14).top(12).text_size(11.5).text_color(t.dim).child(`${model.elems.length} atoms${wantsBonds() && model.crowded ? ", too many bonds to draw" : ""}`))
           .when(shown, (el) => el.child(timelineBar(t, barWidth)))
           .child(viewMenu(t));
       },

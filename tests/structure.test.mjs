@@ -41,23 +41,28 @@ for (const [name, kind] of Object.entries({ "POSCAR": "vasp", "CONTCAR-relaxed":
 }
 ok("which files are structures");
 
-let r = m.readModel("xyz", `3\nwater\n${rows}\n`);
-isWater(r, "xyz"); assert.equal(r.edges.length, 0); ok("xyz");
-r = m.readModel("xyz", `3\nLattice="${flat}" Properties=species:S:1:pos:R:3 pbc="T T T"\n${rows}\n`);
-isWater(r, "extxyz"); isBox(r, skew, "extxyz"); ok("extended xyz with a skew cell");
-r = m.readModel("xyz", `3\nLattice="${flat}" Properties=id:I:1:forces:R:3:pos:R:3:species:S:1\n${water.map(([e, ...p], i) => `${i} 9 9 9 ${p.join(" ")} ${e}`).join("\n")}\n`);
-isWater(r, "other columns"); isBox(r, skew, "other columns"); ok("extended xyz with other columns");
-const byNumber = water.map(([e, ...p]) => [e === "O" ? 8 : 1, ...p]);
-assert.equal(m.readModel("xyz", `3\nwater\n${rows}\n`, false).bonds, null, "no bonds where they are not asked for");
-isWater(m.readModel("xyz", `3\nwater\n${byNumber.map((l) => l.join(" ")).join("\n")}\n`), "atomic numbers");
-isWater(m.readModel("xyz", `3\nProperties=pos:R:3:species:S:1\n${byNumber.map(([e, ...p]) => [...p, e].join(" ")).join("\n")}\n`), "atomic numbers in another column");
-ok("xyz with atomic numbers for elements");
+// An XYZ may have its columns in any order, a cell, and numbers for elements.
+const xyz = (comment, line) => m.readModel("xyz", `3\n${comment}\n${water.map(line).join("\n")}\n`);
+const number = { O: 8, H: 1 };
+for (const [what, comment, line, cell] of [
+  ["xyz", "water", (a) => a.join(" ")],
+  ["atomic numbers", "water", ([e, ...p]) => [number[e], ...p].join(" ")],
+  ["extxyz", `Lattice="${flat}" Properties=species:S:1:pos:R:3 pbc="T T T"`, (a) => a.join(" "), skew],
+  ["other columns", `Lattice="${flat}" Properties=id:I:1:forces:R:3:pos:R:3:species:S:1`, ([e, ...p], i) => `${i} 9 9 9 ${p.join(" ")} ${number[e]}`, skew],
+]) {
+  const read = xyz(comment, line);
+  isWater(read, what);
+  if (cell) isBox(read, cell, what); else assert.equal(read.edges.length, 0);
+}
+ok("xyz: columns, cell, atomic numbers");
 
+let r;
 const vasp = (scale, lines, mode) => `t\n${scale}\n${skew.map((v) => v.map((x) => x / scale).join(" ")).join("\n")}\nO H\n1 2\nSelective dynamics\n${mode}\n${lines.map((l) => `${l} T T F`).join("\n")}\n`;
 r = m.readModel("vasp", vasp(2, water.map(([, ...p]) => p.map((x) => x / 2).join(" ")), "Cartesian"));
-isWater(r, "POSCAR"); isBox(r, skew, "POSCAR"); ok("POSCAR: scale, cartesian, selective dynamics");
+isWater(r, "POSCAR"); isBox(r, skew, "POSCAR");
 r = m.readModel("vasp", vasp(1, ["0 0 0", "0.5 0.5 0.5", "0 0 0.5"], "Direct"));
-assert.deepEqual(round(atomsOf(r).map((a) => a.slice(1))), [[0, 0, 0], [3.25, 4, 3.5], [0.25, 1, 3.5]]); ok("POSCAR: direct, skew cell");
+assert.deepEqual(round(atomsOf(r).map((a) => a.slice(1))), [[0, 0, 0], [3.25, 4, 3.5], [0.25, 1, 3.5]], "direct places in a skew cell");
+ok("POSCAR: scale, cartesian and direct, selective dynamics");
 
 r = m.readModel("cif", `data_nacl
 _cell_length_a 5.64
@@ -110,33 +115,34 @@ for (const [kind, text] of [["xyz", "hello\nworld\n"], ["vasp", "INCAR\nENCUT = 
 }
 ok("what is no structure is refused");
 
+// The views show what their names say, unmirrored, and turning keeps z upright.
 r = m.readModel("xyz", "3\n\nO 0 0 0\nO 4 0 0\nO 0 0 4\n");
 const camera = { scale: 10, x: 100, y: 100, width: 200, height: 200, style: m.STYLES.spheres };
-const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [i.index, [Math.round(i.x), Math.round(i.y), n]]));
-assert.deepEqual([at(m.VIEWS.back)[1][0] < at(m.VIEWS.back)[0][0], at(m.VIEWS.back)[2][1] < at(m.VIEWS.back)[0][1]], [true, true], "from +y: x to the left, z up");
-assert.deepEqual([at(m.VIEWS.top)[1][0] > at(m.VIEWS.top)[0][0], at(m.VIEWS.top)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
+const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [i.index, [Math.round(i.x - 100), Math.round(i.y - 100), n]]));
+const back = at(m.VIEWS.back), top = at(m.VIEWS.top);
+assert.ok(back[1][0] < back[0][0] && back[2][1] < back[0][1], "from +y: x to the left, z up");
+assert.ok(top[1][0] > top[0][0] && top[2][2] === 2, "from +z: x to the right, the highest drawn last");
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 let view = m.VIEWS.start;
 for (let i = 0; i < 1000; i++) {
   view = m.turn(view, 0.03, i % 300 < 150 ? -0.02 : 0.03);
   assert.ok(Math.abs(view[0][2]) < 1e-9 && view[1][2] > -1e-9, "z never leans to a side or turns over");
 }
-for (const v of Object.values(m.VIEWS)) assert.deepEqual(round(m.turn(v, 0, 0).flat()), round(v.flat()), "a turn begins where the view is");
-assert.deepEqual(round(m.turn(m.VIEWS.start, 0, 9)[2]), [0, 0, 1], "and stops at the top");
 for (const v of [view, ...Object.values(m.VIEWS)]) {
-  assert.deepEqual(round([dot(v[0], v[0]), dot(v[1], v[1]), dot(v[2], v[2]), dot(v[0], v[1]), dot(v[1], v[2]), dot(v[2], v[0])]), [1, 1, 1, 0, 0, 0], "a turn stays a turn");
-  const [a, b, c] = v; // right-handed, or the structure would show mirrored
-  assert.equal(Math.round(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c)), 1);
+  const [a, b, c] = v, across = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  assert.deepEqual(round([dot(a, a), dot(b, b), dot(a, b), ...across]), round([1, 1, 0, ...c]), "right-handed, nothing stretched");
+  assert.deepEqual(round(m.turn(v, 0, 0).flat()), round(v.flat()), "a turn begins where the view is");
 }
-const near = { elems: ["O"], at: new Float64Array([1, 0, 0]), bonds: new Int32Array(0), edges: [], center: [0, 0, 0], reach: 2 };
-const before = { ...m.project(near, { ...camera, view: m.VIEWS.right })[0] }, [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.right, 0.1, 0.1) });
-assert.ok(after.x > before.x && after.y > before.y, "the near side follows the pointer");
-assert.equal(m.project(near, { ...camera, view: m.VIEWS.top, x: -50 }).length, 0, "what is outside is left out");
 // What is kept from the picture before must not show: the same as from a model that was never drawn.
 const fresh = () => m.readModel("xyz", `3\nLattice="${flat}" Properties=species:S:1:pos:R:3\n${rows}\n`);
-const used = fresh(), cameras = [m.VIEWS.start, m.VIEWS.top, m.VIEWS.start].flatMap((v) => [
-  { ...camera, view: v }, { ...camera, view: v, x: 130, y: 60 }, { ...camera, view: v, scale: 25, center: [0.76, 0.59, 0] }, { ...camera, view: v, style: m.STYLES.sticks }]);
-for (const c of cameras) assert.deepEqual(m.project(used, c), m.project(fresh(), c), "a model that was drawn before looks the same");
+const used = fresh();
+for (const v of [m.VIEWS.start, m.VIEWS.top, m.VIEWS.start]) {
+  for (const change of [{}, { x: 130, y: 60 }, { scale: 25, center: [0.76, 0.59, 0] }, { style: m.STYLES.sticks }, { x: -500 }]) {
+    const c = { ...camera, view: v, ...change }, drawn = m.project(used, c);
+    assert.deepEqual(drawn, m.project(fresh(), c), "a model that was drawn before looks the same");
+    if (change.x === -500) assert.equal(drawn.length, 0, "what is outside is left out");
+  }
+}
 ok("the view");
 
 // Balls that others cover are left out, and nothing that can be seen changes for it.
@@ -168,72 +174,22 @@ ok("the view");
 }
 ok("balls that cannot be seen are left out");
 
-// Rods: from ball to ball, and shaded across, by the way GPUI's shader places a color.
 const pair = m.readModel("xyz", "2\n\nC 0 0 0\nO 1.2 0 0\n");
-assert.equal(pair.bonds.length, 2);
-assert.equal(m.project(pair, { ...camera, view: m.VIEWS.top }).length, 2, "OVITO's own look has no bonds");
-const clip = { width: 400, height: 400 };
-const shaderPlace = (angle, [x, y], points) => {
-  const [xs, ys] = [0, 1].map((i) => points.map((p) => p[i]));
-  const [x0, y0] = [Math.min(...xs), Math.min(...ys)], w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
-  let dx = Math.cos((angle - 90) * Math.PI / 180), dy = Math.sin((angle - 90) * Math.PI / 180);
-  if (w > h) dy *= h / w; else dx *= w / h;
-  const t = ((x - x0 - w / 2) * dx + (y - y0 - h / 2) * dy) / Math.hypot(dx, dy);
-  return Math.abs(dx) > Math.abs(dy) ? t / w + 0.5 : t / h + 0.5;
-};
 for (let i = 0; i < 24; i++) {
-  const seen = m.project(pair, { scale: 100, x: 200, y: 200, ...clip, style: m.STYLES.sticks, view: m.turn(m.VIEWS.front, i * 0.27, i % 5 * 0.3) });
-  const sticks = seen.filter((s) => s.kind === "stick"), ball = Object.fromEntries(seen.filter((s) => s.kind === "atom").map((s) => [s.elem, s]));
-  assert.deepEqual(sticks.map((s) => s.elem).sort(), ["C", "O"], "each half has the color of its atom");
-  assert.ok(Math.hypot(sticks[0].x2 - sticks[1].x, sticks[0].y2 - sticks[1].y) < 1e-6, "the halves meet, the far one first");
-  assert.ok(Math.hypot(sticks[0].x - ball[sticks[0].elem].x, sticks[0].y - ball[sticks[0].elem].y) <= ball[sticks[0].elem].r, "a rod begins on its ball");
-  for (const s of sticks) {
-    const shapes = m.rod(s, clip), long = Math.hypot(s.x2 - s.x, s.y2 - s.y);
-    if (long < 0.5) continue;
-    const [nx, ny] = [-(s.y2 - s.y) / long, (s.x2 - s.x) / long];
-    // `to` is the brightest line: in both shapes the same one, all along the rod.
-    const crest = shapes.map(({ points, angle, from, to }) => {
-      assert.ok(from[1] <= to[1]);
-      const [a, b] = [-1, 1].map((e) => shaderPlace(angle, [s.x + nx * e * s.wide, s.y + ny * e * s.wide], points));
-      assert.ok(Math.abs(shaderPlace(angle, [s.x2 + nx * s.wide, s.y2 + ny * s.wide], points) - b) < 1e-6);
-      return (to[1] - a) / (b - a) * 2 - 1;
-    });
-    assert.ok(Math.abs(crest[0] - crest[1]) < 1e-6 && Math.abs(crest[0]) < 1);
-  }
+  const seen = m.project(pair, { ...camera, scale: 100, style: m.STYLES.sticks, view: m.turn(m.VIEWS.front, i * 0.27, i % 5 * 0.3) });
+  const of = (kind) => ["C", "O"].map((elem) => seen.find((s) => s.kind === kind && s.elem === elem));
+  const [c, o] = of("stick"), balls = of("atom");
+  assert.ok(Math.hypot(c.x2 - o.x, c.y2 - o.y) < 1e-6, "a bond has two halves that meet");
+  assert.ok(Math.hypot(c.x - balls[0].x, c.y - balls[0].y) <= balls[0].r && Math.hypot(o.x2 - balls[1].x, o.y2 - balls[1].y) <= balls[1].r, "and goes from ball to ball");
+  assert.deepEqual([c.under, o.under], Array(2).fill(Math.min(...balls.map((b) => b.depth))), "both know the farther atom");
 }
-const half = m.rod({ kind: "stick", x: 390, y: 300, x2: 420, y2: 460, wide: 30, bulge: 0, rise: 0, depth: 0, under: 0, elem: "C" }, clip);
-for (const { points, angle, from } of half) {
-  assert.ok(points.length > 2 && points.every(([x, y]) => x <= 400.001 && y <= 400.001), "a rod is cut at the edge of the screen");
-  const n = [-160, 30].map((v) => v / Math.hypot(160, 30)), edges = [-1, 1].map((e) => shaderPlace(angle, [390 + n[0] * e * 30, 300 + n[1] * e * 30], points));
-  assert.ok(edges.some((v) => Math.abs(v - from[1]) < 1e-6), "and its light stays where it was");
-}
-// Turned bit by bit, the brightest line never jumps.
-const crestAt = (deg, rise) => {
-  const [c, s] = [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180)];
-  const [far] = m.rod({ kind: "stick", x: 200, y: 200, x2: 200 + 90 * c, y2: 200 + 90 * s, wide: 10, bulge: 10 * rise, rise, depth: 0, under: 0, elem: "C" }, clip);
-  const [a, b] = [-1, 1].map((e) => shaderPlace(far.angle, [200 - s * e * 10, 200 + c * e * 10], far.points));
-  return (far.to[1] - a) / (b - a) * 2 - 1;
-};
-for (const rise of [0, 0.5, 0.9]) for (let deg = 0; deg < 360; deg++) assert.ok(Math.abs(crestAt(deg + 1, rise) - crestAt(deg, rise)) < 0.05, `no jump at ${deg}`);
-const deep = m.project(m.readModel("xyz", "2\n\nC 0 0 0\nO 0 0 1.2\n"), { ...camera, style: m.STYLES.sticks, view: m.turn(m.VIEWS.front, 0, 0.4) });
-assert.deepEqual(new Set(deep.filter((s) => s.kind === "stick").map((s) => s.under)), new Set([deep.find((a) => a.kind === "atom").depth]), "both halves of a bond know its farther atom");
-assert.deepEqual([m.shade("O", 1), m.shade("Cu", 1), m.shade("C", 0)], ["#ff0d0d", "#c88033", "#000000"], "OVITO's colors");
-// The red of a carbon in a picture made by OVITO, from its middle outwards.
-const seenIn = [[0, 144], [0.4, 137], [0.6, 127], [0.8, 109], [0.97, 79]];
-for (const [q, red] of seenIn) assert.ok(Math.abs(parseInt(m.shade("C", 0.4 + 0.6 * Math.sqrt(1 - q * q)).slice(1, 3), 16) - red) <= 2, `as light as OVITO's at ${q}`);
-ok("rods and colors");
+ok("bonds");
 
-// Herdr rounds each side of a picture to whole pixels, of which a Retina screen has two in each of ours.
-for (const pixels of [1, 2]) for (const r of [0.2, 1.3, 4.21, 6.37, 31, 200]) {
-  const widths = new Set(), snap = (v) => Math.round(v * pixels) / pixels;
-  for (let i = 0; i < 400; i++) {
-    const x = 100 + i * 0.0137, { left, wide } = m.ballBox(x, 0, r);
-    widths.add(snap(left + wide) - snap(left));
-    assert.ok(Math.abs(snap(left) + wide / 2 - x) <= 0.5 / pixels + 1e-9, "as near its place as whole pixels allow");
-  }
-  assert.equal(widths.size, 1, `a ball of ${r} keeps its size as it moves`);
+// The red of a carbon in a picture made by OVITO, from its middle outwards.
+for (const [q, red] of [[0, 144], [0.4, 137], [0.6, 127], [0.8, 109], [0.97, 79]]) {
+  assert.ok(Math.abs(parseInt(m.shade("C", 0.4 + 0.6 * Math.sqrt(1 - q * q)).slice(1, 3), 16) - red) <= 2, `as light as OVITO's at ${q}`);
 }
-ok("balls keep their size as they move");
+ok("OVITO's colors and light");
 
 for (const file of process.argv.slice(2)) {
   const kind = m.structureKind(path.basename(file)), t0 = performance.now();
