@@ -1,0 +1,279 @@
+{
+  "id": "root",
+  "type": "column",
+  "title": "Tendr",
+  "options": {
+    "pane_veil": {
+      "kind": "choice",
+      "label": "Inactive pane dimming",
+      "description": "Fade unfocused split panes so the focused pane stands out.",
+      "default": "medium",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "subtle", "label": "Subtle" },
+        { "value": "medium", "label": "Medium" },
+        { "value": "strong", "label": "Strong" }
+      ],
+      "set": {
+        "off": { "main": { "content": { "pane": { "veil": 0 } } } },
+        "subtle": { "main": { "content": { "pane": { "veil": 0.15 } } } },
+        "medium": { "main": { "content": { "pane": { "veil": 0.25 } } } },
+        "strong": { "main": { "content": { "pane": { "veil": 0.4 } } } }
+      }
+    },
+    "pane_gap": {
+      "kind": "choice",
+      "label": "Pane gap",
+      "description": "Space between split terminal panes.",
+      "default": "6",
+      "choices": [
+        { "value": "0", "label": "0" },
+        { "value": "4", "label": "4" },
+        { "value": "6", "label": "6" },
+        { "value": "10", "label": "10" }
+      ],
+      "set": {
+        "0": { "main": { "content": { "pane": { "gap": 0 } } } },
+        "4": { "main": { "content": { "pane": { "gap": 4 } } } },
+        "6": { "main": { "content": { "pane": { "gap": 6 } } } },
+        "10": { "main": { "content": { "pane": { "gap": 10 } } } }
+      }
+    },
+    "pane_focus": {
+      "kind": "choice",
+      "label": "Focus border",
+      "description": "Border drawn around the focused split pane.",
+      "default": "off",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "subtle", "label": "Subtle" },
+        { "value": "accent", "label": "Accent" }
+      ],
+      "set": {
+        "off": { "main": { "content": { "pane": { "focus": null, "focus_lone": false } } } },
+        "subtle": { "main": { "content": { "pane": { "focus": { "width": 1, "color": "muted" }, "focus_lone": true } } } },
+        "accent": { "main": { "content": { "pane": { "focus": { "width": 1, "color": "accent" }, "focus_lone": true } } } }
+      }
+    }
+  },
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    14
+  ],
+  "background": "canvas",
+  "terminal_padding": [
+    14,
+    12
+  ],
+  "children": [
+    {
+      "id": "workspace-row",
+      "type": "row",
+      "size": {
+        "weight": 1
+      },
+      "padding": [
+        0,
+        6
+      ],
+      "gap": 6,
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "size": {
+            "px": 268
+          },
+          "min": 28,
+          "max": 480,
+          "background": "canvas",
+          "resizable": false,
+          "children": [
+            {
+              "id": "brand",
+              "type": "block",
+              "size": {
+                "px": 40
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "tendr",
+                "props": {
+                  "view": "sidebar-top"
+                }
+              }
+            },
+            {
+              "id": "sidebar-body",
+              "type": "block",
+              "size": {
+                "weight": 1
+              },
+              "content": {
+                "mod": "tendr",
+                "props": {
+                  "view": "sidebar"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "work",
+          "type": "column",
+          "resizable": false,
+          "children": [
+            {
+              "id": "tabs",
+              "type": "block",
+              "size": {
+                "px": 40
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "tendr",
+                "props": {
+                  "view": "tabs"
+                }
+              }
+            },
+            {
+              "id": "work-body",
+              "type": "row",
+              "gap": 6,
+              "children": [
+                {
+                  "id": "main-surface",
+                  "type": "stack",
+                  "active": "main",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "background": "canvas",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 6,
+                          "background": "background",
+                          "lone": true,
+                          "focus_lone": false,
+                          "veil": 0.25,
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "corners": {
+                            "radii": [
+                              11,
+                              11,
+                              11,
+                              11
+                            ],
+                            "outside": "canvas"
+                          },
+                          "header": {
+                            "content": {
+                              "mod": "tendr",
+                              "props": {
+                                "view": "pane"
+                              }
+                            },
+                            "height": 30,
+                            "position": "top",
+                            "reveal": "always",
+                            "program_background": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "id": "chat-surface",
+                      "type": "block",
+                      "background": "background",
+                      "radius": 11,
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "content": {
+                        "mod": "tendr",
+                        "props": {
+                          "view": "chat"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
+                  "hidden": true,
+                  "background": "background",
+                  "corners": {
+                    "radii": [
+                      11,
+                      11,
+                      11,
+                      11
+                    ],
+                    "outside": "canvas"
+                  },
+                  "size": {
+                    "px": 368
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "children": [
+                    {
+                      "id": "panel-body",
+                      "type": "stack",
+                      "active": "files",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "tendr",
+                            "props": {
+                              "view": "files",
+                              "bare": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "changes",
+                          "type": "block",
+                          "content": {
+                            "mod": "changes",
+                            "props": {
+                              "bare": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "footer",
+      "type": "block",
+      "size": {
+        "px": 28
+      },
+      "content": {
+        "mod": "tendr",
+        "props": {
+          "view": "footer"
+        }
+      }
+    }
+  ]
+}
