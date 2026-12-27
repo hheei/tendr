@@ -1448,6 +1448,11 @@ async function main() {
     const sheet = findById((state.sheet = await picture("judy", "sheet.xyz")).render(cx), "structure-scene");
     sheet.handlers.on_size_change({ width: 400, height: 300 }, cx);
     assert.ok(paths(findById(state.sheet.render(cx), "structure-scene")) < 80, "hundreds of bonds share a few paths");
+    const drawnSheet = () => findById(state.sheet.render(cx), "structure-scene");
+    drawnSheet().handlers["on_mouse_down:right"](pointer1(10), cx);
+    drawnSheet().handlers.on_window_mouse_move(pointer1(9000), cx);
+    assert.ok(drawnSheet(), "a large structure can be moved out of sight");
+    drawnSheet().handlers["on_mouse_up:right"](pointer1(9000), cx);
     state.text = "not a structure\n";
     assert.equal(findById((await picture("judy", "POSCAR")).render(cx), "structure-scene"), null, "what cannot be read shows as text");
     state.text = water;

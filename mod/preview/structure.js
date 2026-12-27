@@ -179,7 +179,7 @@ export const structurePreviewer = {
       for (const item of all) if (item.kind === "stick") { sticks++; wide = item.wide; }
       // While it turns some come and go. The rest must not change their look for that.
       if (!drag || drag.still || sticks > 2 * counted + 100) counted = sticks;
-      if (counted <= MOST_RODS && (wide >= THICK || !sticks)) {
+      if (!sticks || (counted <= MOST_RODS && wide >= THICK)) {
         for (const item of all) {
           if (item.kind === "atom") ball(item);
           else if (item.kind === "edge") edges([item]);
