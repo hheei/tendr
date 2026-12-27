@@ -12,7 +12,8 @@ let m;
 try {
   // .mjs, as the repository has no package.json that says the files are modules
   fs.copyFileSync(`${root}/mod/vendor/3dmol-parsers.js`, `${T}/3dmol-parsers.mjs`);
-  fs.writeFileSync(`${T}/model.mjs`, fs.readFileSync(`${root}/mod/preview/structure-model.js`, "utf8").replace("../vendor/3dmol-parsers.js", "./3dmol-parsers.mjs"));
+  fs.writeFileSync(`${T}/model.mjs`, fs.readFileSync(`${root}/mod/preview/structure-model.js`, "utf8").replace("../vendor/3dmol-parsers.js", "./3dmol-parsers.mjs").replace("./elements.js", "./elements.mjs"));
+  fs.copyFileSync(`${root}/mod/preview/elements.js`, `${T}/elements.mjs`);
   m = await import(`${T}/model.mjs`);
 } finally { fs.rmSync(T, { recursive: true, force: true }); }
 
@@ -104,7 +105,7 @@ for (const [kind, text] of [["xyz", "hello\nworld\n"], ["vasp", "INCAR\nENCUT = 
 ok("what is no structure is refused");
 
 r = m.readModel("xyz", "3\n\nO 0 0 0\nO 4 0 0\nO 0 0 4\n");
-const camera = { scale: 10, x: 100, y: 100, width: 200, height: 200, bonds: true };
+const camera = { scale: 10, x: 100, y: 100, width: 200, height: 200, style: m.STYLES.spheres };
 const at = (view) => Object.fromEntries(m.project(r, { ...camera, view }).map((i, n) => [r.atoms.findIndex((_a, k) => { const p = m.project({ ...r, atoms: [r.atoms[k]], bonds: [] }, { ...camera, view })[0]; return Math.abs(p.x - i.x) + Math.abs(p.y - i.y) + Math.abs(p.depth - i.depth) < 1e-6; }), [Math.round(i.x), Math.round(i.y), n]]));
 assert.deepEqual([at(m.VIEWS.back)[1][0] < at(m.VIEWS.back)[0][0], at(m.VIEWS.back)[2][1] < at(m.VIEWS.back)[0][1]], [true, true], "from +y: x to the left, z up");
 assert.deepEqual([at(m.VIEWS.top)[1][0] > at(m.VIEWS.top)[0][0], at(m.VIEWS.top)[2][2]], [true, 2], "from +z: x to the right, the highest drawn last");
@@ -121,11 +122,47 @@ for (const v of [view, ...Object.values(m.VIEWS)]) {
   const [a, b, c] = v; // right-handed, or the structure would show mirrored
   assert.equal(Math.round(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c)), 1);
 }
-const near = { atoms: [{ elem: "O", at: [1, 0, 0], radius: 1 }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
+const near = { atoms: [{ elem: "O", at: [1, 0, 0] }], bonds: [], edges: [], center: [0, 0, 0], reach: 2 };
 const [before] = m.project(near, { ...camera, view: m.VIEWS.right }), [after] = m.project(near, { ...camera, view: m.turn(m.VIEWS.right, 0.1, 0.1) });
 assert.ok(after.x > before.x && after.y > before.y, "the near side follows the pointer");
 assert.equal(m.project(near, { ...camera, view: m.VIEWS.top, x: -50 }).length, 0, "what is outside is left out");
 ok("the view");
+
+// Rods: from ball to ball, and shaded across, by the way GPUI's shader places a color.
+const pair = m.readModel("xyz", "2\n\nC 0 0 0\nO 1.2 0 0\n");
+assert.equal(pair.bonds.length, 1);
+assert.equal(m.project(pair, { ...camera, view: m.VIEWS.top }).length, 2, "OVITO's own look has no bonds");
+const clip = { width: 400, height: 400 };
+const shaderPlace = (angle, [x, y], points) => {
+  const [xs, ys] = [0, 1].map((i) => points.map((p) => p[i]));
+  const [x0, y0] = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys))];
+  const w = Math.min(clip.width, Math.max(...xs)) - x0, h = Math.min(clip.height, Math.max(...ys)) - y0;
+  let dx = Math.cos((angle - 90) * Math.PI / 180), dy = Math.sin((angle - 90) * Math.PI / 180);
+  if (w > h) dy *= h / w; else dx *= w / h;
+  const t = ((x - x0 - w / 2) * dx + (y - y0 - h / 2) * dy) / Math.hypot(dx, dy);
+  return Math.abs(dx) > Math.abs(dy) ? t / w + 0.5 : t / h + 0.5;
+};
+for (let i = 0; i < 24; i++) {
+  const seen = m.project(pair, { scale: 100, x: 200, y: 200, ...clip, style: m.STYLES.sticks, view: m.turn(m.VIEWS.front, i * 0.27, i % 5 * 0.3) });
+  const sticks = seen.filter((s) => s.kind === "stick"), ball = Object.fromEntries(seen.filter((s) => s.kind === "atom").map((s) => [s.elem, s]));
+  assert.deepEqual(sticks.map((s) => s.elem).sort(), ["C", "O"], "each half has the color of its atom");
+  assert.ok(Math.hypot(sticks[0].x2 - sticks[1].x, sticks[0].y2 - sticks[1].y) < 1e-6, "the halves meet, the far one first");
+  assert.ok(Math.hypot(sticks[0].x - ball[sticks[0].elem].x, sticks[0].y - ball[sticks[0].elem].y) <= ball[sticks[0].elem].r, "a rod begins on its ball");
+  for (const s of sticks) {
+    const shapes = m.rod(s, clip), long = Math.hypot(s.x2 - s.x, s.y2 - s.y);
+    if (long < 0.5) continue;
+    let [nx, ny] = [-(s.y2 - s.y) / long, (s.x2 - s.x) / long];
+    if (-0.6 * nx - 0.8 * ny < 0) [nx, ny] = [-nx, -ny];
+    for (const { points, angle, from, to } of shapes) {
+      assert.ok(from[1] < to[1]);
+      const crest = [0, 0.7].map((f) => shaderPlace(angle, [s.x + (s.x2 - s.x) * f + nx * 0.35 * s.wide, s.y + (s.y2 - s.y) * f + ny * 0.35 * s.wide], points));
+      const lit = m.shade(s.elem, 1.3), at = from[0] === lit ? from[1] : to[1];
+      for (const c of crest) assert.ok(Math.abs(c - at) < 1e-6, "the brightest line runs along the rod");
+    }
+  }
+}
+assert.deepEqual([m.shade("O", 1), m.shade("Cu", 1), m.shade("C", 0)], ["#ff0d0d", "#c88033", "#000000"], "OVITO's colors");
+ok("rods and colors");
 
 for (const file of process.argv.slice(2)) {
   const kind = m.structureKind(path.basename(file)), t0 = performance.now();

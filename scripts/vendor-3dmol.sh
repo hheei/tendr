@@ -18,11 +18,8 @@ import { PDB } from "3dmol/src/parsers/PDB";
 import { SDF } from "3dmol/src/parsers/SDF";
 import { VASP } from "3dmol/src/parsers/VASP";
 import { XYZ } from "3dmol/src/parsers/XYZ";
-import { elementColors } from "3dmol/src/colors";
-export { bondLength } from "3dmol/src/parsers/utils/bondLength";
 export { conversionMatrix3 } from "3dmol/src/WebGL/math/utils/conversionMatrix3";
 export const parsers = { cif: CIF, cube: CUBE, gro: GRO, lammpstrj: LAMMPSTRJ, mol2: MOL2, pdb: PDB, sdf: SDF, vasp: VASP, xyz: XYZ };
-export const elementColor = elementColors.Jmol;
 TS
 cat >build.mjs <<'JS'
 import { build } from "esbuild";

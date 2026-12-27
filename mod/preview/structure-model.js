@@ -1,15 +1,19 @@
 // @ts-check
 // From the text of a structure file to atoms, bonds and cell, and from there to places on the screen.
 // The formats are read by 3Dmol.js (mod/vendor); nothing here draws.
-import { bondLength, conversionMatrix3, elementColor, parsers } from "../vendor/3dmol-parsers.js";
+import { conversionMatrix3, parsers } from "../vendor/3dmol-parsers.js";
+import { elementLook } from "./elements.js";
 
 /**
  * @typedef {[number, number, number]} Vec
- * @typedef {{ elem: string, at: Vec, radius: number }} Atom
+ * @typedef {{ elem: string, at: Vec }} Atom
  * @typedef {{ atoms: Atom[], bonds: [number, number][], edges: [Vec, Vec][], center: Vec, reach: number }} Model
  * `edges` are those of the cell; everything lies within `reach` of `center`.
- * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, elem: string }
- *   | { kind: "bond" | "edge", x: number, y: number, x2: number, y2: number, depth: number }} Item
+ * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, elem: string, index: number }
+ *   | Stick | { kind: "edge", x: number, y: number, x2: number, y2: number, depth: number }} Item
+ * @typedef {{ kind: "stick", x: number, y: number, x2: number, y2: number, wide: number, bulge: number, depth: number, elem: string }} Stick
+ * Half a bond, in the color of its atom, from the end farther from the viewer. `wide` is half its width;
+ * that end is seen as an arc, `bulge` high.
  */
 
 const STRUCTURES = /** @type {const} */ ([
@@ -128,7 +132,7 @@ export function readModel(kind, frame) {
     if (!kept.has(key)) {
       kept.set(key, atoms.length);
       const elem = String(a.elem ?? "X");
-      atoms.push({ elem, at: [a.x, a.y, a.z], radius: 0.2 + 0.3 * bondLength(elem) });
+      atoms.push({ elem, at: [a.x, a.y, a.z] });
     }
     index[i] = kept.get(key);
   });
@@ -190,12 +194,19 @@ export function turn([right, up, out], dx, dy) {
   return [[c, s, 0], [-s * sa, c * sa, ca], [s * ca, -c * ca, sa]];
 }
 
+/** Both use OVITO's radii; `balls` times the radius, and half the width of a bond in Å, 0 for none.
+ *  @type {Record<"sticks" | "spheres", { balls: number, bond: number }>} */
+export const STYLES = {
+  sticks: { balls: 0.45, bond: 0.13 },
+  spheres: { balls: 1, bond: 0 },
+};
+
 /** Where everything is on the screen, the farthest first.
  *  @param {Model} model
- *  @param {{ view: Vec[], scale: number, x: number, y: number, width: number, height: number, bonds: boolean }} camera
- *  `scale` in pixels per Å; `x`, `y` is where the center goes. @returns {Item[]} */
-export function project(model, { view: [right, up, out], scale, x, y, width, height, bonds }) {
-  const [c0, c1, c2] = model.center;
+ *  @param {{ view: Vec[], scale: number, x: number, y: number, width: number, height: number, center?: Vec, style: { balls: number, bond: number } }} camera
+ *  `scale` in pixels per Å; `x`, `y` is where the center goes, the model's own if there is no other. @returns {Item[]} */
+export function project(model, { view: [right, up, out], scale, x, y, width, height, center = model.center, style }) {
+  const [c0, c1, c2] = center;
   const put = (p) => {
     const a = p[0] - c0, b = p[1] - c1, c = p[2] - c2;
     return [
@@ -205,31 +216,99 @@ export function project(model, { view: [right, up, out], scale, x, y, width, hei
     ];
   };
   const items = /** @type {Item[]} */ ([]);
+  const size = (i) => elementLook(model.atoms[i].elem).radius * style.balls;
   const places = model.atoms.map((a) => put(a.at));
   model.atoms.forEach((a, i) => {
-    const [px, py, depth] = places[i], r = a.radius * scale;
-    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth, elem: a.elem });
+    const [px, py, depth] = places[i], r = size(i) * scale;
+    if (px + r > 0 && px - r < width && py + r > 0 && py - r < height) items.push({ kind: "atom", x: px, y: py, r, depth, elem: a.elem, index: i });
   });
-  const line = (kind, a, b) => {
-    if (Math.max(a[0], b[0]) < 0 || Math.min(a[0], b[0]) > width || Math.max(a[1], b[1]) < 0 || Math.min(a[1], b[1]) > height) return;
-    items.push({ kind, x: a[0], y: a[1], x2: b[0], y2: b[1], depth: (a[2] + b[2]) / 2 });
-  };
-  if (bonds) {
+  const outside = (a, b, wide) => Math.max(a[0], b[0]) < -wide || Math.min(a[0], b[0]) > width + wide
+    || Math.max(a[1], b[1]) < -wide || Math.min(a[1], b[1]) > height + wide;
+  if (style.bond) {
+    const wide = style.bond * scale;
     for (const [p, q] of model.bonds) {
-      // From surface to surface: a bond is sorted by its middle, and would show on top of the farther atom.
-      const a = places[p], b = places[q];
-      const length = Math.hypot(a[0] - b[0], a[1] - b[1], (a[2] - b[2]) * scale) / scale;
-      const [s, e] = [model.atoms[p].radius * 0.9 / length, 1 - model.atoms[q].radius * 0.9 / length];
-      if (s < e) line("bond", a.map((v, i) => v + (b[i] - v) * s), a.map((v, i) => v + (b[i] - v) * e));
+      const [far, near] = places[p][2] <= places[q][2] ? [p, q] : [q, p];
+      const a = places[far], b = places[near];
+      if (outside(a, b, wide)) continue;
+      const rise = b[2] - a[2], length = Math.hypot(a[0] - b[0], a[1] - b[1], rise * scale) / scale;
+      // It begins where it leaves the far ball; the near ball hides the other end.
+      const begin = Math.sqrt(Math.max(0, size(far) ** 2 - style.bond ** 2)) / length;
+      const end = 1 - Math.sqrt(Math.max(0, size(near) ** 2 - style.bond ** 2)) / length;
+      if (begin >= end) continue;
+      const at = (f) => a.map((v, i) => v + (b[i] - v) * f), middle = (begin + end) / 2;
+      for (const [from, to, atom] of /** @type {[number[], number[], number][]} */ ([[at(begin), at(middle), far], [at(middle), at(end), near]])) {
+        items.push({
+          kind: "stick", x: from[0], y: from[1], x2: to[0], y2: to[1], depth: (from[2] + to[2]) / 2,
+          wide, bulge: wide * rise / length, elem: model.atoms[atom].elem,
+        });
+      }
     }
   }
-  for (const [a, b] of model.edges) line("edge", put(a), put(b));
+  for (const edge of model.edges) {
+    const a = put(edge[0]), b = put(edge[1]);
+    if (!outside(a, b, 0)) items.push({ kind: "edge", x: a[0], y: a[1], x2: b[0], y2: b[1], depth: (a[2] + b[2]) / 2 });
+  }
   return items.sort((a, b) => a.depth - b.depth);
 }
 
-/** A ball in the color of an element, as an SVG. @param {string} elem */
-export function ballSvg(elem) {
-  const color = Number(elementColor[elem] ?? 0xff69b4);
-  const shade = (f) => `rgb(${[16, 8, 0].map((s) => Math.round(((color >> s) & 255) * f)).join()})`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><radialGradient id="g" cx=".36" cy=".32" r=".72"><stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="${shade(1)}"/><stop offset="1" stop-color="${shade(0.35)}"/></radialGradient></defs><circle cx="64" cy="64" r="63" fill="url(#g)"/></svg>`;
+/** `light` 1 is the color itself, 0 black, 2 white. @param {string} elem @param {number} light @returns {`#${string}`} */
+export function shade(elem, light) {
+  const { color } = elementLook(elem);
+  const part = (shift) => {
+    const v = (color >> shift) & 255;
+    return Math.round(light <= 1 ? v * light : v + (255 - v) * (light - 1)).toString(16).padStart(2, "0");
+  };
+  return `#${part(16)}${part(8)}${part(0)}`;
 }
+
+/** @typedef {[`#${string}`, number]} Stop
+ * @typedef {{ points: [number, number][], angle: number, from: Stop, to: Stop }} Shape
+ *  An outline and what fills it: `angle` in degrees and two colors with their places, as `Background` wants them. */
+
+/** A stick as a round rod, lit from the upper left like the balls: its whole outline, bright to dark away from
+ *  the light, and over it the edge on the side of the light, which is darker again.
+ *  @param {Stick} stick @param {{ width: number, height: number }} box what Herdr clips to @returns {Shape[]} */
+export function rod({ x, y, x2, y2, wide, bulge, elem }, box) {
+  const length = Math.hypot(x2 - x, y2 - y);
+  if (length < 0.5) return [];
+  const [ux, uy] = [(x2 - x) / length, (y2 - y) / length];
+  const side = 0.6 * uy - 0.8 * ux > 0 ? 1 : -1; // so that n points to the light
+  const [nx, ny] = [-uy * side, ux * side];
+  const outline = (low) => {
+    const points = /** @type {[number, number][]} */ ([]);
+    for (let i = 0; i <= 6; i++) {
+      const turned = low + (Math.PI / 2 - low) * i / 6, s = wide * Math.sin(turned), back = bulge * Math.cos(turned);
+      points.push([x + nx * s - ux * back, y + ny * s - uy * back]);
+    }
+    const s = wide * Math.sin(low);
+    points.push([x2 + nx * wide, y2 + ny * wide], [x2 + nx * s, y2 + ny * s]);
+    return points;
+  };
+  const crest = 0.35, lit = shade(elem, 1.3);
+  const fill = (low, dark, at) => {
+    const points = outline(low);
+    const place = across(points, nx, ny, box), middle = x * nx + y * ny;
+    return { points, angle: place.angle, from: /** @type {Stop} */ ([dark, place.at(middle + at * wide)]),
+      to: /** @type {Stop} */ ([lit, place.at(middle + crest * wide)]) };
+  };
+  return [fill(-Math.PI / 2, shade(elem, 0.35), -1), fill(Math.asin(crest), shade(elem, 0.7), 1)]
+    .map((shape) => (shape.from[1] <= shape.to[1] ? shape : { ...shape, angle: (shape.angle + 180) % 360, from: [shape.from[0], 1 - shape.from[1]], to: [shape.to[0], 1 - shape.to[1]] }));
+}
+
+/** GPUI measures a gradient on the box around the shape, after squeezing its direction to the form of that box.
+ *  This undoes it: the angle for a gradient that really runs along (nx, ny), and where on it a line at
+ *  distance d (d = x·nx + y·ny) is. */
+function across(points, nx, ny, box) {
+  const span = (i, most) => {
+    const all = points.map((p) => p[i]);
+    const low = Math.max(0, Math.min(...all)), high = Math.min(most, Math.max(...all));
+    return [(low + high) / 2, Math.max(0.01, high - low)];
+  };
+  const [cx, w] = span(0, box.width), [cy, h] = span(1, box.height);
+  const angle = (w > h ? Math.atan2(ny * w / h, nx) : Math.atan2(ny, nx * h / w)) * 180 / Math.PI + 90;
+  const size = Math.abs(nx) > Math.abs(ny) ? w : h;
+  return { angle: (angle + 360) % 360, at: (d) => (d - cx * nx - cy * ny) / size + 0.5 };
+}
+
+/** A ball in the color of an element, as an SVG. @param {string} elem */
+export const ballSvg = (elem) => `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><defs><radialGradient id="g" cx=".36" cy=".32" r=".72"><stop offset="0" stop-color="${shade(elem, 1.65)}"/><stop offset=".3" stop-color="${shade(elem, 1)}"/><stop offset=".7" stop-color="${shade(elem, 0.75)}"/><stop offset="1" stop-color="${shade(elem, 0.35)}"/></radialGradient></defs><circle cx="64" cy="64" r="63" fill="url(#g)"/></svg>`;

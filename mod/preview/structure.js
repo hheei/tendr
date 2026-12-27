@@ -1,20 +1,21 @@
 // @ts-check
 // Atoms: turn by dragging, move with Shift or the right button, zoom with the wheel or a pinch. A
-// trajectory has a slider.
+// trajectory has a slider. A double click on an atom makes it the one everything turns around.
 // Herdr has no 3D, so the atoms are pictures of balls laid over each other, the farthest first.
 import { Background, PathBuilder, div, image, svg } from "gpui-kit";
 import { Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack, h_flex, v_flex } from "gpui-base";
-import { exec, theme } from "herdr";
+import { closeOverlay, exec, theme } from "herdr";
 import { readTextHead } from "../lib/hosts.js";
-import { getTendrPrefs } from "../lib/prefs.js";
+import { openPointerPopup } from "../lib/popup.js";
+import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { PreviewError } from "./error.js";
 import { scratchName } from "./scratch.js";
-import { VIEWS, ballSvg, project, readModel, splitFrames, structureKind, turn } from "./structure-model.js";
+import { STYLES, VIEWS, ballSvg, project, readModel, rod, shade, splitFrames, structureKind, turn } from "./structure-model.js";
 
 const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
 const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
 const MOST_ATOMS = 8000; // more turn too slowly
-const MOST_LINES_MOVING = 700; // more bonds are left out while the pointer drags
+const MOST_BONDS_MOVING = 700; // more are left out while the pointer drags
 const AXES = /** @type {const} */ ([["x", "#ef4444"], ["y", "#22b455"], ["z", "#3b82f6"]]);
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
 
@@ -62,8 +63,9 @@ export const structurePreviewer = {
 
     let view = VIEWS.start, zoom = 1, moved = { x: 0, y: 0 }, size = { width: 0, height: 0 };
     let choosing = false; // the list of views is open
-    let drag = /** @type {{ x: number, y: number, moves: boolean } | null} */ (null);
-    const look = (next, cx) => { view = next; zoom = 1; moved = { x: 0, y: 0 }; cx.notify(); };
+    let drag = /** @type {{ x: number, y: number, moves: boolean, still: boolean } | null} */ (null);
+    let pivot = /** @type {import("./structure-model.js").Vec | null} */ (null); // null: the middle
+    const look = (next, cx) => { if (next === VIEWS.start) pivot = null; view = next; zoom = 1; moved = { x: 0, y: 0 }; cx.notify(); };
     const below = frames.length > 1 ? 52 : 0; // kept free for the timeline
     const zoomBy = (factor, at, cx) => {
       const next = Math.min(40, Math.max(0.2, zoom * factor));
@@ -76,9 +78,14 @@ export const structurePreviewer = {
     const grab = (moves) => (e, cx) => {
       cx.stop_propagation();
       choosing = false;
-      if (e.click_count === 2) return look(VIEWS.start, cx);
-      drag = { x: e.position.x, y: e.position.y, moves: moves || Boolean(e.modifiers?.shift) };
+      if (e.click_count === 2 && !moves) turnAround(e.local_position);
+      drag = { x: e.position.x, y: e.position.y, moves: moves || Boolean(e.modifiers?.shift), still: true };
       cx.notify();
+    };
+    const menu = (e, cx) => {
+      const clicked = drag?.still;
+      drop(e, cx);
+      if (clicked) openPointerPopup({ mod: "tendr", width: 176, height: 78, props: { view: "structure-menu" } }, e);
     };
     const drop = (_e, cx) => { if (drag) { drag = null; cx.notify(); } };
     const timeline = frames.length > 1 ? SliderState.new({ min: 1, max: frames.length, step: 1, value: 1 }) : null;
@@ -107,19 +114,41 @@ export const structurePreviewer = {
       timeline.on("change", (value, cx) => go(Math.round(Number(value)) - 1, cx));
     }
 
+    const scaleNow = () => 0.47 * Math.min(size.width, size.height - below) / model.reach * zoom;
+    const items = (style) => project(model, {
+      view, scale: scaleNow(), x: size.width / 2 + moved.x, y: (size.height - below) / 2 + moved.y, ...size, center: pivot ?? model.center, style,
+    });
+    /** The atom under the pointer becomes what everything turns around, or the middle again where there is none.
+     *  Nothing moves on the screen. */
+    const turnAround = (at) => {
+      if (!at) return;
+      const hit = items(STYLES[getTendrPrefs().structureStyle]).reverse()
+        .find((item) => item.kind === "atom" && Math.hypot(item.x - at.x, item.y - at.y) <= item.r);
+      const from = pivot ?? model.center;
+      pivot = hit?.kind === "atom" ? model.atoms[hit.index].at : null;
+      const by = (pivot ?? model.center).map((v, i) => v - from[i]);
+      const along = (axis) => scaleNow() * (axis[0] * by[0] + axis[1] * by[1] + axis[2] * by[2]);
+      moved = { x: moved.x + along(view[0]), y: moved.y - along(view[1]) };
+    };
+
     const scene = (t) => {
       const { width, height } = size;
       if (!width || !height) return [];
-      const scale = 0.47 * Math.min(width, height - below) / model.reach * zoom;
-      const line = (item, thick, color) => div().absolute().left(0).top(0).size_full()
-        .child(globalThis.window.paint_path(PathBuilder.stroke(thick).move_to(item.x, item.y).line_to(item.x2, item.y2).build(), Background.solid(color)).size_full());
-      return project(model, {
-        view, scale, x: width / 2 + moved.x, y: (height - below) / 2 + moved.y, width, height,
-        bonds: !drag || model.bonds.length <= MOST_LINES_MOVING,
-      }).map((item) => {
-        if (item.kind === "atom") return image(balls.get(item.elem)).absolute().left(item.x - item.r).top(item.y - item.r).w(2 * item.r).h(2 * item.r);
-        return item.kind === "bond" ? line(item, Math.max(1.5, 0.2 * scale), t.muted) : line(item, 1, t.dim);
+      const style = STYLES[getTendrPrefs().structureStyle];
+      const paint = (path, fill) => div().absolute().left(0).top(0).size_full().child(globalThis.window.paint_path(path.build(), fill).size_full());
+      const drawn = items(drag && model.bonds.length > MOST_BONDS_MOVING ? { ...style, bond: 0 } : style).flatMap((item) => {
+        if (item.kind === "atom") return [image(balls.get(item.elem)).absolute().left(item.x - item.r).top(item.y - item.r).w(2 * item.r).h(2 * item.r)];
+        if (item.kind === "edge") return [paint(PathBuilder.stroke(1).move_to(item.x, item.y).line_to(item.x2, item.y2), Background.solid(t.dim))];
+        // Too thin to look round.
+        if (item.wide < 1.5) return [paint(PathBuilder.stroke(2 * item.wide).move_to(item.x, item.y).line_to(item.x2, item.y2), Background.solid(shade(item.elem, 0.85)))];
+        return rod(item, size).map(({ points, angle, from, to }) => paint(PathBuilder.fill().add_polygon(points, true),
+          Background.linear_gradient(angle, Background.stop(...from), Background.stop(...to))));
       });
+      if (pivot) {
+        drawn.push(div().id("structure-pivot").absolute().left(width / 2 + moved.x - 5).top((height - below) / 2 + moved.y - 5).size(10)
+          .rounded(5).border(2).border_color(t.accent).bg(t.popover));
+      }
+      return drawn;
     };
 
     /** Which way x, y and z point, in the corner. @param {any} t @param {boolean} raised above the timeline */
@@ -199,14 +228,15 @@ export const structurePreviewer = {
           .on_mouse_down("left", grab(false))
           .on_mouse_down("right", grab(true))
           .on_mouse_down("middle", grab(true))
-          .on_mouse_up("left", drop).on_mouse_up("right", drop).on_mouse_up("middle", drop)
+          .on_mouse_up("left", drop).on_mouse_up("right", menu).on_mouse_up("middle", drop)
           .on_window_mouse_move((e, cx) => {
             if (!drag) return;
             if (!e.pressed_button) return drop(e, cx); // let go outside
             const dx = e.position.x - drag.x, dy = e.position.y - drag.y;
+            if (drag.still && Math.hypot(dx, dy) < 3) return; // a hand is never quite still
             if (drag.moves) moved = { x: moved.x + dx, y: moved.y + dy };
             else view = turn(view, dx * 0.01, dy * 0.01);
-            drag = { ...drag, x: e.position.x, y: e.position.y };
+            drag = { ...drag, x: e.position.x, y: e.position.y, still: false };
             cx.notify();
           })
           .on_scroll_wheel((e, cx) => { cx.stop_propagation(); zoomBy(Math.exp(e.delta.y * 0.004), e.local_position, cx); })
@@ -220,3 +250,17 @@ export const structurePreviewer = {
     };
   },
 };
+
+/** The right-click menu: how atoms are drawn, here and in every structure opened later. */
+export function renderStructureMenu(p) {
+  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+  const now = getTendrPrefs().structureStyle;
+  const row = (id, label) => h_flex().id(`structure-style-${id}`).h(34).px(10).gap(8).items_center().rounded(7)
+    .text_color(t.foreground).text_size(12.5).cursor_pointer().hover((s) => s.bg(t.hover))
+    .on_click(() => { setTendrPrefs({ structureStyle: id }); closeOverlay(p.overlay); })
+    .child(div().size(7).flex_none().rounded(4).when(id === now, (el) => el.bg(t.accent)))
+    .child(label);
+  return v_flex().id("structure-menu").w_full().p(5).bg(t.popover)
+    .child(row("sticks", "Ball and stick"))
+    .child(row("spheres", "Spheres (OVITO)"));
+}

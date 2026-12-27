@@ -25,6 +25,7 @@ import {
   renderChatModelOverlay,
 } from "./features/chat/overlays.js";
 import { renderSftpDirMenu, renderSftpItemMenu } from "./features/sftp/overlays.js";
+import { renderStructureMenu } from "./preview/structure.js";
 import { closePreviewDialog, initPreviewDialog, renderPreviewDialog } from "./preview/dialog.js";
 
 export default class Tendr extends View {
@@ -61,6 +62,7 @@ export default class Tendr extends View {
     const view = p.view ?? this.view ?? "pane";
     if (view === "tabs") return renderTabs(this, cx);
     if (view === "launcher-menu") return renderLauncherMenu(p);
+    if (view === "structure-menu") return renderStructureMenu(p);
     if (view === "files") return renderFiles(this, cx);
     if (view === "sftp") return renderSftp(this, cx);
     if (view === "skillshare") return renderSkillshare(this, cx);

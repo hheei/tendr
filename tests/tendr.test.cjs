@@ -268,6 +268,7 @@ const bundle = [
   "preview/error.js",
   "preview/scratch.js",
   "preview/media.js",
+  "preview/elements.js",
   "preview/structure-model.js",
   "preview/structure.js",
   "preview/text.js",
@@ -296,8 +297,8 @@ const bundle = [
 ].map((rel) => stripImportsExports(path.join(modDir, rel))).join("\n");
 
 // Third-party, with many names of its own.
-const parsers = `const { bondLength, conversionMatrix3, elementColor, parsers } = (() => {
-${fs.readFileSync(path.join(modDir, "vendor/3dmol-parsers.js"), "utf8").replace(/^export \{[\s\S]*?\};?\s*$/m, "return { bondLength, conversionMatrix3, elementColor, parsers };")}
+const parsers = `const { conversionMatrix3, parsers } = (() => {
+${fs.readFileSync(path.join(modDir, "vendor/3dmol-parsers.js"), "utf8").replace(/^export \{[\s\S]*?\};?\s*$/m, "return { conversionMatrix3, parsers };")}
 })();\n`;
 
 vm.runInNewContext(parsers + bundle + "\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs, SETTINGS_OVERLAY_KEY }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
@@ -1337,7 +1338,7 @@ async function main() {
     // Structures: in 3D or as text, and in OVITO
     box.window.paint_path = () => node("path");
     box.PathBuilder = { stroke: () => node("stroke"), fill: () => node("fill") };
-    box.Background = { solid: (c) => c };
+    box.Background = { solid: (c) => c, stop: (...a) => a, linear_gradient: (...a) => a };
     const sliders = [];
     box.SliderState = { new: (o) => { const s = { o, at: o.value, set_value: (v) => { s.at = v; }, on: (_n, f) => { s.change = f; }, release: () => { s.released = true; } }; sliders.push(s); return s; } };
     for (const part of ["Slider", "SliderTrack", "SliderIndicator", "SliderThumb"]) box[part] = { new: () => node(part) };
@@ -1348,7 +1349,30 @@ async function main() {
     const scene = () => findById(atoms.render(cx), "structure-scene");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
     const balls = () => each(scene()).filter((n) => n.kind === "image").length;
-    assert.deepEqual([balls(), each(scene()).filter((n) => n.kind === "path").length - each(findById(scene(), "structure-axes")).filter((n) => n.kind === "path").length], [3, 2], "three atoms and two bonds");
+    const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
+    const paths = (n) => each(n).filter((k) => k.kind === "path").length;
+    const bonds = () => paths(scene()) - paths(findById(scene(), "structure-axes"));
+    assert.deepEqual([balls(), bonds()], [3, 8], "three atoms, and two bonds of two halves with two shapes each");
+    calls.length = 0;
+    const rightClick = (to) => {
+      scene().handlers["on_mouse_down:right"](pointer1(10), cx);
+      if (to) scene().handlers.on_window_mouse_move(pointer1(to), cx);
+      scene().handlers["on_mouse_up:right"](pointer1(to ?? 10), cx);
+    };
+    rightClick(40);
+    rightClick(-20);
+    assert.ok(!calls.some((x) => x[0] === "overlay"), "moving with the right button opens no menu");
+    rightClick();
+    const kept = state.props;
+    state.props = { ...calls.find((x) => x[0] === "overlay")[1].props, overlay: "ov-style" };
+    const styles = new box.Tendr();
+    styles.init(state.props, cx);
+    assert.deepEqual(collectText(styles.render(cx)), ["Ball and stick", "Spheres (OVITO)"]);
+    const rows = styles.render(cx);
+    state.props = kept;
+    findById(rows, "structure-style-spheres").handlers.on_click(null, cx);
+    assert.deepEqual([balls(), bonds()], [3, 0], "spheres have no bonds");
+    findById(rows, "structure-style-sticks").handlers.on_click(null, cx);
     assert.ok(collectText(atoms.render(cx)).includes("1 / 9"));
     findById(atoms.render(cx), "structure-next").handlers.on_click(null, cx);
     await drain();
@@ -1357,7 +1381,6 @@ async function main() {
     for (const v of [4, 5, 8]) sliders[0].change(v, cx);
     await drain();
     assert.ok(collectText(atoms.render(cx)).includes("8 / 9"), "dragging the slider ends on the last step asked for");
-    const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
     scene().handlers["on_mouse_down:left"](pointer1(10), cx);
     scene().handlers.on_window_mouse_move(pointer1(60), cx);
     scene().handlers.on_window_mouse_move(pointer1(60, { pressed_button: undefined }), cx);
@@ -1375,6 +1398,14 @@ async function main() {
     scene().handlers.on_window_mouse_move(pointer1(60), cx);
     scene().handlers["on_mouse_up:left"](null, cx);
     assert.ok(collectText(atoms.render(cx)).includes("Ortho"), "a chosen view can still be turned");
+    pick("start");
+    pick("top");
+    const twice = (x, y) => scene().handlers["on_mouse_down:left"]({ ...pointer1(x), local_position: { x, y }, click_count: 2 }, cx);
+    twice(200, 150);
+    assert.ok(findById(scene(), "structure-pivot"), "a double click on an atom turns everything around it");
+    twice(10, 290);
+    assert.equal(findById(scene(), "structure-pivot"), null, "one beside the atoms ends that");
+    scene().handlers["on_mouse_up:left"](null, cx);
     pick("start");
     assert.equal(balls(), 3, "Reset brings it back");
     scene().handlers.on_scroll_wheel({ delta: { x: 0, y: 2000 }, local_position: { x: 0, y: 0 } }, cx);
