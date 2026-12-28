@@ -15,12 +15,10 @@ export const chosenIcon = (key) => /** @type {any} */ (shared(HOST_ICON_KEY))?.[
 
 function systemIcon(host) {
   const os = host ? /** @type {any} */ (shared(HOST_OS_KEY))?.[host] : window()?.platform;
-  return os === "Darwin" || os === "macos" ? "mods/tendr/icons/apple.svg"
-    : os === "Linux" || os === "linux" ? "mods/tendr/icons/linux.svg"
-    : "mods/workspace-chrome/server.svg";
+  return os === "Darwin" || os === "macos" ? "mods/tendr/icons/apple.svg" : `mods/workspace-chrome/${host ? "server" : "monitor"}.svg`;
 }
 
-/** The icon picked for a computer, else its system's. @param {any} t @param {string | null} host */
+/** The icon picked for a computer, else an apple for a Mac, a server, or a screen for this computer. @param {any} t @param {string | null} host */
 export function hostIcon(t, host) {
   const { kind, value, color } = chosenIcon(host ?? LOCAL_MACHINE_KEY);
   if (kind === "emoji") return div().w(15).flex_none().flex().justify_center().text_size(TEXT.body).child(value);
