@@ -550,16 +550,18 @@ async function main() {
   findById(expandedSidebarTree, "machine-local").handlers["on_mouse_up:left"](null, cx);
   assert.deepEqual(Array.from(preferences[box.sidebarApi.MACHINE_ORDER_KEY]), ["judy", "__local__", "ileqm"], "dragging machine header persists custom order");
 
-  assert.deepEqual(collectText(sidebarMod.render(cx)).filter((text) => ["This computer", "judy", "ileqm"].includes(text)), ["judy", "This computer", "ileqm"], "and Herdr's list is drawn in it");
-  // What Herdr's Spaces knows of a machine shows in the tab
-  sidebarMod.spaces.machines = [{ name: "sccpu", state: "needs_login" }];
-  assert.ok(findById(sidebarMod.render(cx), "machine-login-copy-sccpu"));
+  // Computers, spaces and what runs in them, and no other words
+  const prevPanes = state.panes;
+  state.spaces[2].tabs = [{ id: "j1", name: "1", active: true }, { id: "j2", name: "build", named: true }];
+  state.panes = [{ pane: "p9", tab: "j1", title: "\u2733 Fix the relaxation", program: { name: "Claude Code", agent: true, icon: "icons/claude.svg" } }];
+  sidebarMod.spaces.machines = [{ name: "judy", state: "connected" }, { name: "sccpu", state: "needs_login" }];
+  const spacesTree = findById(sidebarMod.render(cx), "tendr-spaces");
+  assert.deepEqual(Array.from(collectText(spacesTree)),
+    ["judy", "pkuepe", "Fix the relaxation", "build", "This computer", "Downloads", "ileqm", "00_zero_field", "sccpu"]);
+  findById(spacesTree, "space-tab-j2").handlers.on_click(null, cx);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["run", "tab.select", { id: "j2" }]);
   sidebarMod.spaces.machines = [];
-  // Worktrees stay where they were put
-  state.spaces[0].status = "blocked";
-  callMark = calls.length;
-  sidebarMod.render(cx);
-  assert.ok(!calls.slice(callMark).some((c) => c[1] === "space.move"));
+  state.panes = prevPanes;
 
   // GUI-ordered space shortcuts (space.select:<N>, space.next, space.prev) follow MACHINE_ORDER_KEY
   state.spaces = [

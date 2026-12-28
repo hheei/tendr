@@ -1,16 +1,17 @@
 // @ts-check
-// The Spaces tab: Herdr's Spaces as it is, with what Tendr adds to it: machines in an order of one's own
-// (by dragging their headers), shortcuts that follow that order, and a mark on a space that works or waits.
-import { div, svg } from "gpui-kit";
+// The Spaces tab: computers, their spaces, and what runs in each. Computers and spaces are put in order by
+// dragging, and the shortcuts follow that order. What it knows of the computers comes from Herdr's Spaces.
+import { div, image, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import {
-  appHome, checking, nextCommand, readTextFile, run, setShared, shared, spaces, writeTextFile,
+  appHome, checking, exec, nextCommand, panes, readTextFile, run, setShared, shared, spaces, theme, window, writeTextFile,
 } from "herdr";
+import { openPointerPopup } from "./lib/popup.js";
 // @ts-ignore build.rs puts defaults/mods/spaces/main.js here
 import HerdrSpaces from "./herdr-spaces.js";
 
 export const MACHINE_ORDER_KEY = "tendr.spaces.machineOrder";
 export const LOCAL_MACHINE_KEY = "__local__";
-const CLEAR = /** @type {import("gpui-kit").Color} */ ("#00000000");
 
 /** Convert machine name (null for local) to stable persistence key. */
 export function machineKey(machine) {
@@ -173,20 +174,40 @@ async function syncTendrSpaceKeybindings() {
   }
 }
 
-function renderStatusBadge(t, status) {
-  if (status === "working") {
-    return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
-  }
-  if (status === "blocked" || status === "done") {
-    return div().size(6).rounded_full().flex_none().bg(t[status]);
-  }
-  return null;
+function osIcon(os) {
+  return os === "Darwin" || os === "macos" ? "mods/tendr/icons/apple.svg"
+    : os === "Linux" || os === "linux" ? "mods/tendr/icons/linux.svg"
+    : "mods/workspace-chrome/server.svg";
 }
 
-/** Made with `new`, which also runs Herdr's init(). It looks at git only while `visible`. */
+/** What runs in a tab, and its name: the one it was given, else what its agent is on, else the program. */
+function tabInfo(tab) {
+  const inside = panes().filter((p) => p.tab === tab.id);
+  const pane = inside.find((p) => p.program?.agent) ?? inside[0];
+  const program = pane?.program;
+  // Agents put a mark or a spinner before their title.
+  const title = program?.agent ? pane.title?.replace(/^\p{S}+\s+/u, "") : "";
+  return { program, name: tab.named ? tab.name : title || program?.name || "Terminal" };
+}
+
+function ago(at) {
+  const minutes = Math.floor((Date.now() - at) / 60000);
+  return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
+}
+
+function tabState(t, { status, changed_at }) {
+  if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
+  if (status === "blocked" || status === "done") return div().size(6).rounded_full().flex_none().bg(t[status]);
+  return changed_at ? div().flex_none().text_size(11).text_color(t.dim).child(ago(changed_at)) : null;
+}
+
+/** Made with `new`, which also runs Herdr's init(): machines, folding, reconnecting and menus are Herdr's. */
 export class Spaces extends /** @type {any} */ (HerdrSpaces) {
   init(props, cx) {
     super.init(props, cx);
+    this.drag = null; // { kind, from, over }
+    this.hovered = null; // the machine under the pointer
+    this.os = {}; // machine -> what `uname -s` says there
     if (checking()) return;
     syncTendrSpaceKeybindings();
     cx.spawn(async (context) => {
@@ -200,63 +221,151 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     });
   }
 
-  checkNew(cx) {
-    if (this.visible) super.checkNew(cx);
+  /** Herdr's asks git about every space here; this list shows none of it. */
+  checkNew() {}
+
+  osOf(machine, connected, cx) {
+    if (!machine) return window()?.platform;
+    if (connected && !(machine in this.os)) {
+      this.os[machine] = null;
+      cx.spawn(async (context) => {
+        const result = await exec("uname", ["-s"], { on: machine, timeout: 5000 }).catch(() => null);
+        if (result?.code !== 0) return;
+        this.os[machine] = result.stdout.trim();
+        context.notify();
+      });
+    }
+    return this.os[machine];
   }
 
-  /** As they were put. Herdr's moves the worktrees of a repository together. */
-  ordered() {
-    const list = spaces();
-    this.shown = new Set(list.map((w) => w.id));
-    return list.map((w, i) => ({ w, i, g: this.git[this.at[w.id]] ?? null, tree: null }));
-  }
-
-  machineOrder(names) {
-    return orderMachineKeys(names.map(machineKey), shared(MACHINE_ORDER_KEY))
-      .map((key) => (key === LOCAL_MACHINE_KEY ? null : key));
-  }
-
-  machineHead(head, machine, t) {
-    const key = machineKey(machine);
-    const { from, over } = this.drag ?? {};
-    return head.relative()
-      .when(Boolean(from) && over === key && from !== key, (el) => el.child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)))
-      .on_mouse_down("left", () => { this.drag = { from: key, over: key }; })
+  /** Click, or drag onto another of the same `kind`. `index` is its place, for the side the line is drawn on. */
+  grip(el, t, { kind, key, index, click, drop }) {
+    const drag = this.drag?.kind === kind ? this.drag : null;
+    return el.relative()
+      .when(Boolean(drag) && drag?.over === key && drag?.from !== key, (row) => {
+        const line = div().absolute().left(0).right(0).h(2).bg(t.accent);
+        return row.child(drag.index < index ? line.bottom(0) : line.top(0));
+      })
+      .on_mouse_down("left", () => { this.drag = { kind, from: key, over: key, index }; })
       .on_mouse_move((_e, cx) => {
-        if (!this.drag || this.drag.over === key) return;
+        if (this.drag?.kind !== kind || this.drag.over === key) return;
         this.drag.over = key;
         cx.notify();
       })
       .on_mouse_up("left", (_e, cx) => {
-        const { drag } = this;
+        const from = this.drag?.kind === kind ? this.drag.from : null;
         this.drag = null;
-        if (!drag || drag.from === key) return; // a click, which folds
-        const { machineKeys } = orderedSpaces(spaces(), this.machines, shared(MACHINE_ORDER_KEY));
-        setShared(MACHINE_ORDER_KEY, reorderMachineKeys(machineKeys, drag.from, key));
+        if (from === key) click();
+        else if (from !== null) drop(from);
         cx.notify();
       });
   }
 
-  row(item, t) {
-    const badge = renderStatusBadge(t, item.w.status);
-    const row = super.row(item, t);
-    return badge ? row.pr(26).child(div().absolute().right(9).top(0).bottom(0).flex().items_center().child(badge)) : row;
-  }
-
-  /** Numbered as the shortcuts count. */
-  compact(item, t) {
-    const { spaces: list } = orderedSpaces(spaces(), this.machines, shared(MACHINE_ORDER_KEY));
-    return super.compact({ ...item, i: list.findIndex((w) => w.id === item.w.id) }, t);
-  }
-
-  renderList(folded) {
-    // Herdr's has its own background and side margins; the sidebar has them already.
-    return div().flex_1().min_h(0).mx(folded ? 0 : -8)
-      .on_window_mouse_move((e, cx) => {
-        if (e.pressed_button === "left" || (!this.drag && this.pressed === null)) return;
-        this.drag = this.pressed = null;
-        cx.notify();
+  machineRow(machine, index, keys, t, cx) {
+    const key = machineKey(machine);
+    const info = this.machines.find((m) => m.name === machine) ?? this.reconnecting[machine]?.machine;
+    const connected = !machine || info?.state === "connected";
+    const rebuilt = this.rebuilt(info) || Boolean(this.reconnecting[machine]);
+    const asks = rebuilt || info?.state === "needs_login";
+    const row = h_flex().id(`machine-${machine ?? "local"}`).h(32).flex_none().px(8).gap(9).items_center().rounded(8).cursor_pointer()
+      .on_hover((hovered, context) => {
+        if (hovered) this.hovered = key;
+        else if (this.hovered === key) this.hovered = null;
+        context.notify();
       })
-      .child(this.render().bg(CLEAR));
+      .child(svg(osIcon(this.osOf(machine, connected, cx))).size(15).flex_none().text_color(t.foreground))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(machine ?? "This computer"))
+      .when(connected && this.hovered === key, (el) => el.child(
+        div().id(`machine-add-${machine ?? "local"}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+          .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("New space")
+          .on_mouse_down("left", (_e, context) => context.stop_propagation())
+          .on_click(() => run("space.new", { machine: machine ?? "" }))
+          .child(svg("mods/workspace-chrome/plus.svg").size(13)),
+      ))
+      .when(Boolean(machine), (el) => el.child(
+        div().id(`machine-state-${machine}`).size(20).mr(-6).flex_none().flex().items_center().justify_center()
+          .tooltip(rebuilt ? "Rebuilt or replaced. Click to connect to the new one." : (info?.state ?? "asleep").replace(/_/g, " "))
+          .on_mouse_down("left", (_e, context) => context.stop_propagation())
+          .on_click((_e, context) => (rebuilt ? this.reconnect(info, context) : run("app.settings", { section: "machines" })))
+          .child(div().size(7).rounded_full().bg(connected ? t.ansi2 : asks ? t.blocked : t.dim)),
+      ));
+    return this.grip(row, t, {
+      kind: "machine", key, index,
+      click: () => {
+        if (!this.folded.delete(machine)) this.folded.add(machine);
+        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+      },
+      drop: (from) => setShared(MACHINE_ORDER_KEY, reorderMachineKeys(keys, from, key)),
+    });
+  }
+
+  spaceRow(space, index, t) {
+    const row = h_flex().id(`space-${space.id}`).h(30).flex_none().px(8).gap(9).items_center().rounded(8).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_mouse_down("right", () => this.menu(space))
+      .child(svg("mods/workspace-chrome/folder.svg").size(15).flex_none().text_color(t.ansi5))
+      .child(div().flex_1().min_w(0).truncate().child(space.name));
+    return this.grip(row, t, {
+      kind: `space:${machineKey(space.machine)}`, key: space.id, index,
+      click: () => run("space.select", { id: space.id }),
+      drop: (from) => run("space.move", { id: from, index: spaces().findIndex((s) => s.id === space.id) + 1 }),
+    });
+  }
+
+  tabRow(space, tab, t) {
+    const on = space.active && tab.active;
+    const { program, name } = tabInfo(tab);
+    const icon = program?.icon ?? "mods/workspace-chrome/terminal.svg";
+    const state = tabState(t, tab);
+    return h_flex().id(`space-tab-${tab.id}`).h(30).flex_none().pl(32).pr(8).gap(9).items_center().rounded(8).cursor_pointer()
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click(() => run("tab.select", { id: tab.id }))
+      .on_mouse_down("right", (e) => openPointerPopup({ mod: "menu", width: 200, props: { tab: "tab", target: { id: tab.id, space: space.id } } }, e))
+      .child(program?.icon && !program.tint ? image(icon).size(14).flex_none() : svg(icon).size(14).flex_none().text_color(t.muted))
+      .child(div().flex_1().min_w(0).truncate().child(name))
+      .when(Boolean(state), (el) => el.child(state));
+  }
+
+  renderList(folded, cx) {
+    const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+    const known = [...this.machines, ...Object.keys(this.reconnecting).map((name) => ({ name }))];
+    const { machineKeys, spaces: list } = orderedSpaces(spaces(), known, shared(MACHINE_ORDER_KEY));
+    const rows = [];
+    let at = -1; // the active row's place in the list
+    machineKeys.forEach((key, n) => {
+      const machine = key === LOCAL_MACHINE_KEY ? null : key;
+      if (folded && !list.some((s) => machineKey(s.machine) === key)) return;
+      if (rows.length > 0) rows.push(div().h(1).my(6).flex_none().bg(t.border));
+      if (!folded) rows.push(this.machineRow(machine, n, machineKeys, t, cx));
+      if (!folded && this.folded.has(machine)) return;
+      list.forEach((space, i) => {
+        if (machineKey(space.machine) !== key) return;
+        if (space.active) at = rows.length;
+        if (folded) { // the numbers of the shortcuts
+          rows.push(this.compact({ w: space, i }, t));
+          return;
+        }
+        rows.push(this.spaceRow(space, i, t));
+        for (const tab of space.tabs) {
+          if (tab.settled && !tab.active) continue;
+          if (space.active && tab.active) at = rows.length;
+          rows.push(this.tabRow(space, tab, t));
+        }
+      });
+    });
+    const active = list.find((s) => s.active);
+    const shown = `${active?.id} ${active?.tabs.find((tab) => tab.active)?.id} ${at}`;
+    if (shown !== this.revealed) {
+      this.revealed = shown;
+      if (at >= 0) this.scroll.scroll_to_item(at);
+    }
+    return v_flex().id("tendr-spaces").flex_1().min_h(0).gap(1).pb(8).overflow_y_scrollbar().track_scroll(this.scroll)
+      .on_window_mouse_move((e, context) => {
+        if (e.pressed_button === "left" || !this.drag) return;
+        this.drag = null;
+        context.notify();
+      })
+      .children(rows);
   }
 }

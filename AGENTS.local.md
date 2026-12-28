@@ -27,7 +27,6 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `assets/tendr/`, `defaults/frame/welcome/herdr.png` | the icon; `scripts/tendr-icons <1024px.png>` redraws every size |
 | `defaults/frame/welcome`, `palette` | the few strings that name the app or its folder |
 | `build.rs`, `src/mods/render_tests.rs` | Settings: Herdr's window stays as it is and is packed as `herdr.js`; `plugins/settings/` extends it (see `window.js`). Herdr's tests of it run on Herdr's own. Herdr's Changes and Spaces are copied into the Tendr mod as `herdr-*.js`, which `plugins/changes.js` and `spaces.js` extend |
-| `defaults/mods/spaces/main.js` (`machineOrder`, `machineHead`) | two hooks that `plugins/spaces.js` overrides |
 | `src/brand.rs`, `settings.rs`, `window.rs`, `window/titlebar.rs` | glass: a root `background` such as `canvas@60` tints the system material behind the window (macOS); the shadow `"rim"` draws a pane's edge inside it (layout nodes clip) |
 | `src/terminal.rs` (`paint_grid`) | height that does not fill a row stays below the text, not half of it above |
 | `vendor/gpui-pre/src/window.rs`, `style.rs` (`rounded_clip`) | what fills a rounded clipping box follows its corners; GPUI clips to rectangles only |

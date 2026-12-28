@@ -201,7 +201,6 @@ export function renderSidebar(view, cx) {
   const folded = isSidebarFolded();
   view.files.shown = !folded && view.tab === "files";
   view.changes.shown = !folded && view.tab === "changes";
-  view.spaces.visible = folded || view.tab === "spaces";
   const tabs = renderTabButtons(view, t, folded);
   return v_flex()
     .id("tendr-sidebar")
@@ -215,6 +214,6 @@ export function renderSidebar(view, cx) {
       : h_flex().flex_none().gap(2).pb(6).items_center().children(tabs))
     .child(view.files.shown ? renderFiles(view.files, t, cx)
       : view.changes.shown ? view.changes.renderList(t, cx)
-      : view.spaces.renderList(folded))
+      : view.spaces.renderList(folded, cx))
     .child(renderFoot(view, t, folded, cx));
 }
