@@ -35,9 +35,12 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         let mut ours = Vec::new();
         walk(&base.join("plugins"), base, &base.join("plugins"), &mut ours);
         lines.extend(ours.into_iter().map(|line| line.replacen("(\"", "(\"tendr/", 1)));
-        // plugins/changes.js extends Herdr's Changes; a mod can import only its own files.
-        let changes = lines.iter().find(|line| line.contains("(\"changes/main.js\"")).unwrap();
-        lines.push(changes.replace("(\"changes/main.js\"", "(\"tendr/herdr-changes.js\""));
+        // plugins/changes.js and spaces.js extend these mods of Herdr's; a mod can import only its own files.
+        for name in ["changes", "spaces"] {
+            let from = format!("(\"{name}/main.js\"");
+            let line = lines.iter().find(|line| line.contains(&from)).unwrap();
+            lines.push(line.replace(&from, &format!("(\"tendr/herdr-{name}.js\"")));
+        }
     }
     if name == "FRAME_MODS" {
         // Settings is Herdr's window, renamed, with plugins/settings/ on top (see its window.js).

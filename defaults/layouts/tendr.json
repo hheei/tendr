@@ -100,7 +100,7 @@
           "size": {
             "px": 268
           },
-          "min": 28,
+          "min": 32,
           "max": 480,
           "background": "canvas",
           "resizable": false,

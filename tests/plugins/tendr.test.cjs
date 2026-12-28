@@ -25,7 +25,7 @@ function node(kind = "div") {
   proxy = new Proxy(state, {
     get(target, name) {
       if (name in target) return target[name];
-      if (name === "on_click" || name === "on_mouse_down" || name === "on_mouse_up" || name === "on_hover" || name === "on_drop" || name === "on_key_down" || name === "on_mouse_down_out" || name === "on_size_change" || name === "on_window_mouse_move" || name === "on_scroll_wheel") {
+      if (name === "on_click" || name === "on_mouse_down" || name === "on_mouse_up" || name === "on_hover" || name === "on_drop" || name === "on_key_down" || name === "on_mouse_down_out" || name === "on_size_change" || name === "on_window_mouse_move" || name === "on_mouse_move" || name === "on_scroll_wheel") {
         return (...args) => { handlers[name + (args.length === 2 ? ":" + args[0] : "")] = args.at(-1); return proxy; };
       }
       if (name === "size") return (value) => { target.side = value; return proxy; };
@@ -86,7 +86,7 @@ const mainSurface = findLayout(layoutTree, "main-surface");
 
 const state = {
   focused: { space: "s1", cwd: "/home/user/focused-other" },
-  spaces: [{ id: "s1", folder: "/home/user", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }],
+  spaces: [{ id: "s1", name: "x", folder: "/home/user", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }],
   machines: [{ name: "judy", layout: "ready" }],
   panes: [{
     pane: "p1",
@@ -175,7 +175,7 @@ const box = {
   fonts: () => ["Geist"],
   telemetry: () => null,
   unavailableLayoutOptions: () => ({}),
-  ScrollHandle: { new: () => ({ release() {} }) },
+  ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {} }) },
   updates: () => ({ app: {}, core: {}, mode: "auto" }),
   themes: () => [
     { name: "abyssal-trench", light: false, colors: { background: "#06101a", foreground: "#dce6ee", terminal_foreground: "#b8cdd9", accent: "#4a90c9", ansi1: "#e26a6a", ansi2: "#52c79a", ansi3: "#d4b25e", ansi5: "#9179c9" } },
@@ -313,6 +313,7 @@ const bundle = [
   "settings/pages.js",
   "settings/window.js",
   "footer.js",
+  "spaces.js",
   "sidebar.js",
   "tabs.js",
   "main.js",
@@ -329,13 +330,13 @@ ${["ui", "store", "pages/look", "pages/keyboard", "pages/herd", "pages/alerts", 
     .map((name) => stripImportsExports(path.join(root, `defaults/frame/settings/${name}.js`))).join("\n")}
 return Settings; })();\n`;
 
-// The same for Changes. The app's View runs init() when a mod makes one with `new`.
-const herdrChanges = `const Herdr = (() => {
+// The same for the mods Tendr extends. The app's View runs init() when a mod makes one with `new`.
+const herdrMods = ["Changes", "Spaces"].map((name) => `const Herdr${name} = (() => {
 const View = class { constructor(props) { this.init(props, newViewCx); } };
-${stripImportsExports(path.join(root, "defaults/mods/changes/main.js"))}
-return Changes; })();\n`;
+${stripImportsExports(path.join(root, `defaults/mods/${name.toLowerCase()}/main.js`))}
+return ${name}; })();\n`).join("");
 
-vm.runInNewContext(parsers + herdrSettings + herdrChanges + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -462,7 +463,7 @@ async function main() {
 
   // Remote workspace guards local file manager, allows Zed Remote SSH and VS Code Remote SSH
   calls.length = 0;
-  state.spaces = [{ id: "s1", folder: "/home/user", machine: "gpu-server", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/home/user", machine: "gpu-server", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   button.handlers.on_click(null, cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "notify" && x[1].title === "Remote folder"));
@@ -484,7 +485,7 @@ async function main() {
   // 3. Tab bar: only Sftp on the right, as a floating window
   calls.length = 0;
   state.props = { view: "tabs" };
-  state.spaces = [{ id: "local", machine: null, active: true, tabs: [] }];
+  state.spaces = [{ id: "local", name: "x", machine: null, active: true, tabs: [] }];
   const tabsMod = new box.Tendr();
   tabsMod.init(state.props, cx);
   const tabsTree = safeRender(tabsMod);
@@ -511,7 +512,7 @@ async function main() {
 
   // Footer: host, folder and branch of the terminal, and the palette
   state.props = { view: "footer" };
-  state.spaces = [{ id: "far", machine: "judy", branch: "main", folder: "/home/chlo/work/runs/d3", active: true, tabs: [] }];
+  state.spaces = [{ id: "far", name: "x", machine: "judy", branch: "main", folder: "/home/chlo/work/runs/d3", active: true, tabs: [] }];
   state.focused = null;
   const footerTree = new box.Tendr().render(cx);
   assert.deepEqual(collectText(footerTree).slice(0, 3), ["judy", "…/runs/d3", "main"]);
@@ -526,6 +527,7 @@ async function main() {
     Array.from(box.sidebarApi.reorderMachineKeys(["__local__", "ileqm", "judy"], "judy", "__local__")),
     ["judy", "__local__", "ileqm"],
   );
+  let callMark;
   const prevSpaces = state.spaces;
   state.spaces = [
     { id: "s-local", name: "Downloads", folder: "/Users/me/Downloads", machine: null, active: false, status: "idle", tabs: [] },
@@ -537,46 +539,27 @@ async function main() {
   sidebarMod.init({ view: "sidebar" }, cx);
   sidebarNode.size = { px: 76 };
   const railTree = sidebarMod.render(cx);
-  assert.deepEqual(collectText(findById(railTree, "space-s-local")), ["1"], "folded rail renders clean 1, 2, 3 numbering");
-  assert.deepEqual(collectText(findById(railTree, "space-s-ileqm")), ["2"], "folded rail renders clean 1, 2, 3 numbering");
-  assert.deepEqual(collectText(findById(railTree, "space-s-judy")), ["3"], "folded rail renders clean 1, 2, 3 numbering");
+  assert.equal(collectText(findById(railTree, "space-s-local"))[0], "1", "the rail counts as the shortcuts do");
+  assert.equal(collectText(findById(railTree, "space-s-ileqm"))[0], "2", "the rail counts as the shortcuts do");
+  assert.equal(collectText(findById(railTree, "space-s-judy"))[0], "3", "the rail counts as the shortcuts do");
   // Drag judy machine header onto __local__ in expanded sidebar -> saves custom machine order
   sidebarNode.size = origSidebarSize;
   const expandedSidebarTree = sidebarMod.render(cx);
   findById(expandedSidebarTree, "machine-judy").handlers["on_mouse_down:left"](null, cx);
-  findById(expandedSidebarTree, "machine-__local__").handlers.on_hover(true, cx);
-  findById(expandedSidebarTree, "machine-__local__").handlers["on_mouse_up:left"](null, cx);
+  findById(expandedSidebarTree, "machine-local").handlers.on_mouse_move(null, cx);
+  findById(expandedSidebarTree, "machine-local").handlers["on_mouse_up:left"](null, cx);
   assert.deepEqual(Array.from(preferences[box.sidebarApi.MACHINE_ORDER_KEY]), ["judy", "__local__", "ileqm"], "dragging machine header persists custom order");
 
-  // Machine status dot shows connection status on hover; machine header itself has no tooltip
-  sidebarMod.coreMachines = [
-    { name: "judy", state: "connected" },
-    { name: "sccpu", state: "unreachable", why: "connection timed out" },
-  ];
-  const disconnectedTree = sidebarMod.render(cx);
-  assert.equal(findById(disconnectedTree, "machine-__local__").tip, undefined, "machine header itself has no tooltip");
-  assert.equal(findById(disconnectedTree, "machine-judy").tip, undefined, "machine header itself has no tooltip");
-  assert.equal(findById(disconnectedTree, "machine-sccpu").tip, undefined, "machine header itself has no tooltip");
-  assert.equal(findById(disconnectedTree, "machine-status-__local__").tip, "connected");
-  assert.equal(findById(disconnectedTree, "machine-status-judy").tip, "connected");
-  assert.equal(findById(disconnectedTree, "machine-status-sccpu").tip, "unreachable: connection timed out");
-  assert.equal(findById(disconnectedTree, "machine-add-sccpu"), null, "no new space on a machine that is not connected");
-
-  sidebarMod.coreMachines = [
-    { name: "judy", state: "connected" },
-    { name: "sccpu", state: "needs_login" },
-  ];
-  const needsLoginTree = sidebarMod.render(cx);
-  assert.equal(findById(needsLoginTree, "machine-status-sccpu").tip, "needs login");
-
-  sidebarMod.coreMachines = [
-    { name: "judy", state: "connected" },
-    { name: "sccpu", state: "connected" },
-  ];
-  const connectedEmptyTree = sidebarMod.render(cx);
-  assert.equal(findById(connectedEmptyTree, "machine-status-sccpu").tip, "connected");
-  assert.ok(findById(connectedEmptyTree, "machine-add-sccpu"), "a connected machine offers a new space");
-  sidebarMod.coreMachines = [];
+  assert.deepEqual(collectText(sidebarMod.render(cx)).filter((text) => ["This computer", "judy", "ileqm"].includes(text)), ["judy", "This computer", "ileqm"], "and Herdr's list is drawn in it");
+  // What Herdr's Spaces knows of a machine shows in the tab
+  sidebarMod.spaces.machines = [{ name: "sccpu", state: "needs_login" }];
+  assert.ok(findById(sidebarMod.render(cx), "machine-login-copy-sccpu"));
+  sidebarMod.spaces.machines = [];
+  // Worktrees stay where they were put
+  state.spaces[0].status = "blocked";
+  callMark = calls.length;
+  sidebarMod.render(cx);
+  assert.ok(!calls.slice(callMark).some((c) => c[1] === "space.move"));
 
   // GUI-ordered space shortcuts (space.select:<N>, space.next, space.prev) follow MACHINE_ORDER_KEY
   state.spaces = [
@@ -588,14 +571,14 @@ async function main() {
   preferences[box.sidebarApi.MACHINE_ORDER_KEY] = ["__local__", "judy", "ileqm", "sccpu"];
   const guiOrdered = box.sidebarApi.orderedSpaces(state.spaces, [], preferences[box.sidebarApi.MACHINE_ORDER_KEY]);
   assert.deepEqual(Array.from(guiOrdered.spaces.map((s) => s.id)), ["s-local", "s-judy", "s-ileqm", "s-sccpu"]);
-  let callMark = calls.length;
-  assert.equal(box.sidebarApi.executeSpaceCommand("space.select:2", sidebarMod), true);
+  callMark = calls.length;
+  assert.equal(box.sidebarApi.executeSpaceCommand("space.select:2", sidebarMod.spaces), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(callMark).find((c) => c[0] === "run" && c[1] === "space.select"))), ["run", "space.select", { id: "s-judy" }], "space.select:2 picks GUI #2 (judy), not raw #2 (ileqm)");
   callMark = calls.length;
-  assert.equal(box.sidebarApi.executeSpaceCommand("space.next", sidebarMod), true);
+  assert.equal(box.sidebarApi.executeSpaceCommand("space.next", sidebarMod.spaces), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(callMark).find((c) => c[0] === "run" && c[1] === "space.select"))), ["run", "space.select", { id: "s-ileqm" }], "space.next advances from judy to ileqm in GUI order");
   callMark = calls.length;
-  assert.equal(box.sidebarApi.executeSpaceCommand("space.prev", sidebarMod), true);
+  assert.equal(box.sidebarApi.executeSpaceCommand("space.prev", sidebarMod.spaces), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(callMark).find((c) => c[0] === "run" && c[1] === "space.select"))), ["run", "space.select", { id: "s-local" }], "space.prev steps back from judy to __local__ in GUI order");
 
   // Foot: Skills shows only where the active space's host has the CLI
@@ -605,7 +588,7 @@ async function main() {
   // Not returned by the async function: await would take the fake element, which has every method, for a promise.
   const skillsButton = () => findById(safeRender(sidebarMod), "sidebar-skills");
   const onMachine = async (machine) => {
-    state.spaces = [{ id: `on-${machine}`, active: true, machine, tabs: [] }];
+    state.spaces = [{ id: `on-${machine}`, name: "x", active: true, machine, tabs: [] }];
     safeRender(sidebarMod);
     await drain();
   };
@@ -771,7 +754,7 @@ async function main() {
 
   // 5. SFTP UI: single-host without bottom placeholder, split icon, Refresh tooltip, path hover Home+Up, var expansion, folder cd, row hover actions, preview dialog, scrollable host menu, drag/drop
   calls.length = 0;
-  state.spaces = [{ id: "s1", folder: "/home/chlo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/home/chlo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.props = { view: "sftp" };
   const sftpMod = new box.Tendr();
   sftpMod.init({ view: "sftp" }, cx);
@@ -1164,7 +1147,7 @@ async function main() {
     "left-clicking switched editor button opens remote file in Zed");
 
   // 5b. Files tab: right-clicking a file or folder opens the shared launcher-menu and launches directly
-  state.spaces = [{ id: "s1", folder: "/home/user/project", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/home/user/project", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "t1", terminal: "term-1", cwd: "/home/user/project", focused: true }];
   state.focused = { space: "s1", pane: "p1", cwd: "/home/user/project", terminal: "term-1" };
   state.props = { view: "sidebar" };
@@ -1253,7 +1236,7 @@ async function main() {
     assert.deepEqual(plain(made[0].file), { host: null, path: "/home/user/project/a.fake", name: "a.fake" });
     assert.ok(!made[0].options.editable, "Files only reads");
     const home = state.spaces;
-    state.spaces = [{ ...home[0], active: false }, { id: "s2", folder: "/srv", machine: null, active: true, tabs: [] }];
+    state.spaces = [{ ...home[0], active: false }, { id: "s2", name: "x", folder: "/srv", machine: null, active: true, tabs: [] }];
     at("tabs", tabsMod);
     assert.equal(panel.hidden, true, "another space has its own choice");
     state.spaces = home;
@@ -1467,7 +1450,7 @@ async function main() {
   }
 
   // Remote files panel right-click uses Remote SSH for VS Code/Zed and warns on File Manager
-  state.spaces = [{ id: "s2", folder: "/srv/app", machine: "gpu-server", active: true, tabs: [{ id: "t2", name: "tb2", active: true }] }];
+  state.spaces = [{ id: "s2", name: "x", folder: "/srv/app", machine: "gpu-server", active: true, tabs: [{ id: "t2", name: "tb2", active: true }] }];
   state.panes = [{ pane: "p2", tab: "t2", terminal: "gpu-server/t2", cwd: "/srv/app", focused: true }];
   state.focused = { space: "s2", pane: "p2", cwd: "/srv/app", terminal: "gpu-server/t2" };
   state.props = { view: "sidebar" };
@@ -1676,7 +1659,7 @@ async function main() {
   assert.equal(findById(tabTree, "surface-toggle"), null, "Term|Chat switch must not be in tab bar");
 
   // Pane header hides Chat button when no moshi-hook detection or non-agent pane
-  state.spaces = [{ id: "s1", folder: "/repo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.panes = [{
     pane: "p1", terminal: "judy/t7", tab: "t1", title: "claude", cwd: "/repo", branch: "main",
     status: "idle", app: "claude-code", program: { key: "claude", name: "Claude Code", shell: false, agent: true, icon: null, tint: false },
@@ -1704,14 +1687,14 @@ async function main() {
   assert.equal(mainSurface.active, "chat-surface", "clicking pane Chat button flips main-surface to chat-surface");
 
   // Switching space from ileqm -> judy during renderChat MUST NOT throw cx.notify() in render!
-  state.spaces = [{ id: "s0", folder: "/a", machine: "ileqm", active: true, tabs: [{ id: "t0", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s0", name: "x", folder: "/a", machine: "ileqm", active: true, tabs: [{ id: "t0", name: "tb1", active: true }] }];
   state.props = { view: "chat" };
   const chatView = new box.Tendr();
   chatView.init(state.props, cx);
   await drain();
   safeRender(chatView);
   assert.equal(chatView.chat.connectedHost, "ileqm");
-  state.spaces = [{ id: "s1", folder: "/repo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   const offlineTree = safeRender(chatView); // strict guard: throws if cx.notify() called during render!
   assert.equal(chatView.chat.connectedHost, "judy", "switching active space immediately retargets host from ileqm to judy without render crash");
 
@@ -1915,7 +1898,7 @@ async function main() {
     answerPlan: async (req) => { mockCalls.push(["answerPlan", req]); return { ok: true }; },
   };
   // Remote space guard + Live Chat View with mocked backend
-  state.spaces = [{ id: "s1", folder: "/repo", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.focused = { space: "s1", pane: "p1", terminal: "t7", cwd: "/repo" };
   const liveChat = new box.Tendr();
   liveChat.view = "chat";
@@ -1949,7 +1932,7 @@ async function main() {
   // Fresh Codex pane without sessionId: renders live chat UI + composer, sends pane-addressed prompt,
   // preserves local echo across upgrade to real sessionId, then attaches /v2/transcripts
   mockCalls.length = 0;
-  state.spaces = [{ id: "s1", folder: "/scratch", machine: null, active: true, tabs: [{ id: "tb1", name: "1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/scratch", machine: null, active: true, tabs: [{ id: "tb1", name: "1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "tb1", terminal: "t4x", cwd: "/scratch", app: "codex", program: { name: "Codex", key: "codex", agent: true } }];
   state.focused = { space: "s1", pane: "p1", terminal: "t4x", cwd: "/scratch" };
   const freshCodexChat = new box.Tendr();
@@ -2133,7 +2116,7 @@ async function main() {
   assert.equal(escChat.chat.sessionOptions.current.effort, "high", "optimistically updates thinking level in composer");
 
   // (2) & (3) File drop attaches local files immediately with no spinner
-  state.spaces = [{ id: "s1", folder: "/Downloads", machine: null, active: true, tabs: [{ id: "tb1", name: "1", active: true }] }];
+  state.spaces = [{ id: "s1", name: "x", folder: "/Downloads", machine: null, active: true, tabs: [{ id: "tb1", name: "1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "tb1", terminal: "t1z", cwd: "/Downloads", app: "pi", program: { name: "Pi", key: "pi", agent: true } }];
   state.focused = { space: "s1", pane: "p1", terminal: "t1z", cwd: "/Downloads" };
   safeRender(escChat);

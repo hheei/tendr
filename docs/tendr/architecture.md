@@ -31,9 +31,10 @@ flowchart TD
 | `plugins/lib/prefs.js` | Settings → Tendr 的值 |
 | `plugins/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
 | `plugins/preview/` | 顯示一個檔案，見[下一節](#預覽) |
-| `plugins/sidebar.js` | 側欄：分頁、Hosts、底下的按鈕。Files 和 Changes 是它建立的物件，只在顯示時才讀取（`shown`） |
+| `plugins/sidebar.js` | 側欄的框架：搜尋、分頁、底下的按鈕。三個分頁是它建立的物件，只在顯示時才讀取 |
+| `plugins/spaces.js` | Spaces 分頁：繼承 Herdr 的 Spaces 並直接用它的畫面，只加主機拖動排序、跟著這個順序的快捷鍵、狀態記號 |
 | `plugins/files.js` | Files 分頁 |
-| `plugins/changes.js` | Changes：`ChangesList`（分頁）和 `Diff`（右側），都繼承 Herdr 的 Changes，只重畫。`build.rs` 把 `defaults/mods/changes/main.js` 複製成 `herdr-changes.js` |
+| `plugins/changes.js` | Changes：`ChangesList`（分頁）和 `Diff`（右側），都繼承 Herdr 的 Changes，只重畫。`build.rs` 把 Herdr 的 `changes` 和 `spaces` 複製成 `herdr-changes.js`、`herdr-spaces.js` |
 | `plugins/viewer.js` | 右側面板：顯示側欄選的檔案或 diff |
 | `plugins/lib/opened.js` | 每個 Space 開著什麼；側欄寫、`viewer.js` 讀，`tabs.js` 按它顯示或隱藏 `panel` |
 | `plugins/lib/folder.js` | 目前終端所在的資料夾 |

@@ -5,7 +5,7 @@ Everything here is in [`plugins/`](../../plugins), built into the app and shown 
 ## Features
 
 - **Sidebar** with three tabs. What you pick there opens on the right, in a panel that is gone again once you close it.
-  - **Hosts**: each computer added to Tendr with its spaces, to reorder by dragging. A dot marks a space whose program works, waits for you or is done.
+  - **Spaces**: Herdr's list of spaces under their computers, both to reorder by dragging. A dot marks a space whose program works, waits for you or is done.
   - **Files**: the folder of the focused terminal with Git marks; a click shows the file.
   - **Changes**: the files changed in its repository and a box to commit them all; a click shows the diff.
   - At the foot: **Add host**, **Skills** (where the `skillshare` CLI is installed) and **Settings**.

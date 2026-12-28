@@ -5,12 +5,12 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, Scrollbar, v_virtual_list } from "gpui-base";
 import { settings, spaces } from "herdr";
 // @ts-ignore build.rs puts defaults/mods/changes/main.js here
-import Herdr from "./herdr-changes.js";
+import HerdrChanges from "./herdr-changes.js";
 import { folderLine } from "./lib/folder.js";
 import { isOpened, open, opened, toggleOpened } from "./lib/opened.js";
 
 /** Made with `new`, which also runs Herdr's init(). A part reads git only while `shown`. `path` is the file whose diff it loads. */
-class Part extends /** @type {any} */ (Herdr) {
+class Part extends /** @type {any} */ (HerdrChanges) {
   refreshIfDue(cx) {
     if (this.shown) super.refreshIfDue(cx);
   }
