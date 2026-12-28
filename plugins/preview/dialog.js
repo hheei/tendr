@@ -1,10 +1,10 @@
 // @ts-check
 // A preview in a dialog of its own (props.view "preview"), with Save on Cmd/Ctrl+S and "Open in <editor>".
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { hostLabel } from "../lib/hosts.js";
 import { openFileButton } from "../lib/launcher.js";
+import { TEXT, dot, windowBar, windowFrame } from "../lib/ui.js";
 import { closePreview, openPreview, renderPreview, savePreview } from "./index.js";
 
 /** @param {import("./index.js").PreviewFile} file */
@@ -32,11 +32,7 @@ export function renderPreviewDialog(view, p, cx) {
   const { host, path, name } = preview.file;
   const close = () => closeOverlay(p.overlay);
 
-  return v_flex()
-    .id("tendr-preview")
-    .size_full().min_h(0).rounded(11).overflow_hidden()
-    .border_1().border_color(t.border).shadow_lg()
-    .bg(t.popover).text_color(t.foreground)
+  return windowFrame(t, "tendr-preview")
     .track_focus(view.handle)
     .on_key_down((e, context) => {
       if (e.key === "escape") {
@@ -47,21 +43,11 @@ export function renderPreviewDialog(view, p, cx) {
         savePreview(preview, context);
       }
     })
-    .child(h_flex()
-      .id("preview-header")
-      .h(40).flex_none().px(14).gap(8).items_center()
-      .rounded_t(10).bg(t.popover).border_b(1).border_color(t.border)
-      .when(Boolean(preview.body?.dirty), (el) => el.child(div().id("preview-dirty").size(7).rounded(4).flex_none().bg(t.accent)))
-      .child(div().font_semibold().text_size(13).child(name))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim)
-        .child(`${hostLabel(host)}:${path}`))
-      .child(openFileButton(t, preview.file))
-      .child(div()
-        .id("preview-close")
-        .size(24).flex_none().flex().items_center().justify_center()
-        .rounded(5).text_color(t.muted).cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(close)
-        .child("×")))
+    .child(windowBar(t, [
+      ...(preview.body?.dirty ? [dot(t.accent).id("preview-dirty")] : []),
+      div().flex_none().font_semibold().child(name),
+      div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(`${hostLabel(host)}:${path}`),
+      openFileButton(t, preview.file),
+    ], ["preview-close", close]).id("preview-header").border_b(1).border_color(t.border))
     .child(renderPreview(preview, cx));
 }

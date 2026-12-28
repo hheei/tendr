@@ -4,7 +4,7 @@
 // "source", "syncboth", "conflict", "upgrade", "text", "hook", "able". Dialogs hand long work to
 // the window through channel.js, because an overlay's tasks end when it closes.
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView, HoverCard } from "gpui-base";
+import { v_flex, h_flex, InputState, TextView, HoverCard } from "gpui-base";
 import { exec, hc, run, spaces, agents, focused, machines, shared, setShared, theme, settings, layout, openOverlay, closeOverlay, nextCommand, readTextFile, knownAgents, props as blockProps } from "herdr";
 import {
   KINDS, SCOPES, DISCOVER, AUDIT, NOT_RUN,
@@ -18,9 +18,11 @@ import { createChannel, EVERY } from "./channel.js";
 import { operate } from "./operations.js";
 import { findProject, loadProjects, loadT3Projects, loadSkillDescriptions, loadResources, loadChecks, loadMachine, loadPreview, loadFile } from "./loader.js";
 import { VERSION } from "./version.js";
+import {
+  RADIUS, TEXT, button, checkbox, dot, field, floating, iconButton, row, segments, spinner, stop, tag, windowBar, windowFrame,
+} from "../lib/ui.js";
 
 export const SKILLSHARE_OVERLAY_KEY = "tendr.skillshareOverlay";
-const SKILLSHARE_TRANSPARENT = "#00000000";
 const LIGHT_OPS = new Set(["projectAdd", "projectEditSkills", "projectEditTargets", "projectSync", "globalEditSkills", "applyAssignments"]);
 const RECENT = "skillshare.recent.v1"; // install sources, newest first
 const IN_SYNC_VIEW = "skillshare.inSyncView.v1"; // "list", or unset for In sync skills/agents grouped by source
@@ -59,10 +61,6 @@ const later = (cx, fn) => cx.spawn(async (cx) => { await cx.sleep(0); return fn(
 
 const activeSpace = () => spaces().find((s) => s.active) ?? null;
 
-function S() {
-  const b = Number(settings().ui_font_size) || 13;
-  return { dialog: b + 2, title: b + 1, body: b + 0.5, button: b - 0.5, secondary: b - 0.5, label: b - 1 };
-}
 const mono = () => settings().font_family || "Menlo";
 
 // ---- Look (Herdr theme tokens only) ----
@@ -79,56 +77,19 @@ function agentIcon(t, name, size = 14) {
   if (!p?.icon) return svg("icons/agent.svg").size(size).flex_none().text_color(t.muted);
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(t.foreground) : image(p.icon).w(size).h(size).flex_none();
 }
-const icon = (name, size, color) => svg(`mods/tendr/icons/skillshare/${name}.svg`).size(size).flex_none().text_color(color);
-const stop = (_e, cx) => cx.stop_propagation();
-const dot = (color, size = 8, hollow = false) => hollow
-  ? div().w(size).h(size).flex_none().rounded_full().border(1.5).border_color(color)
-  : div().w(size).h(size).flex_none().rounded_full().bg(color);
-
-function primary(id, label, t, onClick, opts = {}) {
-  const h = opts.h ?? 28;
-  return h_flex().id(id).h(h).px(opts.px ?? 12).gap(6).flex_none().items_center().rounded(opts.r ?? 6).bg(t.solid)
-    .text_size(opts.size ?? S().button).font_semibold().text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88)).active((s) => s.opacity(0.7))
-    .on_mouse_down("left", stop).on_click(onClick)
-    .when(Boolean(opts.icon), (el) => el.child(icon(opts.icon, 13, t.solid_foreground))).child(label);
-}
-
-function secondary(id, label, t, onClick, opts = {}) {
-  const color = opts.color ?? t.foreground, h = opts.h ?? 28;
-  return h_flex().id(id).h(h).px(opts.px ?? 12).gap(6).flex_none().items_center().rounded(opts.r ?? 6)
-    .when(!opts.quiet, (el) => el.border_1().border_color(t.border))
-    .text_size(opts.size ?? S().button).text_color(color).cursor_pointer().hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
-    .on_mouse_down("left", stop).on_click(onClick)
-    .when(Boolean(opts.icon), (el) => el.child(icon(opts.icon, 13, color))).child(label);
-}
-
-const disabledButton = (id, label, t, opts = {}) => h_flex().id(id).h(opts.h ?? 28).px(opts.px ?? 12).gap(6).flex_none().items_center().rounded(opts.r ?? 6)
-  .border_1().border_color(t.border).text_size(opts.size ?? S().button).text_color(t.muted)
-  .when(Boolean(opts.spin), (el) => el.child(icon("ring", 13, t.muted).spin(900))).child(label);
-
+const glyphPath = (name) => `mods/tendr/icons/skillshare/${name}.svg`;
+const icon = (name, size, color) => svg(glyphPath(name)).size(size).flex_none().text_color(color);
 // A sync line: still when in sync, breathing while something waits, flowing while it moves.
 const FLOW = ["━━ ━━ ", " ━━ ━━", "━ ━━ ━"];
 function syncLine(t, state, grow) {
   if (state === "ok") return div().h(2).bg(t.border).when(grow, (el) => el.w_full()).when(!grow, (el) => el.w(40).flex_none());
-  const dash = div().flex_none().font_family(mono()).text_size(11).text_color(t.blocked);
+  const dash = div().flex_none().font_family(mono()).text_size(TEXT.tiny).text_color(t.blocked);
   return state === "flow" ? dash.frames(FLOW, 140) : dash.loop("opacity", { from: 0.35, to: 1, period: 1800 }).child(FLOW[0]);
-}
-
-const pill = (text, t) => h_flex().h(20).px(8).flex_none().items_center().rounded(10).bg(t.selected).text_size(S().label).text_color(t.muted).child(text);
-
-// A small switch of text pills; the picked one sits on raised.
-function pills(t, id, options, value, onPick, o = {}) {
-  const r = o.r ?? 7;
-  return h_flex().id(id).flex_none().p(2).gap(2).rounded(r).bg(t.chrome).border_1().border_color(t.border).children(options.map(([k, label]) => {
-    const on = k === value;
-    return h_flex().id(`${id}-${k}`).h(o.h ?? 22).px(o.px ?? 6).items_center().rounded(r - 2).bg(on ? t.raised : t.chrome).text_size(S().label).text_color(on ? t.foreground : t.muted).when(on && !o.plain, (el) => el.font_semibold())
-      .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", stop).on_click((_e, cx) => onPick(k, cx)).child(label);
-  }));
 }
 
 // A placeholder block, the pulse every placeholder shares, and the map's trunk: it drops from the
 // box above and stops at the last line's middle (bg hides the rest).
-const bone = (t, w, h = 10) => div().w(w).h(h).flex_none().rounded(4).bg(t.raised);
+const bone = (t, w, h = 10) => div().w(w).h(h).flex_none().rounded(RADIUS.mark).bg(t.raised);
 const PULSE = { from: 0.5, to: 1, period: 1200 };
 const MAP_INSET = 18;
 const mapLane = (t, last, bg, line, rest) => h_flex().h(32).pl(MAP_INSET).gap(9).items_center()
@@ -139,41 +100,27 @@ const mapLane = (t, last, bg, line, rest) => h_flex().h(32).pl(MAP_INSET).gap(9)
     .child(line))
   .children(rest.filter(Boolean));
 
-function segmented(id, options, value, t, onPick) {
-  return h_flex().id(id).w_full().p(2).gap(2).rounded(8).bg(t.chrome).border_1().border_color(t.border).children(options.map(([key, label]) => {
-    const on = key === value;
-    return h_flex().id(`${id}-${key}`).flex_1().min_w(0).h(26).justify_center().items_center().rounded(6)
-      .bg(on ? t.raised : t.chrome).text_size(S().secondary).text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_semibold())
-      .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", stop).on_click((_e, cx) => onPick(key, cx))
-      .child(div().truncate().child(label));
-  }));
-}
-
 // Every dialog draws its own card (frame "none"), routed via tendr's skillshare-dialog view.
 const openDialog = (spec) => openOverlay({ mod: "tendr", kind: "dialog", frame: "none", ...spec, props: { view: "skillshare-dialog", ...(spec.props ?? {}) } });
 
 // A dialog's frame: what it is, its body, its actions. o: { sub, badge, tags, lead, flush }.
 // lead sits at the footer's left; flush lays the body's parts side by side with no padding.
 function dialogFrame(t, id, handle, title, body, buttons, onClose, onEnter, o = {}) {
-  return v_flex().id(id).track_focus(handle)
+  return windowFrame(t, id).track_focus(handle)
     .on_key_down((e, cx) => {
       if (e.key === "escape") onClose();
       else if (e.key === "enter" && onEnter) onEnter(cx);
       else return;
       cx.stop_propagation();
     })
-    .size_full().min_h(0).rounded(12).overflow_hidden().border_1().border_color(t.input).bg(t.popover).text_size(S().body).text_color(t.foreground)
-    .child(h_flex().h(56).flex_none().pl(16).pr(12).gap(10).items_center().border_b(1).border_color(t.border)
-      .children([o.mark, o.badge ? pill(o.badge, t) : null].filter(Boolean))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().text_size(S().dialog).font_semibold().child(title))
-        .children([o.sub ? div().truncate().text_size(S().label).text_color(t.muted).child(o.sub) : null].filter(Boolean)))
-      .children((o.tags ?? []).filter(Boolean))
-      .child(h_flex().h(20).px(6).flex_none().items_center().rounded(4).border_1().border_color(t.border).text_size(S().label - 1).text_color(t.muted).child("Esc"))
-      .child(h_flex().id(`${id}-x`).size(28).flex_none().justify_center().items_center().rounded(6).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_click(() => onClose()).child(icon("close", 14, t.muted))))
+    .child(windowBar(t, [
+      o.mark, o.badge ? tag(t.muted, o.badge) : null,
+      div().flex_none().max_w(320).truncate().font_semibold().child(title),
+      div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(o.sub ?? ""),
+      ...(o.tags ?? []),
+    ].filter(Boolean), [`${id}-x`, onClose]).border_b(1).border_color(t.border))
     .child(o.flush ? div().flex().flex_1().min_h(0).children(body.filter(Boolean)) : v_flex().flex_1().min_h(0).p(16).gap(12).children(body.filter(Boolean)))
-    .child(h_flex().h(54).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border)
+    .child(h_flex().h(44).flex_none().px(8).gap(6).items_center().border_t(1).border_color(t.border)
       .children([...(o.lead ?? []), div().flex_1(), ...buttons].filter(Boolean)));
 }
 
@@ -183,57 +130,39 @@ function stepBar(t, at, failed = false) {
   names.forEach((name, i) => {
     const done = i < at, on = i === at, c = on ? (failed ? t.ansi1 : t.foreground) : done ? t.ansi2 : t.muted;
     parts.push(h_flex().flex_none().gap(6).items_center()
-      .child(h_flex().size(18).flex_none().justify_center().items_center().rounded_full().border(1.5).border_color(c).text_size(S().label - 1).font_semibold().text_color(c)
+      .child(h_flex().size(18).flex_none().justify_center().items_center().rounded_full().border(1.5).border_color(c).text_size(TEXT.tiny).font_semibold().text_color(c)
         .child(done ? icon("check", 10, t.ansi2) : String(i + 1)))
-      .child(div().text_size(S().label).text_color(on ? c : t.muted).when(on, (el) => el.font_semibold()).child(name)));
+      .child(div().text_size(TEXT.tiny).text_color(on ? c : t.muted).when(on, (el) => el.font_semibold()).child(name)));
     if (i < names.length - 1) parts.push(div().flex_1().h(2).bg(done ? t.ansi2 : t.border));
   });
   return h_flex().flex_none().gap(8).items_center().children(parts);
 }
 
-// A tab: its label, and a line under the one that is on.
-function tab(t, id, label, on, onClick, o = {}) {
-  return div().id(id).h(o.h ?? 32).mr(o.gap ?? 18).flex().flex_none().items_center().border_b(2).border_color(on ? t.foreground : o.under ?? t.background)
-    .text_size(o.size ?? S().body).text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_semibold()).cursor_pointer()
-    .hover((s) => s.text_color(t.foreground)).on_mouse_down("left", stop).on_click(onClick).child(label);
-}
-
 // A list line: a mark, a name, one short line under it, an optional action, and where it leads.
 function line(t, id, mark, name, sub, onClick, action = null, quiet = false) {
-  return h_flex().id(id).min_h(46).mx(8).px(10).py(6).gap(10).items_center().rounded(8).cursor_pointer()
-    .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_mouse_down("left", stop).on_click(onClick)
+  return row(t, id).h(TALL).mx(8).gap(10).on_mouse_down("left", stop).on_click(onClick)
     .when(Boolean(mark), (el) => el.child(mark))
     .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().truncate().text_size(S().body).font_medium().text_color(quiet ? t.muted : t.foreground).child(name))
-      .child(div().truncate().text_size(S().secondary).text_color(t.muted).child(sub)))
+      .child(div().truncate().text_size(TEXT.body).font_medium().text_color(quiet ? t.muted : t.foreground).child(name))
+      .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(sub)))
     .children([action].filter(Boolean))
     .child(icon("chevron-right", 14, t.muted));
 }
 
+const TALL = 46; // a row of two lines
+
 // Rows that are still being read, in the shape the rows will have.
 const skeleton = (t, n) => v_flex().pt(10).loop("opacity", PULSE)
   .children(Array.from({ length: n }, (_, i) => h_flex().h(46).mx(8).px(10).gap(10).items_center().child(dot(t.border))
-    .child(v_flex().flex_1().gap(7).child(div().w([150, 110, 170, 130, 96, 140][i % 6]).h(10).rounded(4).bg(t.raised)).child(div().w([210, 160, 120, 190, 150, 170][i % 6]).h(8).rounded(4).bg(t.raised)))));
+    .child(v_flex().flex_1().gap(7).child(div().w([150, 110, 170, 130, 96, 140][i % 6]).h(10).rounded(RADIUS.mark).bg(t.raised)).child(div().w([210, 160, 120, 190, 150, 170][i % 6]).h(8).rounded(RADIUS.mark).bg(t.raised)))));
 
-const textButton = (id, label, t, onClick, color) => h_flex().id(id).h(30).px(10).flex_none().items_center().rounded(6).text_size(S().button).text_color(color ?? t.foreground)
-  .cursor_pointer().hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_click(onClick).child(label);
-
-const dialogButton = (id, label, t, onClick, kind = "secondary", enabled = true) => {
-  const solid = kind === "primary", danger = kind === "danger";
-  return h_flex().id(id).h(30).px(14).flex_none().items_center().rounded(6).border_1()
-    .border_color(solid ? t.solid : danger ? t.ansi1 : t.input).bg(!enabled ? t.raised : solid ? t.solid : danger ? t.ansi1 : t.raised)
-    .text_size(S().button).text_color(!enabled ? t.muted : solid ? t.solid_foreground : danger ? t.background : t.foreground)
-    .when(solid || danger, (el) => el.font_semibold())
-    .when(enabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).active((s) => s.opacity(0.7)).on_click(onClick)).child(label);
-};
-
-const note = (t, text, color) => div().flex_none().text_size(S().secondary).text_color(color ?? t.muted).child(text);
-const monoBox = (t, id, text, grow = false) => div().id(id).when(grow, (el) => el.flex_1().min_h(0)).overflow_y_scrollbar().px(12).py(10).rounded(8)
-  .border_1().border_color(t.border).bg(t.background).font_family(mono()).text_size(S().secondary).text_color(t.foreground).child(text);
+const note = (t, text, color) => div().flex_none().text_size(TEXT.small).text_color(color ?? t.muted).child(text);
+const monoBox = (t, id, text, grow = false) => div().id(id).when(grow, (el) => el.flex_1().min_h(0)).overflow_y_scrollbar().px(12).py(10).rounded(RADIUS.card)
+  .border_1().border_color(t.border).bg(t.background).font_family(mono()).text_size(TEXT.small).text_color(t.foreground).child(text);
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const warnBox = (t, text) => div().flex_none().px(12).py(10).rounded(6).bg(t.selected).text_size(S().secondary).text_color(t.blocked).child(text);
-const sectionLabel = (t, text) => div().flex_none().text_size(S().label).font_semibold().text_color(t.muted).child(text);
+const warnBox = (t, text) => div().flex_none().px(12).py(10).rounded(RADIUS.card).bg(t.selected).text_size(TEXT.small).text_color(t.blocked).child(text);
+const sectionLabel = (t, text) => div().flex_none().text_size(TEXT.tiny).font_semibold().text_color(t.muted).child(text);
 
 const channel = createChannel({ get: (k) => shared(k), set: (k, v) => setShared(k, v) });
 const request = (op) => channel.request(op);
@@ -600,19 +529,11 @@ export default class Skillshare extends View {
       this.close();
       if (overlayId) closeOverlay(overlayId);
     };
-    const refreshNow = (_e, context) => {
-      context?.stop_propagation?.();
+    const refreshNow = (context) => {
       this.refresh(context, true);
       if (this.view === "machines") { this.machinesAt = 0; this.loadMachines(context); }
     };
-    return v_flex()
-      .id("skillshare")
-      .relative()
-      .size_full().min_h(0).rounded(11).overflow_hidden()
-      .border_1().border_color(t.border)
-      .when(Boolean(overlayId), (el) => el.shadow_lg())
-      .bg(t.popover)
-      .text_color(t.foreground).text_size(12.5)
+    return windowFrame(t, "skillshare")
       .track_focus(this.handle)
       .on_key_down((e, context) => {
         if (e.key !== "escape") return;
@@ -625,49 +546,18 @@ export default class Skillshare extends View {
         }
         if (overlayId) closeWindow(context);
       })
-      .child(h_flex()
-        .h(32).flex_none().px(12).gap(7).items_center()
-        .rounded_t(10)
-        .bg(t.popover)
-        .child(image("mods/tendr/icons/skillshare/mark.svg").w(14).h(14).flex_none())
-        .child(div().flex_none().text_size(11.5).font_semibold().text_color(t.muted).child("SKILLSHARE"))
-        .when(Boolean(hostLabel), (el) => el.child(h_flex()
-          .id("skillshare-host")
-          .h(22).px(8).gap(5).items_center().rounded(6).flex_none()
-          .bg(t.raised).border_1().border_color(t.border)
-          .text_size(11.5).font_medium().text_color(t.foreground)
-          .child(svg(`mods/workspace-chrome/${ctx?.on ? "server" : "monitor"}.svg`).size(11).flex_none().text_color(t.accent))
-          .child(div().max_w(180).truncate().child(hostLabel))))
-        .when(Boolean(this.version), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim ?? t.muted).child(`v${String(this.version).replace(/^v/, "")}`)))
-        .child(div().flex_1())
-        .child(div()
-          .id("skillshare-refresh")
-          .size(24).flex_none().flex().items_center().justify_center()
-          .rounded(5).cursor_pointer()
-          .bg(SKILLSHARE_TRANSPARENT).text_color(t.muted)
-          .tooltip("Refresh")
-          .hover((s) => s.bg(t.raised).text_color(t.foreground))
-          .on_mouse_down("left", stop)
-          .on_click(refreshNow)
-          .child(svg("mods/tendr/icons/refresh.svg").size(13)))
-        .when(Boolean(overlayId), (el) => el.child(div()
-          .id("skillshare-close")
-          .size(24).flex_none().flex().items_center().justify_center()
-          .rounded(5).cursor_pointer()
-          .bg(SKILLSHARE_TRANSPARENT).text_color(t.muted)
-          .tooltip("Close Skillshare")
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_mouse_down("left", stop)
-          .on_click((_e, context) => closeWindow(context))
-          .child(svg("mods/pane/close.svg").size(13)))))
-      .child(h_flex()
-        .h(36).flex_none().px(12).gap(8).items_center()
-        .bg(t.popover).border_b(1).border_color(t.border)
-        .children([["overview", "Overview"], ["global", "Global"], ["projects", "Projects"], ["library", "Library"], ["machines", "Machines"]].map(([k, label]) =>
-          tab(t, `view-${k}`, label, this.view === k, (_e, cx) => { this.view = k; if (k === "machines") this.machinesAt = 0; cx.notify(); }, { gap: 16, h: 35, under: t.popover })))
+      .child(windowBar(t, [
+        div().flex_none().font_semibold().child("Skills"),
+        div().id("skillshare-host").flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim)
+          .child([hostLabel, this.version ? `v${String(this.version).replace(/^v/, "")}` : null].filter(Boolean).join(" · ")),
+        iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 24 }),
+      ], overlayId ? ["skillshare-close", closeWindow] : null))
+      .child(h_flex().h(40).flex_none().px(8).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(segments(t, "view", [["overview", "Overview"], ["global", "Global"], ["projects", "Projects"], ["library", "Library"], ["machines", "Machines"]], this.view,
+          (k, cx) => { this.view = k; if (k === "machines") this.machinesAt = 0; cx.notify(); }))
         .child(div().flex_1())
         .children([this.view === "machines" && this.machinesAt
-          ? div().flex_none().text_size(S().label).text_color(t.muted).child(Date.now() - this.machinesAt < 60000 ? "Checked just now" : `Checked ${ago(Date.now() - this.machinesAt)}`)
+          ? div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(Date.now() - this.machinesAt < 60000 ? "Checked just now" : `Checked ${ago(Date.now() - this.machinesAt)}`)
           : (this.view === "overview" || this.view === "library") && Boolean(this.project)
             ? this.scopeSwitch(t)
             : null].filter(Boolean)))
@@ -702,8 +592,8 @@ export default class Skillshare extends View {
 
   // Which source the lists show. A folder with no project only has the global one, so it says so.
   scopeSwitch(t) {
-    if (!this.project && !this.activeRegisteredProject()) return div().flex_none().text_size(S().label).text_color(t.muted).child(this.projectKnown ? "Global" : "");
-    return pills(t, "scope", SCOPES, this.scope, (k, cx) => { this.scope = k; cx.notify(); });
+    if (!this.project && !this.activeRegisteredProject()) return div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(this.projectKnown ? "Global" : "");
+    return segments(t, "scope", SCOPES, this.scope, (k, cx) => { this.scope = k; cx.notify(); });
   }
 
   // The answer first, one action, the scope x harness matrix (or map for native -p), then only what needs you.
@@ -721,7 +611,7 @@ export default class Skillshare extends View {
     const targets = targetList(raw, scope, items), lag = targets.list.filter((x) => x.n);
     const busy = this.busyAt(ctx.on), moving = Boolean(busy) && /^Sync/.test(channel.textAt(ctx.on) ?? "");
     const { kind: answer, headline, sub } = overviewAnswer({ loading, failed, error: this.error, moving, reading: progress.pending, incomplete: progress.incomplete, pending: pending.length, lag, total: kc.all, targets: targets.list.length, broken: all.filter((i) => i.state === "broken").length });
-    const mark = { loading: () => icon("ring", 20, t.muted).spin(900), failed: () => icon("alert", 20, t.ansi1), moving: () => icon("ring", 20, t.blocked).spin(900),
+    const mark = { loading: () => spinner(t.muted, 20), failed: () => icon("alert", 20, t.ansi1), moving: () => spinner(t.blocked, 20),
       waiting: () => icon("alert", 20, t.blocked), look: () => icon("alert", 20, t.blocked), ok: () => icon("check", 20, t.ansi2) }[answer]();
     const hot = new Set(pending.map((x) => x.kind));
     const sync = () => request({ op: "sync", on: ctx.on, project: this.project, scopes: syncScopes(items, raw, scope), plugins: waiting.some((i) => i.kind === "plugins") });
@@ -737,23 +627,23 @@ export default class Skillshare extends View {
     const useMatrix = Boolean(matrix && matrix.rows.length && matrix.harnesses.length);
     const statStrip = () => {
       const cell = (i, el) => el.flex_1().min_w(0).h(54).gap(2).items_center().justify_center().when(i > 0, (x) => x.border_l(1).border_color(t.border));
-      return h_flex().id("overview-stats").flex_none().rounded(9).overflow_hidden().border_1().border_color(t.border).bg(t.chrome)
+      return h_flex().id("overview-stats").flex_none().rounded(RADIUS.card).overflow_hidden().border_1().border_color(t.border).bg(t.popover)
         .children(KINDS.map(([k, label], i) => {
           const unknown = progress.unknown.has(k), n = kc[k];
           return cell(i, v_flex().id(`have-${k}`).cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
             .on_click((_e, cx) => { this.kind = k; this.view = "library"; cx.notify(); }))
-            .child(div().text_size(S().dialog).font_semibold().text_color(unknown ? t.muted : hot.has(k) ? t.blocked : n ? t.foreground : t.muted).child(unknown ? "…" : String(n)))
-            .child(div().text_size(S().label).text_color(t.muted).child(label));
+            .child(div().text_size(TEXT.title).font_semibold().text_color(unknown ? t.muted : hot.has(k) ? t.blocked : n ? t.foreground : t.muted).child(unknown ? "…" : String(n)))
+            .child(div().text_size(TEXT.tiny).text_color(t.muted).child(label));
         }));
     };
     const renderMatrix = () => {
       const colW = 88;
-      const hdr = h_flex().h(32).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome)
-        .child(div().flex_1().min_w(0).text_size(S().label).font_semibold().text_color(t.muted).child("Scope"))
-        .child(div().w(52).flex_none().flex().justify_end().text_size(S().label).font_semibold().text_color(t.muted).child("Skills"))
+      const hdr = h_flex().h(32).px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.popover)
+        .child(div().flex_1().min_w(0).text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Scope"))
+        .child(div().w(52).flex_none().flex().justify_end().text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Skills"))
         .children(matrix.harnesses.map((h) => h_flex().w(colW).flex_none().justify_center().items_center().gap(5)
           .child(agentIcon(t, h, 13))
-          .child(div().truncate().text_size(S().label).font_semibold().text_color(t.muted).child(h))));
+          .child(div().truncate().text_size(TEXT.tiny).font_semibold().text_color(t.muted).child(h))));
       const rows = matrix.rows.map((r, idx) => h_flex()
         .id(`mx-${r.id}`).h(36).px(12).gap(8).items_center()
         .when(idx > 0, (el) => el.border_t(1).border_color(t.border))
@@ -764,31 +654,31 @@ export default class Skillshare extends View {
           cx.notify();
         })
         .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-          .child(div().truncate().text_size(S().body).font_medium().text_color(r.missing ? t.muted : t.foreground).child(r.name))
-          .when(r.current, (el) => el.child(div().size(6).rounded_full().flex_none().bg(t.accent)))
-          .when(Boolean(r.origin), (el) => el.child(div().flex_none().text_size(S().label).text_color(t.muted).child(r.origin))))
-        .child(div().w(52).flex_none().flex().justify_end().text_size(S().secondary).text_color(t.muted).child(String(r.skillCount)))
+          .child(div().truncate().text_size(TEXT.body).font_medium().text_color(r.missing ? t.muted : t.foreground).child(r.name))
+          .when(r.current, (el) => el.child(dot(t.accent)))
+          .when(Boolean(r.origin), (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(r.origin))))
+        .child(div().w(52).flex_none().flex().justify_end().text_size(TEXT.small).text_color(t.muted).child(String(r.skillCount)))
         .children(matrix.harnesses.map((h) => {
           const c = r.cells[h];
           const content = !c?.enabled
-            ? div().text_size(S().label).text_color(t.dim ?? t.muted).child("—")
+            ? div().text_size(TEXT.tiny).text_color(t.dim ?? t.muted).child("—")
             : progress.incomplete
-              ? div().text_size(S().label).text_color(t.muted).child("…")
+              ? div().text_size(TEXT.tiny).text_color(t.muted).child("…")
               : c.wait > 0
-                ? div().text_size(S().label).font_semibold().text_color(t.blocked).child(`${c.wait} to sync`)
+                ? div().text_size(TEXT.tiny).font_semibold().text_color(t.blocked).child(`${c.wait} to sync`)
                 : icon("check", 13, t.muted);
           return h_flex().w(colW).flex_none().justify_center().items_center().child(content);
         })));
-      return v_flex().id("overview-matrix").flex_none().rounded(9).overflow_hidden().border_1().border_color(t.border).bg(t.popover)
+      return v_flex().id("overview-matrix").flex_none().rounded(RADIUS.card).overflow_hidden().border_1().border_color(t.border).bg(t.popover)
         .child(hdr).children(rows);
     };
     const hero = v_flex().flex_none().px(14).py(14).gap(12).border_b(1).border_color(t.border)
       .child(h_flex().min_h(36).gap(10).items_center()
         .child(h_flex().size(20).flex_none().justify_center().items_center().child(mark))
         .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().truncate().text_size(S().dialog + 1).font_semibold().child(headline))
-          .child(div().truncate().text_size(S().label).text_color(t.muted).child(sub)))
-        .children([(pending.length || lag.length) && !loading ? (busy || progress.incomplete ? disabledButton("sync-busy", busy ? "Working…" : "Unconfirmed", t, { h: 30 }) : primary("sync-all", "Sync", t, sync, { h: 30, px: 14 })) : null].filter(Boolean)))
+          .child(div().truncate().text_size(TEXT.title).font_semibold().child(headline))
+          .child(div().truncate().text_size(TEXT.tiny).text_color(t.muted).child(sub)))
+        .children([(pending.length || lag.length) && !loading ? (busy || progress.incomplete ? button(t, "sync-busy", busy ? "Working…" : "Unconfirmed", null, { disabled: true }) : button(t, "sync-all", "Sync", sync, { kind: "primary" })) : null].filter(Boolean)))
       .children([useMatrix ? statStrip() : (loading || progress.available || targets.known ? this.syncMap(t, targets.list, kc, moving, loading, hot, progress) : null)].filter(Boolean));
 
     let list;
@@ -824,27 +714,22 @@ export default class Skillshare extends View {
     const hovered = this.hoveredRow === rk;
     const color = needsLook(item) || item.diagnostic ? t.blocked : { update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[item.state] ?? null;
     const removeBtn = onRemove && hovered
-      ? h_flex().id(`rm-${rk}`).size(22).flex_none().justify_center().items_center().rounded(5).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          this.hoveredRow = nextHoverKey;
-          onRemove(cx);
-          cx.notify();
-        })
-        .child(icon("close", 11, t.muted))
+      ? iconButton(t, `rm-${rk}`, glyphPath("close"), "Remove", (cx) => {
+        this.hoveredRow = nextHoverKey;
+        onRemove(cx);
+        cx.notify();
+      }, { size: 20 })
       : null;
-    return h_flex().id(`row-${rk}`).min_h(44).mx(8).px(10).py(6).gap(10).items_center().rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
+    return row(t, `row-${rk}`).h(TALL).mx(8).gap(10)
       .on_hover((isOver, cx) => {
         if (isOver && this.hoveredRow !== rk) { this.hoveredRow = rk; cx.notify(); }
         else if (!isOver && this.hoveredRow === rk) { this.hoveredRow = null; cx.notify(); }
       })
       .on_mouse_down("left", stop).on_click(() => this.openPreview(item, ctx))
-      .when(Boolean(color), (el) => el.child(dot(color, 7, item.state === "missing" || item.state === "off")))
+      .when(Boolean(color), (el) => el.child(dot(color, 6, item.state === "missing" || item.state === "off")))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().truncate().text_size(S().body).font_medium().text_color(item.state === "off" ? t.muted : t.foreground).child(item.label))
-        .child(div().truncate().text_size(S().secondary).text_color(t.muted).child(this.skillDesc(item))))
+        .child(div().truncate().text_size(TEXT.body).font_medium().text_color(item.state === "off" ? t.muted : t.foreground).child(item.label))
+        .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(this.skillDesc(item))))
       .children([removeBtn].filter(Boolean))
       .child(icon("chevron-right", 14, t.muted));
   }
@@ -863,24 +748,21 @@ export default class Skillshare extends View {
     const { gv, kc, listed } = gc;
     const progress = resourceProgress(gv.raw, "global");
     const harnessOpts = [["all", "All"], ...gv.harnesses.map((h) => [h, h])];
-    const subbar = h_flex().flex_none().px(14).pt(6).gap(8).items_center().border_b(1).border_color(t.border)
-      .children(KINDS.map(([k, label]) => tab(t, `gkind-${k}`, `${label} ${progress.unknown.has(k) ? "…" : kc[k]}`, this.kind === k, (_e, cx) => { this.kind = k; cx.notify(); }, { h: 30, gap: 14, size: S().secondary, under: t.popover })))
+    const subbar = h_flex().flex_none().px(14).pt(10).gap(8).items_center()
+      .child(segments(t, "gkind", KINDS.map(([k, label]) => [k, `${label} ${progress.unknown.has(k) ? "…" : kc[k]}`]), this.kind, (k, cx) => { this.kind = k; cx.notify(); }))
       .child(div().flex_1())
-      .when(gv.harnesses.length > 1, (el) => el.child(div().pb(4).child(pills(t, "gharness", harnessOpts, this.globalHarness ?? "all", (k, cx) => { this.globalHarness = k; cx.notify(); }))));
+      .when(gv.harnesses.length > 1, (el) => el.child(segments(t, "gharness", harnessOpts, this.globalHarness ?? "all", (k, cx) => { this.globalHarness = k; cx.notify(); })));
     const waits = gv.items.filter(waitsForSync), due = waits.length || targetList(gv.raw, "global").scopes.length;
     const sync = () => request({ op: "sync", on: ctx.on, project: null, scopes: ["global"], plugins: waits.some((i) => i.kind === "plugins") });
-    const syncButton = !Object.keys(gv.raw).length || progress.incomplete ? disabledButton("gsync-wait", progress.incomplete ? "Unconfirmed" : "Sync", t, { h: 30 })
-      : this.busyAt(ctx.on) ? disabledButton("gsync-busy", "Working…", t, { h: 30 }) : (due ? primary : secondary)("sync-global", "Sync", t, sync, { h: 30, px: 12 });
+    const syncButton = !Object.keys(gv.raw).length || progress.incomplete ? button(t, "gsync-wait", progress.incomplete ? "Unconfirmed" : "Sync", null, { disabled: true })
+      : this.busyAt(ctx.on) ? button(t, "gsync-busy", "Working…", null, { disabled: true }) : button(t, "sync-global", "Sync", sync, { kind: due ? "primary" : "secondary" });
     const openGlobalImport = () => this.openInstall(ctx, {
       dest: { kind: "global", label: "Global", harnesses: gv.harnesses, activeHarnesses: gv.activeHarnesses },
     });
     const tools = h_flex().flex_none().px(14).pt(10).pb(4).gap(6)
-      .child(h_flex().flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
-        .child(icon("search", 14, t.muted))
-        .child(Input.new(this.filter).flex_1().min_w(0).h_full().text_size(S().secondary).text_color(t.foreground)))
+      .child(field(t, "skill-filter", this.filter, { icon: glyphPath("search") }).flex_1())
       .child(syncButton)
-      .child(h_flex().id("global-import").size(30).flex_none().justify_center().items_center().rounded(6).border_1().border_color(t.border).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_mouse_down("left", stop).on_click(openGlobalImport).child(icon("plus", 13, t.foreground)));
+      .child(iconButton(t, "global-import", glyphPath("plus"), "Add", openGlobalImport));
 
     let list;
     if (!this.loadedAt && !progress.available && !this.error) list = skeleton(t, 6);
@@ -922,19 +804,16 @@ export default class Skillshare extends View {
     const live = groups.ok.filter((i) => i.state !== "off"), off = groups.ok.filter((i) => i.state === "off");
 
     const progress = resourceProgress(raw, scope);
-    const kinds = h_flex().flex_none().px(14).pt(6).border_b(1).border_color(t.border)
-      .children(KINDS.map(([k, label]) => tab(t, `kind-${k}`, `${label} ${progress.unknown.has(k) ? "…" : kc[k]}`, this.kind === k, (_e, cx) => { this.kind = k; cx.notify(); }, { h: 30, gap: 14, size: S().secondary, under: t.popover })));
+    const kinds = h_flex().flex_none().px(14).pt(10)
+      .child(segments(t, "kind", KINDS.map(([k, label]) => [k, `${label} ${progress.unknown.has(k) ? "…" : kc[k]}`]), this.kind, (k, cx) => { this.kind = k; cx.notify(); }));
     const waits = filterItems(all, { scope, kind: null, query: "" }).filter(waitsForSync), due = waits.length || targetList(raw, scope).scopes.length;
     const sync = () => request({ op: "sync", on: ctx.on, project: this.project, scopes: syncScopes(all, raw, scope), plugins: waits.some((i) => i.kind === "plugins") });
-    const syncButton = !Object.keys(raw).length || progress.incomplete ? disabledButton("sync-wait", progress.incomplete ? "Unconfirmed" : "Sync", t, { h: 30 })
-      : this.busyAt(ctx.on) ? disabledButton("sync-busy", "Working…", t, { h: 30 }) : (due ? primary : secondary)("sync-library", "Sync", t, sync, { h: 30, px: 12 });
+    const syncButton = !Object.keys(raw).length || progress.incomplete ? button(t, "sync-wait", progress.incomplete ? "Unconfirmed" : "Sync", null, { disabled: true })
+      : this.busyAt(ctx.on) ? button(t, "sync-busy", "Working…", null, { disabled: true }) : button(t, "sync-library", "Sync", sync, { kind: due ? "primary" : "secondary" });
     const tools = h_flex().flex_none().px(14).pt(10).pb(2).gap(6)
-      .child(h_flex().flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
-        .child(icon("search", 14, t.muted))
-        .child(Input.new(this.filter).flex_1().min_w(0).h_full().text_size(S().secondary).text_color(t.foreground)))
+      .child(field(t, "skill-filter", this.filter, { icon: glyphPath("search") }).flex_1())
       .child(syncButton)
-      .child(h_flex().id("install").size(30).flex_none().justify_center().items_center().rounded(6).border_1().border_color(t.border).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_mouse_down("left", stop).on_click(() => this.openInstall(ctx)).child(icon("plus", 13, t.foreground)));
+      .child(iconButton(t, "install", glyphPath("plus"), "Add", () => this.openInstall(ctx)));
 
     let list;
     if (!this.loadedAt && !progress.available && !this.error) list = skeleton(t, 6);
@@ -947,7 +826,7 @@ export default class Skillshare extends View {
       if (groups.sync.length) sections.push(this.groupHeader(t, "sync", `NEEDS SYNC · ${groups.sync.length}`, t.blocked, null), ...rows(groups.sync));
       if (groups.update.length) {
         sections.push(this.groupHeader(t, "update", `UPDATE AVAILABLE · ${groups.update.length}`, t.accent,
-          groups.update.filter((i) => !i.doing).length > 1 ? secondary("update-all", "Update all", t, () => this.updateAll(groups.update, ctx), { h: 24, px: 9, size: S().label }) : null), ...rows(groups.update));
+          groups.update.filter((i) => !i.doing).length > 1 ? button(t, "update-all", "Update all", () => this.updateAll(groups.update, ctx), { small: true }) : null), ...rows(groups.update));
       }
       const groupable = this.kind === "skills" || this.kind === "agents", bySource = groupable && shared(IN_SYNC_VIEW) !== "list";
       if (live.length) sections.push(this.groupHeader(t, "ok", `IN SYNC · ${live.length}`, t.muted, null).when(groupable, (el) => el.child(this.viewSwitch(t, bySource))));
@@ -976,15 +855,15 @@ export default class Skillshare extends View {
   // name, the rest by name or as a count. A count that has something waiting turns amber, so the
   // map agrees with the headline for every kind. Loading draws the same shape empty.
   syncMap(t, targets, kc, moving, loading, hot = new Set(), progress = { unknown: new Set(), incomplete: false }) {
-    const small = (text, color) => div().flex_none().text_size(S().label).text_color(color).child(text);
+    const small = (text, color) => div().flex_none().text_size(TEXT.tiny).text_color(color).child(text);
     const lane = (last, line, rest) => mapLane(t, last, t.popover, line, rest);
     const frame = (cells, lanes) => v_flex().id("sync-map").flex_none()
-      .child(h_flex().flex_none().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(t.chrome).children(cells))
+      .child(h_flex().flex_none().rounded(RADIUS.card).overflow_hidden().border_1().border_color(t.border).bg(t.popover).children(cells))
       .child(div().ml(MAP_INSET).w(2).h(10).flex_none().bg(t.border)).children(lanes);
     const cell = (i, el) => el.flex_1().min_w(0).h(58).gap(3).items_center().justify_center().when(i > 0, (x) => x.border_l(1).border_color(t.border));
     if (loading) {
-      return frame(KINDS.map((_k, i) => cell(i, v_flex()).child(div().w(22).h(13).rounded(4).bg(t.raised)).child(div().w(36).h(8).rounded(4).bg(t.raised))),
-        [84, 60, 72, 66].map((w, i) => lane(i === 3, div().w(40).h(2).flex_none().bg(t.border), [dot(t.border), div().w(w).h(9).rounded(4).bg(t.raised)])))
+      return frame(KINDS.map((_k, i) => cell(i, v_flex()).child(div().w(22).h(13).rounded(RADIUS.mark).bg(t.raised)).child(div().w(36).h(8).rounded(RADIUS.mark).bg(t.raised))),
+        [84, 60, 72, 66].map((w, i) => lane(i === 3, div().w(40).h(2).flex_none().bg(t.border), [dot(t.border), div().w(w).h(9).rounded(RADIUS.mark).bg(t.raised)])))
         .loop("opacity", PULSE);
     }
     const state = moving ? "flow" : "wait";
@@ -993,17 +872,17 @@ export default class Skillshare extends View {
       : { name: r.name ?? plural(r.more, "other"), text: r.name ? null : "in sync", quiet: !r.name, rest: r.rest });
     const rows = mapLanes(targets).map(say);
     const cells = (r) => [dot(progress.incomplete ? t.muted : r.wait ? t.blocked : t.ansi2), r.quiet ? null : agentIcon(t, r.name, 16),
-      div().flex_1().min_w(0).truncate().text_size(S().body).font_medium().text_color(r.quiet ? t.muted : t.foreground).child(r.name),
+      div().flex_1().min_w(0).truncate().text_size(TEXT.body).font_medium().text_color(r.quiet ? t.muted : t.foreground).child(r.name),
       progress.incomplete ? small("unconfirmed", t.muted) : r.text ? small(r.text, r.wait ? t.blocked : t.muted) : icon("check", 13, t.muted)].filter(Boolean);
     // A collapsed line names its targets when the pointer rests on it, drawn as the lines they
     // would have been. The card hangs under the line, inset so its dots continue the column above.
     const others = (r, el) => HoverCard.new(`map-rest-${r.wait ? "wait" : "ok"}`).anchor("top_left").open_delay(250).trigger(el)
-      .content(div().pl(MAP_INSET + 54 + 9 - 13).child(v_flex().w(220).py(6).rounded(10).border_1().border_color(t.input).bg(t.popover)
+      .content(div().pl(MAP_INSET + 54 + 9 - 13).child(floating(t, v_flex().w(220).py(6))
         .children(r.rest.map((x) => h_flex().h(28).px(12).gap(9).items_center().children(cells(say({ ...x, wait: Boolean(x.n) })))))));
     return frame(KINDS.map(([k, label], i) => cell(i, v_flex().id(`have-${k}`)).cursor_pointer().hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected))
       .on_mouse_down("left", stop).on_click((_e, cx) => { this.view = "library"; this.kind = k; cx.notify(); })
-      .child(div().text_size(S().dialog + 2).font_semibold().text_color(hot.has(k) ? t.blocked : kc[k] ? t.foreground : t.muted).child(progress.unknown.has(k) ? "…" : String(kc[k])))
-      .child(div().text_size(S().label).text_color(hot.has(k) ? t.blocked : t.muted).child(label))),
+      .child(div().text_size(TEXT.title).font_semibold().text_color(hot.has(k) ? t.blocked : kc[k] ? t.foreground : t.muted).child(progress.unknown.has(k) ? "…" : String(kc[k])))
+      .child(div().text_size(TEXT.tiny).text_color(hot.has(k) ? t.blocked : t.muted).child(label))),
     rows.map((r, i) => {
       const el = lane(i === rows.length - 1, syncLine(t, !progress.incomplete && r.wait ? state : "ok"), cells(r));
       return r.rest ? others(r, el) : el;
@@ -1013,31 +892,30 @@ export default class Skillshare extends View {
 
   groupHeader(t, id, label, color, action) {
     return h_flex().id(`group-${id}`).min_h(24).px(18).pt(14).pb(4).gap(8).items_center()
-      .child(div().flex_1().text_size(S().label - 1).font_semibold().text_color(color).child(label))
-      .when(Boolean(action), (el) => el.child(this.busyAt(this.ctx?.on) ? disabledButton(`${id}-busy`, "Working…", t, { h: 24, px: 9, size: S().label }) : action));
+      .child(div().flex_1().text_size(TEXT.tiny).font_semibold().text_color(color).child(label))
+      .when(Boolean(action), (el) => el.child(this.busyAt(this.ctx?.on) ? button(t, `${id}-busy`, "Working…", null, { small: true, disabled: true }) : action));
   }
 
   viewSwitch(t, bySource) {
-    return pills(t, "in-sync-view", [["list", "List"], ["source", "By source"]], bySource ? "source" : "list",
-      (k, cx) => { setShared(IN_SYNC_VIEW, k === "list" ? "list" : null); cx.notify(); }, { h: 20, px: 8, r: 6, plain: true }); // plain: its labels must not change width when picked
+    return segments(t, "in-sync-view", [["list", "List"], ["source", "By source"]], bySource ? "source" : "list",
+      (k, cx) => { setShared(IN_SYNC_VIEW, k === "list" ? "list" : null); cx.notify(); });
   }
 
   sourceNode(t, group, open) {
-    return h_flex().id(`src-${group.key}`).min_h(36).mx(8).px(10).gap(8).items_center().rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+    return row(t, `src-${group.key}`).mx(8)
       .on_click((_e, cx) => { if (this.expanded.has(group.key)) this.expanded.delete(group.key); else this.expanded.add(group.key); cx.notify(); })
       .child(icon(open ? "chevron-down" : "chevron-right", 14, t.muted))
       .child(icon(group.repo ? "git" : "folder", 13, t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_size(S().body).font_medium().child(group.label))
-      .child(div().flex_none().text_size(S().label).text_color(t.muted).child(String(group.items.length)));
+      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).font_medium().child(group.label))
+      .child(div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(group.items.length)));
   }
 
   // A row is a name and one short state. Everything else, and every action, is in its preview.
   row(t, item, showScope, ctx) {
     const color = needsLook(item) || item.diagnostic ? t.blocked : { update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[item.state] ?? null;
-    const mark = color ? dot(color, 7, item.state === "missing" || item.state === "off") : null;
+    const mark = color ? dot(color, 6, item.state === "missing" || item.state === "off") : null;
     const update = item.state === "update" && !item.doing && (item.kind === "skills" || item.kind === "agents") && !this.busyAt(ctx.on)
-      ? secondary(`update-${item.key}`, "Update", t, (_e, cx) => { cx.stop_propagation(); request({ op: "update", on: ctx.on, project: this.project, updates: [{ kind: item.kind, scope: item.scope, name: item.update, label: item.label }] }); }, { h: 24, px: 9, size: S().label })
+      ? button(t, `update-${item.key}`, "Update", () => { request({ op: "update", on: ctx.on, project: this.project, updates: [{ kind: item.kind, scope: item.scope, name: item.update, label: item.label }] }); }, { small: true })
       : null;
     return line(t, `row-${item.key}`, mark, item.notice ? item.reason || item.label : item.label,
       [item.notice ? null : item.root, rowState(item, showScope)].filter(Boolean).join(" · "), () => this.openPreview(item, ctx), update, item.state === "off");
@@ -1111,22 +989,18 @@ export default class Skillshare extends View {
 
     // Tendr sidebar style: one unified naturally-flowing list (Projects + divider + Detected in T3)
     const sideChildren = [
-      div().px(8).pt(4).pb(4).text_size(S().label).font_medium().text_color(t.muted).child("Projects"),
+      div().px(8).pt(4).pb(4).text_size(TEXT.tiny).font_medium().text_color(t.muted).child("Projects"),
     ];
     if (list.length) {
       for (const p of list) {
         const sum = summaries.get(p.name);
         const isActive = selected?.name === p.name;
         const isCurrent = p.name === matchedName;
-        sideChildren.push(h_flex()
-          .id(`p-${p.name}`).h(29).px(8).gap(7).items_center().rounded(6).cursor_pointer()
-          .bg(isActive ? t.selected : SKILLSHARE_TRANSPARENT)
-          .when(!isActive, (el) => el.hover((s) => s.bg(t.hover)))
-          .on_mouse_down("left", stop)
+        sideChildren.push(row(t, `p-${p.name}`, isActive).on_mouse_down("left", stop)
           .on_click((_e, cx) => { this.selectedProject = p.name; cx.notify(); })
-          .when(isCurrent, (el) => el.child(div().size(6).flex_none().rounded_full().bg(t.accent)))
-          .child(div().flex_1().min_w(0).truncate().text_size(S().body).text_color(p.missing ? t.muted : t.foreground).when(isActive, (el) => el.font_medium()).child(p.name))
-          .child(div().flex_none().text_size(S().label).text_color(sum.drift > 0 ? t.blocked : t.muted).child(String(p.skills == null ? 0 : sum.skills.length))));
+          .when(isCurrent, (el) => el.child(dot(t.accent)))
+          .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).text_color(p.missing ? t.muted : t.foreground).when(isActive, (el) => el.font_medium()).child(p.name))
+          .child(div().flex_none().text_size(TEXT.tiny).text_color(sum.drift > 0 ? t.blocked : t.muted).child(String(p.skills == null ? 0 : sum.skills.length))));
       }
     } else if (this.projectKnown || this.loadedAt) {
       sideChildren.push(div().px(8).py(6).child(note(t, "No projects yet.")));
@@ -1134,25 +1008,21 @@ export default class Skillshare extends View {
     if (detected.length) {
       sideChildren.push(
         div().h(1).mx(6).my(8).bg(t.border),
-        div().id("hdr-t3-projects").px(8).pt(2).pb(4).text_size(S().label).font_medium().text_color(t.muted).child("Detected in T3"),
+        div().id("hdr-t3-projects").px(8).pt(2).pb(4).text_size(TEXT.tiny).font_medium().text_color(t.muted).child("Detected in T3"),
       );
       detected.forEach((item, idx) => {
         const addingThis = Boolean(busy) && activeReq?.op === "projectAdd" && activeReq?.path === item.path;
         const hovered = this.hoveredT3 === item.path;
-        const addOne = (_e, cx) => { cx?.stop_propagation?.(); request({ op: "projectAdd", on: ctx.on, path: item.path, title: item.title, targets: addTargets }); };
-        sideChildren.push(h_flex()
-          .id(`t3p-${idx}`).h(29).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-          .hover((s) => s.bg(t.hover))
+        const addOne = () => { request({ op: "projectAdd", on: ctx.on, path: item.path, title: item.title, targets: addTargets }); };
+        sideChildren.push(row(t, `t3p-${idx}`)
           .on_hover((isOver, cx) => {
             if (isOver && this.hoveredT3 !== item.path) { this.hoveredT3 = item.path; cx.notify(); }
             else if (!isOver && this.hoveredT3 === item.path) { this.hoveredT3 = null; cx.notify(); }
           })
           .on_mouse_down("left", stop)
           .on_click(busy ? () => {} : addOne)
-          .child(div().flex_1().min_w(0).truncate().text_size(S().body).text_color(t.muted).child(item.title))
-          .when(addingThis || (hovered && !busy), (el) => el.child(h_flex().id(`t3add-${idx}`).size(20).flex_none().justify_center().items_center().rounded(4)
-            .hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).on_click(busy ? () => {} : addOne)
-            .child(addingThis ? icon("ring", 11, t.muted).spin(900) : icon("plus", 11, t.foreground)))));
+          .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).text_color(t.muted).child(item.title))
+          .children(addingThis ? [spinner(t.muted)] : hovered && !busy ? [iconButton(t, `t3add-${idx}`, glyphPath("plus"), "Add", addOne, { size: 20 })] : []));
       });
     }
     const leftSide = div().id("projects-sidebar").w(210).flex_none().h_full().min_h(0).overflow_y_scrollbar()
@@ -1178,7 +1048,7 @@ export default class Skillshare extends View {
       const projectHarnesses = [...new Set([...availableHarnesses, ...(selected.targets ?? [])])];
       const harnessPills = projectHarnesses.map((h) => {
         const enabled = (selected.targets ?? []).includes(h);
-        const toggleHarness = (_e, cx) => {
+        const toggleHarness = (cx) => {
           const currentProj = (this.projects ?? []).find((x) => x.name === selected.name) ?? selected;
           const curTargets = currentProj.targets ?? [];
           const isOn = curTargets.includes(h);
@@ -1186,34 +1056,25 @@ export default class Skillshare extends View {
           if (!next.length) return;
           this.enqueueOrRun({ op: "projectEditTargets", on: ctx.on, projectName: selected.name, targets: next }, cx);
         };
-        return h_flex().id(`ph-${selected.name}-${h}`).h(24).px(8).gap(6).items_center().rounded(6).border_1()
-          .border_color(enabled ? t.border : t.border).bg(enabled ? t.chrome : SKILLSHARE_TRANSPARENT)
-          .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(toggleHarness)
-          .child(div().size(13).flex_none().flex().items_center().justify_center().rounded(3).border_1()
-            .border_color(enabled ? t.solid : t.input).bg(enabled ? t.solid : t.background)
-            .when(enabled, (el) => el.child(icon("check", 9, t.solid_foreground))))
-          .child(div().text_size(S().label).text_color(enabled ? t.foreground : t.muted).child(h));
+        return button(t, `ph-${selected.name}-${h}`, h, toggleHarness, { small: true, icon: checkbox(t, enabled) });
       });
       const openProjImport = () => this.openInstall(ctx, {
         dest: { kind: "project", label: selected.name, project: selected },
       });
       const header = v_flex().flex_none().px(14).py(10).gap(5).border_b(1).border_color(t.border)
         .child(h_flex().gap(8).items_center()
-          .child(div().text_size(S().title).font_semibold().text_color(t.foreground).child(selected.name))
-          .child(pill(selected.origin === "local" ? "local" : "shared", t))
-          .when(Boolean(selected.gitExcludeOn), (el) => el.child(div().text_size(S().label).text_color(t.muted).child("git excluded")))
-          .when(Boolean(selected.missing), (el) => el.child(pill("folder missing", t))))
-        .child(div().truncate().font_family(mono()).text_size(S().label).text_color(t.muted).child(selected.root || selected.path || ""))
+          .child(div().text_size(TEXT.title).font_semibold().text_color(t.foreground).child(selected.name))
+          .child(tag(t.muted, selected.origin === "local" ? "local" : "shared"))
+          .when(Boolean(selected.gitExcludeOn), (el) => el.child(div().text_size(TEXT.tiny).text_color(t.muted).child("git excluded")))
+          .when(Boolean(selected.missing), (el) => el.child(tag(t.muted, "folder missing"))))
+        .child(div().truncate().font_family(mono()).text_size(TEXT.tiny).text_color(t.muted).child(selected.root || selected.path || ""))
         .child(h_flex().pt(2).gap(6).items_center().children(harnessPills));
       const tools = h_flex().flex_none().px(14).pt(10).pb(4).gap(6)
-        .child(h_flex().flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
-          .child(icon("search", 14, t.muted))
-          .child(Input.new(this.filter).flex_1().min_w(0).h_full().text_size(S().secondary).text_color(t.foreground)))
+        .child(field(t, "skill-filter", this.filter, { icon: glyphPath("search") }).flex_1())
         .child(selected.missing || busy
-          ? disabledButton(`psync-${selected.name}`, syncingThis ? "Syncing…" : "Sync", t, { h: 30, px: 12, spin: syncingThis })
-          : (sum.drift > 0 ? primary : secondary)(`psync-${selected.name}`, "Sync", t, syncOne, { h: 30, px: 12 }))
-        .child(h_flex().id(`padd-${selected.name}`).size(30).flex_none().justify_center().items_center().rounded(6).border_1().border_color(t.border).cursor_pointer()
-          .hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_mouse_down("left", stop).on_click(openProjImport).child(icon("plus", 13, t.foreground)));
+          ? button(t, `psync-${selected.name}`, syncingThis ? "Syncing…" : "Sync", null, { icon: syncingThis && spinner(t.muted), disabled: true })
+          : button(t, `psync-${selected.name}`, "Sync", syncOne, { kind: sum.drift > 0 ? "primary" : "secondary" }))
+        .child(iconButton(t, `padd-${selected.name}`, glyphPath("plus"), "Add", openProjImport));
       const skillRows = listed.length
         ? v_flex().py(4).pb(16).children(listed.map((it, idx) => {
           const nextItem = listed[idx + 1] ?? listed[idx - 1] ?? null;
@@ -1257,17 +1118,17 @@ export default class Skillshare extends View {
       const both = () => openDialog({ width: 460, height: 360, props: { role: "syncboth", on: m.on, repo: m.git?.top ?? null, git: m.git, label: m.here ? null : m.label } });
       const [act, label] = needsBothWays(m.git) ? [both, "Sync both ways"] : [pull, "Pull and sync"];
       const kv = (k, v, color = t.foreground) => h_flex().h(24).gap(12).items_center()
-        .child(div().w(64).flex_none().text_size(S().secondary).text_color(t.muted).child(k))
-        .child(div().flex_1().min_w(0).truncate().text_size(S().secondary).text_color(color).child(v));
-      return v_flex().id(`m-${m.label}`).rounded(10).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
+        .child(div().w(64).flex_none().text_size(TEXT.small).text_color(t.muted).child(k))
+        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(color).child(v));
+      return v_flex().id(`m-${m.label}`).rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover).overflow_hidden()
         .child(h_flex().h(38).px(12).gap(8).items_center().border_b(1).border_color(t.border)
-          .when(m.checking, (el) => el.child(icon("ring", 12, t.muted).spin(900)))
-          .when(Boolean(m.error), (el) => el.child(dot(t.ansi1, 7)))
-          .when(attention, (el) => el.child(dot(t.blocked, 7)))
-          .child(div().min_w(0).truncate().text_size(S().body).font_semibold().child(m.label))
-          .when(m.here, (el) => el.child(pill("this computer", t)))
+          .when(m.checking, (el) => el.child(spinner(t.muted)))
+          .when(Boolean(m.error), (el) => el.child(dot(t.ansi1)))
+          .when(attention, (el) => el.child(dot(t.blocked)))
+          .child(div().min_w(0).truncate().text_size(TEXT.body).font_semibold().child(m.label))
+          .when(m.here, (el) => el.child(tag(t.muted, "this computer")))
           .child(div().flex_1())
-          .child(newer ? pill(`v${m.version} · update`, t) : div().flex_none().text_size(S().label).text_color(t.muted).child(m.checking ? "checking…" : m.version ? `v${m.version}` : "")))
+          .child(newer ? tag(t.muted, `v${m.version} · update`) : div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(m.checking ? "checking…" : m.version ? `v${m.version}` : "")))
         .when(Boolean(m.error), (el) => el.child(div().px(12).py(10).child(note(t, m.error, t.ansi1))))
         .when(ok, (el) => el
           .child(v_flex().px(12).py(8).gap(2)
@@ -1276,19 +1137,19 @@ export default class Skillshare extends View {
             .when(waits.length > 0, (el) => el.child(kv("Waiting", who, t.muted)))
             .when(Boolean(health), (el) => el.child(kv("Doctor", health[0], health[1]))))
           .child(h_flex().h(42).px(12).gap(6).items_center().border_t(1).border_color(t.border)
-            .child(busy ? disabledButton(`ps-${m.label}`, syncingHere ? "Working…" : label, t, { h: 26, px: 10, size: S().label, spin: syncingHere })
-              : attention ? primary(`ps-${m.label}`, label, t, act, { h: 26, px: 10, size: S().label }) : secondary(`ps-${m.label}`, label, t, act, { h: 26, px: 10, size: S().label }))
+            .child(busy ? button(t, `ps-${m.label}`, syncingHere ? "Working…" : label, null, { small: true, icon: syncingHere && spinner(t.muted), disabled: true })
+              : attention ? button(t, `ps-${m.label}`, label, act, { kind: "primary", small: true }) : button(t, `ps-${m.label}`, label, act, { small: true }))
             .when(Boolean(newer) || upgrading, (el) => el.child(busy
-              ? disabledButton(`up-${m.label}`, upgrading ? "Updating…" : `Update to ${String(newer).replace(/^v/, "")}`, t, { h: 26, px: 10, size: S().label, spin: upgrading })
-              : secondary(`up-${m.label}`, `Update to ${String(newer).replace(/^v/, "")}`, t, () => openDialog({ width: 440, height: 220, props: { role: "upgrade", on: m.on, label: m.label, from: m.version, to: newer } }), { h: 26, px: 10, size: S().label })))));
+              ? button(t, `up-${m.label}`, upgrading ? "Updating…" : `Update to ${String(newer).replace(/^v/, "")}`, null, { small: true, icon: upgrading && spinner(t.muted), disabled: true })
+              : button(t, `up-${m.label}`, `Update to ${String(newer).replace(/^v/, "")}`, () => openDialog({ width: 440, height: 220, props: { role: "upgrade", on: m.on, label: m.label, from: m.version, to: newer } }), { small: true })))));
     });
     return v_flex().flex_1().min_h(0)
       .child(div().id("machines").flex_1().min_h(0).overflow_y_scrollbar()
         .child(v_flex().p(12).gap(10)
-          .children(cards.length ? cards : all.length ? [note(t, "No machines with skillshare found.")] : [0, 1].map((i) => v_flex().rounded(10).border_1().border_color(t.border).bg(t.chrome).loop("opacity", PULSE)
+          .children(cards.length ? cards : all.length ? [note(t, "No machines with skillshare found.")] : [0, 1].map((i) => v_flex().rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover).loop("opacity", PULSE)
             .child(h_flex().h(38).px(12).gap(8).items_center().child(bone(t, i ? 84 : 132)).child(div().flex_1()).child(bone(t, 44, 8)))
             .child(v_flex().px(12).py(8).gap(6).child(bone(t, 180, 9)).child(bone(t, 150, 9)))
-            .child(h_flex().h(42).px(12).items_center().border_t(1).border_color(t.border).child(div().w(104).h(26).rounded(6).bg(t.raised)))))));
+            .child(h_flex().h(42).px(12).items_center().border_t(1).border_color(t.border).child(div().w(104).h(24).rounded(RADIUS.control).bg(t.raised)))))));
   }
 
   // Always in the tree, so its height slides and the list above doesn't jump.
@@ -1302,21 +1163,20 @@ export default class Skillshare extends View {
     const n = channel.notice(), busy = channel.busyText();
     if (busy) {
       return h_flex().h(34).flex_none().px(14).gap(7).items_center().border_t(1).border_color(t.border)
-        .text_size(S().secondary).text_color(t.working).child(icon("ring", 13, t.working).spin(900)).child(div().min_w(0).truncate().child(busy));
+        .text_size(TEXT.small).text_color(t.working).child(spinner(t.working)).child(div().min_w(0).truncate().child(busy));
     }
     if (!n || expired(n)) {
       if (this.stopped) {
-        return h_flex().h(34).flex_none().px(14).gap(7).items_center().border_t(1).border_color(t.border).text_size(S().secondary).text_color(t.ansi1)
+        return h_flex().h(34).flex_none().px(14).gap(7).items_center().border_t(1).border_color(t.border).text_size(TEXT.small).text_color(t.ansi1)
           .child(icon("alert", 13, t.ansi1)).child(div().flex_1().min_w(0).truncate().child("Pull stopped · same files changed"))
-          .child(secondary("review", "Review conflicts", t, () => this.openConflict(), { h: 24, px: 8, size: S().label }));
+          .child(button(t, "review", "Review conflicts", () => this.openConflict(), { small: true }));
       }
       return null;
     }
     const color = { done: t.ansi2, warn: t.blocked, error: t.ansi1, info: t.muted }[n.kind] ?? t.muted;
-    return h_flex().id("notice").h(34).flex_none().px(14).gap(7).items_center().border_t(1).border_color(t.border).text_size(S().secondary).text_color(color)
+    return h_flex().id("notice").h(34).flex_none().px(14).gap(7).items_center().border_t(1).border_color(t.border).text_size(TEXT.small).text_color(color)
       .child(icon(n.kind === "done" ? "check" : "alert", 13, color)).child(div().flex_1().min_w(0).truncate().child(n.text))
-      .child(h_flex().id("notice-x").size(20).justify_center().items_center().rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_mouse_down("left", stop).on_click(() => channel.clearNotice()).child(icon("close", 11, t.muted)));
+      .child(iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => channel.clearNotice(), { size: 20 }));
   }
 
   openConflict() {
@@ -1334,14 +1194,13 @@ export default class Skillshare extends View {
   renderFooter(t, ctx) {
     const line = sourceLine(this.git);
     const color = line.warn ? t.blocked : t.muted;
-    return h_flex().h(40).flex_none().pl(8).pr(8).gap(8).items_center().border_t(1).border_color(t.border)
-      .child(h_flex().id("source").flex_1().min_w(0).h(26).px(6).gap(6).items_center().rounded(6).text_size(S().secondary).text_color(color)
-        .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+    return h_flex().h(40).flex_none().px(8).gap(8).items_center().border_t(1).border_color(t.border)
+      .child(row(t, "source").flex_1().min_w(0).text_size(TEXT.small).text_color(color).on_mouse_down("left", stop)
         .on_click(() => openDialog({ width: 480, height: 520, props: { role: "source", on: ctx?.on ?? null, git: this.git } }))
         .child(icon("git", 14, color)).child(div().min_w(0).truncate().child(line.text)))
       .children([this.git?.repo && this.git.upstream
-        ? (this.busyAt(this.ctx?.on) ? disabledButton("both", "Sync both ways", t, { h: 26, px: 10, size: S().label })
-          : secondary("both", "Sync both ways", t, () => this.syncBoth(), { h: 26, px: 10, size: S().label, icon: "both" }))
+        ? (this.busyAt(this.ctx?.on) ? button(t, "both", "Sync both ways", null, { small: true, disabled: true })
+          : button(t, "both", "Sync both ways", () => this.syncBoth(), { small: true, icon: glyphPath("both") }))
         : null].filter(Boolean));
   }
 
@@ -1422,18 +1281,17 @@ export default class Skillshare extends View {
     const it = p.item, d = this.doc ?? {}, skillish = it.kind === "skills" || it.kind === "agents";
     const kindName = { skills: "Skill", agents: "Agent", mcp: "MCP server", plugins: "Plugin", hooks: it.notice ? "Hooks" : "Hook", extras: it.extra === "note" ? "Memory note" : "Extra" }[it.kind];
     const color = needsLook(it) ? t.blocked : { update: t.accent, sync: t.blocked, missing: t.ansi1, ok: t.ansi2, off: t.muted }[it.state] ?? t.muted;
-    const tag = (text, c) => h_flex().h(22).px(9).flex_none().items_center().rounded(11).bg(t.selected).text_size(S().label).text_color(c).child(text);
-    const tags = [it.state === "update" ? tag(it.behind ? `Update available · ↓${it.behind}` : "Update available", t.accent) : null,
-      it.state === "sync" || it.state === "missing" ? tag("Needs sync", t.blocked) : null, it.state === "off" ? tag("Disabled", t.muted) : null, it.state === "broken" ? tag("Source missing", t.blocked) : null];
+    const tags = [it.state === "update" ? tag(t.accent, it.behind ? `Update available · ↓${it.behind}` : "Update available") : null,
+      it.state === "sync" || it.state === "missing" ? tag(t.blocked, "Needs sync") : null, it.state === "off" ? tag(t.muted, "Disabled") : null, it.state === "broken" ? tag(t.blocked, "Source missing") : null];
     const sub = [kindName, it.scope, it.root, it.notice || it.kind === "hooks" || it.kind === "mcp" ? null : it.src, p.on].filter(Boolean).join(" · ");
     const targets = p.targets ?? [], waiting = targets.filter((r) => r.warn), whom = it.kind === "hooks" || it.kind === "plugins" ? "agent" : "target";
     const panes = it.notice ? [] : [["main", { skills: "Document", agents: "Document", mcp: "Settings", hooks: "Definition", plugins: "About", extras: "Document" }[it.kind]],
       it.extra === "note" ? null : ["targets", `${whom === "agent" ? "Agents" : "Targets"} ${targets.length}`], skillish ? ["details", "Details"] : null].filter(Boolean);
     const pane = panes.some(([k]) => k === this.pane) ? this.pane : "main";
 
-    const quietNote = (text) => div().flex_none().text_size(S().label).text_color(t.muted).child(text);
-    const card = (rows) => v_flex().flex_none().rounded(8).overflow_hidden().border_1().border_color(t.border).bg(t.chrome)
-      .children(rows.map((r, i) => h_flex().px(14).py(9).gap(14).items_start().text_size(S().secondary).when(i > 0, (el) => el.border_t(1).border_color(t.border))
+    const quietNote = (text) => div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(text);
+    const card = (rows) => v_flex().flex_none().rounded(RADIUS.card).overflow_hidden().border_1().border_color(t.border).bg(t.popover)
+      .children(rows.map((r, i) => h_flex().px(14).py(9).gap(14).items_start().text_size(TEXT.small).when(i > 0, (el) => el.border_t(1).border_color(t.border))
         .child(div().w(96).flex_none().text_color(t.muted).child(r.key)).child(div().flex_1().min_w(0).child(r.value || "—"))));
     const scroll = (id, inner) => div().id(id).flex_1().min_w(0).h_full().overflow_y_scrollbar().child(inner);
     const page = (parts) => v_flex().px(24).py(20).gap(14).children(parts.filter(Boolean));
@@ -1445,42 +1303,34 @@ export default class Skillshare extends View {
         .children([220, 520, 480, 340].map((w) => bone(t, w))).child(div().h(8)).children([160, 500, 420, 460, 260].map((w) => bone(t, w)))]))];
     } else if (d.gone && pane !== "targets") {
       // Nothing to retry: the source is missing until someone creates it or removes the extra.
-      body = [scroll("pane", v_flex().pt(110).gap(10).items_center().child(icon("alert", 22, t.blocked)).child(div().text_size(S().dialog).font_semibold().child("The source is missing"))
-        .child(div().px(40).text_size(S().secondary).text_color(t.muted).child(d.gone)))];
+      body = [scroll("pane", v_flex().pt(110).gap(10).items_center().child(icon("alert", 22, t.blocked)).child(div().text_size(TEXT.title).font_semibold().child("The source is missing"))
+        .child(div().px(40).text_size(TEXT.small).text_color(t.muted).child(d.gone)))];
     } else if (d.error && pane !== "targets") {
-      body = [scroll("pane", v_flex().pt(110).gap(10).items_center().child(icon("alert", 22, t.ansi1)).child(div().text_size(S().dialog).font_semibold().child("This could not be read"))
-        .child(div().px(40).text_size(S().secondary).text_color(t.muted).child(d.error)).child(secondary("retry", "Try again", t, (_e, cx) => this.loadDoc(cx))))];
+      body = [scroll("pane", v_flex().pt(110).gap(10).items_center().child(icon("alert", 22, t.ansi1)).child(div().text_size(TEXT.title).font_semibold().child("This could not be read"))
+        .child(div().px(40).text_size(TEXT.small).text_color(t.muted).child(d.error)).child(button(t, "retry", "Try again", (cx) => this.loadDoc(cx))))];
     } else if (it.notice) {
       body = [scroll("pane", page([h_flex().gap(8).items_center().child(icon("alert", 15, t.blocked)).child(div().flex_1().font_semibold().child(it.blocker ? "This stops a hook from syncing" : "A hook notice")),
-        ...(it.lines?.length ? it.lines : [it.reason]).filter(Boolean).map((l) => div().text_size(S().secondary).child(l)),
+        ...(it.lines?.length ? it.lines : [it.reason]).filter(Boolean).map((l) => div().text_size(TEXT.small).child(l)),
         it.blocker ? quietNote("Resolve with the CLI or the dashboard. Sync validates again before it applies anything.") : null]))];
     } else if (pane === "targets") {
       if (p.assignments && it.kind === "skills" && it.scope === "global") {
         const asg = p.assignments;
         if (!this.assignGlobal) this.assignGlobal = new Set((asg.globalHarnesses ?? []).filter((h) => h.enabled).map((h) => h.name));
         if (!this.assignProjects) this.assignProjects = new Set((asg.projects ?? []).filter((pr) => pr.enabled).map((pr) => pr.name));
-        const checkBox = (on) => div().size(15).flex_none().flex().items_center().justify_center().rounded(4).border_1()
-          .border_color(on ? t.solid : t.input).bg(on ? t.solid : t.background)
-          .when(on, (el) => el.child(icon("check", 10, t.solid_foreground)));
         const globalChips = (asg.globalHarnesses ?? []).map((h) => {
           const on = this.assignGlobal.has(h.name);
-          return h_flex().id(`asg-g-${h.name}`).h(30).px(10).gap(7).items_center().rounded(7).border_1()
-            .border_color(t.border).bg(on ? t.chrome : SKILLSHARE_TRANSPARENT).cursor_pointer().hover((s) => s.bg(t.hover))
-            .on_mouse_down("left", stop)
-            .on_click((_e, cx) => { if (on) this.assignGlobal.delete(h.name); else this.assignGlobal.add(h.name); cx.notify(); })
-            .child(checkBox(on))
-            .child(agentIcon(t, h.name, 14))
-            .child(div().text_size(S().secondary).text_color(on ? t.foreground : t.muted).child(h.name));
+          return button(t, `asg-g-${h.name}`, h_flex().gap(6).items_center().child(agentIcon(t, h.name, 14)).child(h.name), (cx) => {
+            if (on) this.assignGlobal.delete(h.name); else this.assignGlobal.add(h.name);
+            cx.notify();
+          }, { icon: checkbox(t, on) });
         });
         const projectRows = (asg.projects ?? []).map((pr) => {
           const on = this.assignProjects.has(pr.name);
-          return h_flex().id(`asg-p-${pr.name}`).min_h(36).px(10).py(5).gap(10).items_center().rounded(7).cursor_pointer()
-            .bg(on ? t.chrome : SKILLSHARE_TRANSPARENT).hover((s) => s.bg(t.hover))
-            .on_mouse_down("left", stop)
+          return row(t, `asg-p-${pr.name}`).on_mouse_down("left", stop)
             .on_click((_e, cx) => { if (on) this.assignProjects.delete(pr.name); else this.assignProjects.add(pr.name); cx.notify(); })
-            .child(checkBox(on))
-            .child(div().flex_1().min_w(0).truncate().text_size(S().body).font_medium().text_color(on ? t.foreground : t.muted).child(pr.name))
-            .child(div().flex_none().text_size(S().label).text_color(t.muted).child((pr.tools ?? []).join(", ")));
+            .child(checkbox(t, on))
+            .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).font_medium().text_color(on ? t.foreground : t.muted).child(pr.name))
+            .child(div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child((pr.tools ?? []).join(", ")));
         });
         body = [scroll("pane", page([
           asg.globalHarnesses?.length ? v_flex().gap(8)
@@ -1494,14 +1344,14 @@ export default class Skillshare extends View {
       } else {
         const lane = (r, i) => mapLane(t, i === targets.length - 1, t.popover, syncLine(t, r.warn ? "wait" : "ok"), [dot(it.state === "unknown" || it.state === "broken" ? t.muted : r.warn ? t.blocked : t.ansi2), agentIcon(t, r.name, 16),
           div().flex_1().min_w(0).truncate().font_medium().child(r.name),
-          r.text !== "in sync" ? div().flex_none().text_size(S().label).text_color(r.warn ? t.blocked : t.muted).child(r.text) : icon("check", 13, t.muted)]);
+          r.text !== "in sync" ? div().flex_none().text_size(TEXT.tiny).text_color(r.warn ? t.blocked : t.muted).child(r.text) : icon("check", 13, t.muted)]);
         const said = it.state === "unknown" ? "Sync status unconfirmed" : it.state === "broken" ? "Source missing, so a sync can't send it" : it.state === "off" ? "Disabled, so it is not sent anywhere" : !targets.length ? `No ${whom}s yet` : waiting.length ? `${waiting.length} of ${plural(targets.length, whom)} waiting for a sync` : `In sync with ${plural(targets.length, whom)}`;
         const how = { mcp: "Sync writes this server into each target's own MCP file.", hooks: "One definition. Sync writes each agent's native hook file.", plugins: "Each agent installs the plugin; skillshare keeps them the same.", extras: "Sync puts the extra's files in each target folder, in its mode." }[it.kind];
         body = [scroll("pane", page([
-          h_flex().gap(8).items_center().child(it.state === "unknown" ? icon("alert", 16, t.muted) : waiting.length || it.state === "broken" ? icon("alert", 16, t.blocked) : icon("check", 16, targets.length && it.state !== "off" ? t.ansi2 : t.muted)).child(div().text_size(S().dialog).font_semibold().child(said)),
+          h_flex().gap(8).items_center().child(it.state === "unknown" ? icon("alert", 16, t.muted) : waiting.length || it.state === "broken" ? icon("alert", 16, t.blocked) : icon("check", 16, targets.length && it.state !== "off" ? t.ansi2 : t.muted)).child(div().text_size(TEXT.title).font_semibold().child(said)),
           targets.length ? v_flex().pt(6)
-            .child(h_flex().h(52).px(14).gap(10).items_center().rounded(10).border_1().border_color(t.border).bg(t.chrome)
-              .child(dot(color, 9, it.state === "missing" || it.state === "off")).child(div().flex_1().min_w(0).truncate().font_semibold().child(it.label)).child(quietNote([kindName, it.scope].join(" · "))))
+            .child(h_flex().h(TALL).px(14).gap(10).items_center().rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover)
+              .child(dot(color, 6, it.state === "missing" || it.state === "off")).child(div().flex_1().min_w(0).truncate().font_semibold().child(it.label)).child(quietNote([kindName, it.scope].join(" · "))))
             .child(div().ml(MAP_INSET).w(2).h(10).flex_none().bg(t.border)).children(targets.map(lane)) : null,
           how ? quietNote(how) : null]))];
       }
@@ -1509,13 +1359,12 @@ export default class Skillshare extends View {
       body = [scroll("pane", page([d.meta?.length ? card(d.meta) : quietNote("This file declares no frontmatter."),
         d.dir ? sectionLabel(t, "LOCATION") : null, d.dir ? monoBox(t, "where", d.dir) : null]))];
     } else if (skillish || it.kind === "extras") {
-      const fileRow = (f) => div().id(`file-${f}`).h(28).mx(8).px(10).flex().flex_none().items_center().rounded(6).font_family(mono()).text_size(S().label)
-        .text_color(f === this.file ? t.foreground : t.muted).when(f === this.file, (el) => el.bg(t.selected)).when(f !== this.file, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      const fileRow = (f) => row(t, `file-${f}`, f === this.file).mx(8).font_family(mono()).text_size(TEXT.tiny).text_color(f === this.file ? t.foreground : t.muted)
         .on_click((_e, cx) => this.openFile(f, cx)).child(div().truncate().child(f));
       const doc = d.plain ? monoBox(t, `doc-${this.file}`, d.body ?? "") : TextView.markdown(`doc-${this.file ?? it.key}`, d.body ?? "");
       // Only a skill with more than its SKILL.md gets a file list; otherwise the document has the width.
       body = [(d.files?.length ?? 0) > 1 ? div().id("files").w(196).h_full().flex_none().overflow_y_scrollbar().border_r(1).border_color(t.border)
-        .child(v_flex().py(10).gap(1).children(d.files.map(fileRow)).children(d.more ? [div().px(18).pt(6).text_size(S().label).text_color(t.muted).child("The first 40 files")] : [])) : null, scroll("pane", page([it.kind === "extras" && d.meta?.length ? card(d.meta) : null, doc]))];
+        .child(v_flex().py(10).gap(1).children(d.files.map(fileRow)).children(d.more ? [div().px(18).pt(6).text_size(TEXT.tiny).text_color(t.muted).child("The first 40 files")] : [])) : null, scroll("pane", page([it.kind === "extras" && d.meta?.length ? card(d.meta) : null, doc]))];
     } else if (it.kind === "mcp") {
       body = [scroll("pane", page([d.server?.length ? card(d.server) : quietNote("skillshare's MCP source has no settings for this server on this machine."),
         quietNote("Secret values stay hidden. The preview shows names only.")]))];
@@ -1525,8 +1374,8 @@ export default class Skillshare extends View {
     } else {
       body = [scroll("pane", page([card([{ key: "source", value: it.src }, { key: "version", value: it.version }, { key: "state", value: it.state === "unknown" ? "sync status unknown" : it.state === "sync" ? it.reason || "changed" : it.state === "missing" ? "not installed in any agent yet" : "in sync" }])]))];
     }
-    const tabs = panes.length ? h_flex().flex_none().px(20).border_b(1).border_color(t.border)
-      .children(panes.map(([k, label]) => tab(t, `pane-${k}`, label, pane === k, (_e, cx) => { this.pane = k; cx.notify(); }, { h: 36, gap: 22, under: t.popover }))) : null;
+    const tabs = panes.length ? h_flex().flex_none().px(20).pt(12)
+      .child(segments(t, "pane", panes, pane, (k, cx) => { this.pane = k; cx.notify(); })) : null;
     const whole = v_flex().flex_1().min_w(0).h_full().children([tabs, div().flex().flex_1().min_h(0).children(body.filter(Boolean))].filter(Boolean));
 
     const then = (spec) => () => { if (this.gone) return; close(); openDialog(spec); };
@@ -1534,13 +1383,13 @@ export default class Skillshare extends View {
     const cwd = it.scope === "project" ? p.project : null;
     const lead = [];
     if (skillish) {
-      if (p.agent) lead.push(dialogButton("audit", `Ask ${p.agent.name} to audit…`, t, then({ width: 480, height: 380, props: { role: "audit", address: p.agent.address, name: p.agent.name, item: it, text: auditMessage(it) } })));
-      lead.push(textButton("uninstall", "Uninstall", t, then({ width: 440, height: 230, props: { role: "uninstall", item: it, on: p.on, project: p.project } }), t.ansi1));
+      if (p.agent) lead.push(button(t, "audit", `Ask ${p.agent.name} to audit…`, then({ width: 480, height: 380, props: { role: "audit", address: p.agent.address, name: p.agent.name, item: it, text: auditMessage(it) } })));
+      lead.push(button(t, "uninstall", "Uninstall", then({ width: 440, height: 230, props: { role: "uninstall", item: it, on: p.on, project: p.project } }), { kind: "quiet", color: t.ansi1 }));
     }
     for (const [role, args] of [["able", toggleArgs], ["hook", hookArgs]]) for (const action of ["enable", "disable", "remove"]) {
       if (!args(it, action)) continue;
       const label = action[0].toUpperCase() + action.slice(1), open = then({ width: 440, height: 230, props: { role, item: it, action, on: p.on, project: p.project } });
-      lead.push(action === "remove" ? textButton(`${role}-remove`, label, t, open, t.ansi1) : dialogButton(`${role}-${action}`, label, t, open));
+      lead.push(action === "remove" ? button(t, `${role}-remove`, label, open, { kind: "quiet", color: t.ansi1 }) : button(t, `${role}-${action}`, label, open));
     }
     const buttons = [];
     const assignDirty = (() => {
@@ -1572,14 +1421,14 @@ export default class Skillshare extends View {
         request({ op: "applyAssignments", on: p.on, skillName: it.name, label: it.label, globalAdd, globalRemove, clearExcludeStar, addExcludeStar, projectEdits });
         close();
       };
-      buttons.push(dialogButton("cancel-assign", "Cancel", t, close));
-      buttons.push(dialogButton("apply-assign", p.busy ? "Working…" : "Apply & Sync", t, apply, "primary", !p.busy));
+      buttons.push(button(t, "cancel-assign", "Cancel", close));
+      buttons.push(button(t, "apply-assign", p.busy ? "Working…" : "Apply & Sync", apply, { kind: "primary", disabled: p.busy }));
     } else if (it.state === "update" && !it.doing && skillish) {
-      if (it.kind === "skills") buttons.push(dialogButton("changes", "See changes", t, ask({ op: "text", on: p.on, cwd, busy: `Reading changes in ${it.label}…`, title: `Changes in “${it.label}”`, args: ["check", it.update, "--diff", flag(it.scope)] })));
-      buttons.push(dialogButton("update", p.busy ? "Working…" : "Update", t, ask({ op: "update", on: p.on, project: p.project, updates: [{ kind: it.kind, scope: it.scope, name: it.update, label: it.label }] }), "primary", !p.busy));
+      if (it.kind === "skills") buttons.push(button(t, "changes", "See changes", ask({ op: "text", on: p.on, cwd, busy: `Reading changes in ${it.label}…`, title: `Changes in “${it.label}”`, args: ["check", it.update, "--diff", flag(it.scope)] })));
+      buttons.push(button(t, "update", p.busy ? "Working…" : "Update", ask({ op: "update", on: p.on, project: p.project, updates: [{ kind: it.kind, scope: it.scope, name: it.update, label: it.label }] }), { kind: "primary", disabled: p.busy }));
     } else {
-      if ((it.state === "sync" || it.state === "missing") && skillish) buttons.push(dialogButton("diff", "Diff", t, ask({ op: "text", on: p.on, cwd, busy: "Reading the diff…", title: `What sync would change (${it.scope})`, args: ["diff", ...(it.kind === "agents" ? ["agents"] : []), "--stat", "--no-tui", flag(it.scope)] })));
-      buttons.push(dialogButton("done", "Done", t, close, "primary"));
+      if ((it.state === "sync" || it.state === "missing") && skillish) buttons.push(button(t, "diff", "Diff", ask({ op: "text", on: p.on, cwd, busy: "Reading the diff…", title: `What sync would change (${it.scope})`, args: ["diff", ...(it.kind === "agents" ? ["agents"] : []), "--stat", "--no-tui", flag(it.scope)] })));
+      buttons.push(button(t, "done", "Done", close, { kind: "primary" }));
     }
     const headerMark = (needsLook(it) || it.diagnostic || it.state !== "ok")
       ? dot(color, 8, it.state === "missing" || it.state === "off")
@@ -1601,7 +1450,7 @@ export default class Skillshare extends View {
       const go = () => { request({ op: hook ? "hook" : "toggle", on: p.on, project: p.project, item: it, action: p.action }); close(); };
       return dialogFrame(t, "hook", this.handle, `${label} “${it.label}”?`,
         [note(t, `${it.scope} · ${p.on ?? "local"}`), note(t, wording[p.action], t.foreground)],
-        [dialogButton("cancel", "Cancel", t, close), dialogButton("go", label, t, go, p.action === "remove" ? "danger" : undefined)], close, null);
+        [button(t, "cancel", "Cancel", close), button(t, "go", label, go, { color: p.action === "remove" ? t.ansi1 : undefined })], close, null);
     }
     if (p.role === "uninstall") {
       const it = p.item;
@@ -1609,7 +1458,7 @@ export default class Skillshare extends View {
       return dialogFrame(t, "uninstall", this.handle, `Uninstall “${it.label}”?`,
         [note(t, `Removes it from the ${it.scope} source and unlinks it from every target. It moves to the skillshare trash, so you can restore it later.`, t.foreground),
           note(t, "skillshare's uncommitted-changes check is skipped; the trash keeps a copy.")],
-        [dialogButton("cancel", "Cancel", t, close), dialogButton("go", "Uninstall", t, go, "danger")], close, null);
+        [button(t, "cancel", "Cancel", close), button(t, "go", "Uninstall", go, { color: t.ansi1 })], close, null);
     }
     if (p.role === "audit") {
       const agent = agents().find((a) => a.address === p.address) ?? null;
@@ -1627,21 +1476,19 @@ export default class Skillshare extends View {
           this.sending = false; this.failed = lastLine(r.stderr) || "Could not send"; cx.notify();
         });
       };
-      const card = h_flex().gap(10).px(12).py(10).items_center().rounded(8).border_1().border_color(t.border).bg(t.background)
+      const card = h_flex().gap(10).px(12).py(10).items_center().rounded(RADIUS.card).border_1().border_color(t.border).bg(t.background)
         .when(Boolean(agent?.program?.icon), (el) => el.child(agent.program.tint ? svg(agent.program.icon).size(16).text_color(t.foreground) : image(agent.program.icon).w(16).h(16)))
         .child(v_flex().flex_1().min_w(0).child(div().truncate().font_semibold().child(name))
-          .child(div().truncate().text_size(S().secondary).text_color(t.muted).child(agent ? `${agent.space_name} · ${agent.tab_name}` : "")))
-        .child(pill(agent?.status ?? "ended", t));
+          .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(agent ? `${agent.space_name} · ${agent.tab_name}` : "")))
+        .child(tag(t.muted, agent?.status ?? "ended"));
       return dialogFrame(t, "audit", this.handle, `Ask ${name} to audit “${p.item.label}”?`,
-        [card, v_flex().flex_1().min_h(0).gap(6).child(div().text_size(S().label).font_semibold().text_color(t.muted).child("Message")).child(monoBox(t, "message", p.text, true)),
+        [card, v_flex().flex_1().min_h(0).gap(6).child(div().text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Message")).child(monoBox(t, "message", p.text, true)),
           problem ? note(t, problem, t.ansi1) : note(t, `Pastes into ${name} and presses Enter.`)],
-        [dialogButton("cancel", "Cancel", t, close), dialogButton("send", this.sending ? "Sending…" : "Send", t, (_e, cx) => go(cx), "primary", !problem && !this.sending)], close, go);
+        [button(t, "cancel", "Cancel", close), button(t, "send", this.sending ? "Sending…" : "Send", (cx) => go(cx), { kind: "primary", disabled: Boolean(problem) || this.sending })], close, go);
     }
     if (p.role === "source") {
       const g = p.git ?? {}, dirty = g.files?.length ?? 0, ahead = g.ahead ?? 0, behind = g.behind ?? 0;
-      if (!g.repo) return dialogFrame(t, "source", this.handle, "Source repository", [note(t, g.error ?? (p.git ? "The source is not in a git repository." : "Source state is still being read."), g.error ? t.ansi1 : t.foreground)], [dialogButton("close", "Close", t, close, "primary")], close, close);
-      const tag = (text, warn) => h_flex().h(22).px(8).flex_none().items_center().rounded(11).bg(t.selected).text_size(S().label).text_color(warn ? t.blocked : t.muted).child(text);
-      const tags = [dirty && tag(plural(dirty, "uncommitted change"), true), ahead && tag(`${plural(ahead, "commit")} to push`, false), behind && tag(`${plural(behind, "commit")} to pull`, true)].filter(Boolean);
+      if (!g.repo) return dialogFrame(t, "source", this.handle, "Source repository", [note(t, g.error ?? (p.git ? "The source is not in a git repository." : "Source state is still being read."), g.error ? t.ansi1 : t.foreground)], [button(t, "close", "Close", close, { kind: "primary" })], close, close);
       const files = (g.files ?? []).slice(0, 40).map((f) => `${f.code.padEnd(2)} ${f.path}`).join("\n");
       const canPull = g.upstream && !dirty && behind > 0;
       const pullLabel = ahead && behind ? "Pull and merge" : behind ? `Pull ${plural(behind, "commit")}` : "Pull";
@@ -1649,9 +1496,9 @@ export default class Skillshare extends View {
       const push = () => behind ? channel.say("warn", "Push rejected · origin has newer commits. Use Sync both ways.") || close() : pushNow();
       const pushNow = () => { request({ op: "push", on: p.on, commit: dirty > 0, message: this.msg.value().trim() || "Update skills" }); close(); };
       const both = () => { close(); openDialog({ width: 460, height: 360, props: { role: "syncboth", on: p.on, repo: g.top, git: g } }); };
-      const tile = (n, label, warn) => v_flex().flex_1().min_w(0).px(12).py(10).gap(3).rounded(8).border_1().border_color(t.border).bg(t.chrome)
-        .child(div().text_size(S().dialog + 3).font_semibold().text_color(warn ? t.blocked : t.foreground).child(n))
-        .child(div().text_size(S().label).text_color(t.muted).child(label));
+      const tile = (n, label, warn) => v_flex().flex_1().min_w(0).px(12).py(10).gap(3).rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover)
+        .child(div().text_size(TEXT.title).font_semibold().text_color(warn ? t.blocked : t.foreground).child(n))
+        .child(div().text_size(TEXT.tiny).text_color(t.muted).child(label));
       return dialogFrame(t, "source", this.handle, "Source repository",
         [h_flex().flex_none().gap(8).child(tile(String(dirty), "uncommitted", dirty > 0)).child(tile(`↑${ahead}`, "to push", false)).child(tile(`↓${behind}`, "to pull", behind > 0)),
           dirty && behind ? warnBox(t, "Pull is blocked while there are uncommitted changes. Commit them first, or use Sync both ways.") : null,
@@ -1659,75 +1506,73 @@ export default class Skillshare extends View {
           sectionLabel(t, `CHANGES ON THIS COMPUTER · ${dirty}`),
           dirty ? monoBox(t, "files", files, true) : note(t, "No uncommitted changes."),
           dirty ? v_flex().flex_none().gap(6).child(sectionLabel(t, "COMMIT MESSAGE"))
-            .child(h_flex().h(34).px(10).items_center().rounded(7).border_1().border_color(t.input).bg(t.chrome)
-              .child(Input.new(this.msg).flex_1().min_w(0).h_full().text_size(S().secondary).text_color(t.foreground))) : null,
+            .child(field(t, "commit-message", this.msg)) : null,
           g.upstream ? null : note(t, "No remote is set, so there is nothing to pull or push.")],
-        [dialogButton("close", "Close", t, close),
-          g.upstream ? dialogButton("pull", pullLabel, t, pull, "secondary", Boolean(canPull)) : null,
-          g.upstream && (dirty || ahead) ? dialogButton("push", dirty ? "Commit and push" : `Push ${plural(ahead, "commit")}`, t, push, "primary") : null],
-        close, null, { sub: `${g.top ?? ""} · ${g.upstream ?? "no remote"}`, lead: [g.upstream ? dialogButton("both", "Sync both ways…", t, both) : null] });
+        [button(t, "close", "Close", close),
+          g.upstream ? button(t, "pull", pullLabel, pull, { disabled: !canPull }) : null,
+          g.upstream && (dirty || ahead) ? button(t, "push", dirty ? "Commit and push" : `Push ${plural(ahead, "commit")}`, push, { kind: "primary" }) : null],
+        close, null, { sub: `${g.top ?? ""} · ${g.upstream ?? "no remote"}`, lead: [g.upstream ? button(t, "both", "Sync both ways…", both) : null] });
     }
     if (p.role === "syncboth") {
       const go = () => { request({ op: "syncboth", on: p.on, repo: p.repo }); close(); };
       const steps = [p.label ? `Commit the changes on ${p.label}` : "Commit your local changes", "Pull and merge changes from the remote", "Push the result", "Sync every target"];
       return dialogFrame(t, "syncboth", this.handle, "Sync both ways?",
         [note(t, "This will:", t.foreground),
-          v_flex().gap(4).children(steps.map((s, i) => h_flex().gap(8).text_size(S().secondary).child(div().w(14).text_color(t.muted).child(`${i + 1}.`)).child(s))),
+          v_flex().gap(4).children(steps.map((s, i) => h_flex().gap(8).text_size(TEXT.small).child(div().w(14).text_color(t.muted).child(`${i + 1}.`)).child(s))),
           note(t, "If a file conflicts, nothing is pushed until you pick a version for each file; applying your choices then pushes.")],
-        [dialogButton("cancel", "Cancel", t, close), dialogButton("go", "Sync both ways", t, go, "primary")], close, go, { sub: p.label ? `on ${p.label}` : null });
+        [button(t, "cancel", "Cancel", close), button(t, "go", "Sync both ways", go, { kind: "primary" })], close, go, { sub: p.label ? `on ${p.label}` : null });
     }
     if (p.role === "conflict") {
       const files = p.files ?? [];
       const chosen = files.filter((f) => this.choices[f]).length;
       const setAll = (side) => { for (const f of files) this.choices[f] = side; };
       const go = () => { if (chosen < files.length) return; request({ op: "resolve", on: p.on, repo: p.repo, choices: this.choices, push: p.push }); close(); };
-      const small = { h: 24, px: 10, size: S().label };
       const sections = files.map((f, fi) => {
         const pv = p.previews?.[f];
         const d = pv ?? null;
         const side = (k, label, shownSide) => {
           const lines = shownSide === undefined ? undefined : shownSide?.lines ?? null;
           const on = this.choices[f] === k;
-          const pick = (_e, cx) => { this.choices[f] = k; cx.notify(); };
+          const pick = (cx) => { this.choices[f] = k; cx.notify(); };
           const body = !d ? [div().px(10).text_color(t.muted).child("Preview unavailable")]
             : lines === null ? [div().px(10).text_color(t.muted).child("Deleted on this side")]
             : [...lines.map((l) => div().px(10).truncate().when(l.mark, (el) => el.bg(t.selected).text_color(t.blocked)).when(!l.mark, (el) => el.text_color(t.muted)).child(l.text || " ")),
               shownSide.cut ? div().px(10).text_color(t.muted).child("… the preview stops here; the whole file is kept") : null].filter(Boolean);
-          return v_flex().id(`cf-${fi}-${k}`).flex_1().min_w(0).rounded(6).overflow_hidden().border_1().border_color(on ? t.accent : t.border)
+          return v_flex().id(`cf-${fi}-${k}`).flex_1().min_w(0).rounded(RADIUS.card).overflow_hidden().border_1().border_color(on ? t.accent : t.border)
             .child(h_flex().h(32).pl(10).pr(6).gap(8).items_center().bg(t.raised)
-              .child(div().flex_none().font_semibold().text_size(S().secondary).child(label))
-              .child(div().flex_1().min_w(0).truncate().text_size(S().label).text_color(t.blocked).child(d && lines !== null ? `${plural(d.differ, "line")} differ${d.differ === 1 ? "s" : ""}` : ""))
-              .child(on ? primary(`pick-${fi}-${k}`, "Selected", t, pick, small) : secondary(`pick-${fi}-${k}`, "Keep this", t, pick, small)))
-            .child(v_flex().py(4).bg(t.background).font_family(mono()).text_size(S().label).children(body));
+              .child(div().flex_none().font_semibold().text_size(TEXT.small).child(label))
+              .child(div().flex_1().min_w(0).truncate().text_size(TEXT.tiny).text_color(t.blocked).child(d && lines !== null ? `${plural(d.differ, "line")} differ${d.differ === 1 ? "s" : ""}` : ""))
+              .child(button(t, `pick-${fi}-${k}`, on ? "Selected" : "Keep this", pick, { small: true, kind: on ? "primary" : "secondary" })))
+            .child(v_flex().py(4).bg(t.background).font_family(mono()).text_size(TEXT.tiny).children(body));
         };
         return v_flex().flex_none().gap(8)
-          .child(div().font_family(mono()).font_semibold().text_size(S().secondary).child(f))
+          .child(div().font_family(mono()).font_semibold().text_size(TEXT.small).child(f))
           .child(h_flex().gap(8).items_start().child(side("local", "This computer", d?.local)).child(side("remote", "Remote", d?.remote)));
       });
       return dialogFrame(t, "conflict", this.handle, "Resolve pull conflicts",
         [warnBox(t, "Pick the whole-file version to keep for each conflict. Other files merge normally and both histories are kept. Nothing changes until you apply."),
           h_flex().flex_none().gap(6).justify_end()
-            .child(secondary("all-local", "Keep all local", t, (_e, cx) => { setAll("local"); cx.notify(); }, small))
-            .child(secondary("all-remote", "Keep all remote", t, (_e, cx) => { setAll("remote"); cx.notify(); }, small)),
+            .child(button(t, "all-local", "Keep all local", (cx) => { setAll("local"); cx.notify(); }, { small: true }))
+            .child(button(t, "all-remote", "Keep all remote", (cx) => { setAll("remote"); cx.notify(); }, { small: true })),
           div().id("conflicts").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(16).children(sections))],
-        [div().flex_1().min_w(0).truncate().text_size(S().secondary).text_color(t.muted).child(`${chosen} of ${plural(files.length, "file")} chosen`),
-          dialogButton("cancel", "Cancel", t, close), dialogButton("go", "Apply choices and pull", t, go, "primary", chosen === files.length)], close);
+        [div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.muted).child(`${chosen} of ${plural(files.length, "file")} chosen`),
+          button(t, "cancel", "Cancel", close), button(t, "go", "Apply choices and pull", go, { kind: "primary", disabled: chosen !== files.length })], close);
     }
     if (p.role === "upgrade") {
       const go = () => { request({ op: "upgrade", on: p.on, label: p.label }); close(); };
       return dialogFrame(t, "upgrade", this.handle, `Update skillshare on ${p.label}?`,
         [note(t, `Replaces skillshare v${String(p.from ?? "?").replace(/^v/, "")} with v${String(p.to).replace(/^v/, "")} on ${p.label} (skillshare upgrade --cli).`, t.foreground)],
-        [dialogButton("cancel", "Cancel", t, close), dialogButton("go", "Update", t, go, "primary")], close, go);
+        [button(t, "cancel", "Cancel", close), button(t, "go", "Update", go, { kind: "primary" })], close, go);
     }
     if (p.role === "panelupdate") {
       const go = () => { request({ op: "panel", on: EVERY, from: p.from, to: p.to }); close(); };
       return dialogFrame(t, "panelupdate", this.handle, `Update the panel to ${p.to}?`,
         [note(t, `Replaces the skillshare panel v${p.from} in Herdr's mods folder on this computer with the one skillshare ${p.to} ships. The panel reloads when it is done.`, t.foreground),
           note(t, `The files it replaces are kept in the panel's .bak-update-${p.from} folder. Changes you made to them are not carried over. A panel installed from Skillshare's Plugins page is updated there instead (skillshare plugin update skillshare).`)],
-        [dialogButton("cancel", "Cancel", t, close), dialogButton("go", "Update", t, go, "primary")], close, go);
+        [button(t, "cancel", "Cancel", close), button(t, "go", "Update", go, { kind: "primary" })], close, go);
     }
     if (p.role === "text") {
-      return dialogFrame(t, "text", this.handle, p.title ?? "Output", [monoBox(t, "out", p.text ?? "", true)], [dialogButton("close", "Close", t, close, "primary")], close, close);
+      return dialogFrame(t, "text", this.handle, p.title ?? "Output", [monoBox(t, "out", p.text ?? "", true)], [button(t, "close", "Close", close, { kind: "primary" })], close, close);
     }
     return div();
   }
@@ -1822,18 +1667,17 @@ export default class Skillshare extends View {
     const rows = steps.map((label, i) => {
       const stopped = (pr.blocked && i === 1) || (pr.error && i === pr.at);
       const done = i < pr.at, active = running && i === pr.at;
-      const mark = stopped ? icon("close", 12, t.ansi1) : done ? icon("check", 12, t.ansi2) : active ? icon("ring", 12, t.working).spin(900) : dot(t.muted, 12, true);
+      const mark = stopped ? icon("close", 12, t.ansi1) : done ? icon("check", 12, t.ansi2) : active ? spinner(t.working) : dot(t.muted, 12, true);
       return h_flex().min_h(34).gap(10).items_center().child(h_flex().size(12).flex_none().justify_center().items_center().child(mark))
         .child(div().min_w(0).truncate().text_color(stopped ? t.ansi1 : done || active ? t.foreground : t.muted).child(label));
     });
-    const small = { h: 28, px: 12, size: S().secondary };
     let card = null;
     if (asking) {
-      const replace = (_e, cx) => { pr.at = 1; pr.force = true; cx.notify(); this.runInstall(cx); };
-      card = v_flex().flex_none().gap(10).p(12).rounded(8).border_1().border_color(t.blocked).bg(t.background)
+      const replace = (cx) => { pr.at = 1; pr.force = true; cx.notify(); this.runInstall(cx); };
+      card = v_flex().flex_none().gap(10).p(12).rounded(RADIUS.card).border_1().border_color(t.blocked).bg(t.background)
         .child(div().font_semibold().text_color(t.blocked).child(`Replace ${pr.replaces.join(", ")}?`))
         .child(note(t, `The ${this.scope} source already has ${pr.replaces.length === 1 ? "a skill" : "skills"} with this name. Installing replaces ${pr.replaces.length === 1 ? "it" : "them"}, local edits included.`, t.foreground))
-        .child(h_flex().gap(6).child(primary("replace", "Replace", t, replace, small)).child(secondary("keep", "Cancel", t, close, small)));
+        .child(h_flex().gap(6).child(button(t, "replace", "Replace", replace, { kind: "primary" })).child(button(t, "keep", "Cancel", close)));
     } else if (pr.blocked) {
       const f = pr.blocked.findings, top = f[0]?.severity ?? "";
       const lines = f.slice(0, 8).map((x) => `${x.severity} ${x.pattern}\n${x.file}${x.line ? `:${x.line}` : ""} “${String(x.snippet).slice(0, 90)}”`).join("\n\n");
@@ -1843,39 +1687,38 @@ export default class Skillshare extends View {
         close();
         openDialog({ width: 480, height: 420, props: { role: "audit", address: agent.address, name: p.agent.name, item: { label: pr.label }, text } });
       };
-      const anyway = (_e, cx) => { pr.blocked = null; pr.force = true; pr.at = 2; cx.notify(); this.runInstall(cx); };
-      card = v_flex().flex_1().min_h(0).gap(10).p(12).rounded(8).border_1().border_color(t.ansi1).bg(t.background)
+      const anyway = (cx) => { pr.blocked = null; pr.force = true; pr.at = 2; cx.notify(); this.runInstall(cx); };
+      card = v_flex().flex_1().min_h(0).gap(10).p(12).rounded(RADIUS.card).border_1().border_color(t.ansi1).bg(t.background)
         .child(div().font_semibold().text_color(t.ansi1).child("Audit stopped the install"))
         .child(note(t, `${f.length ? `${plural(f.length, `${top} finding`)}` : "Blocked"} in ${pr.blocked.blocked.map((b) => (b === "." ? pr.label : b)).join(", ")}. Nothing was written yet.`, t.foreground))
         .child(monoBox(t, "findings", lines || "No details.", true))
         .child(h_flex().flex_none().gap(6).flex_wrap()
-          .children([agent ? primary("review", `Ask ${p.agent.name} to review…`, t, review, small) : null].filter(Boolean))
-          .child(secondary("cancel-install", "Cancel", t, close, small))
-          .child(h_flex().id("anyway").h(28).px(10).flex_none().items_center().rounded(6).text_size(S().secondary).text_color(t.ansi1)
-            .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(anyway).child("Install anyway")));
+          .children([agent ? button(t, "review", `Ask ${p.agent.name} to review…`, review, { kind: "primary" }) : null].filter(Boolean))
+          .child(button(t, "cancel-install", "Cancel", close))
+          .child(button(t, "anyway", "Install anyway", anyway, { kind: "quiet", color: t.ansi1 })));
     } else if (pr.done) {
       const show = () => { request({ op: "show", name: pr.done[0] ?? pr.label, scope: this.scope }); close(); };
-      const another = (_e, cx) => { this.step = "url"; this.prog = null; this.url.set_value(""); cx.notify(); };
-      card = v_flex().flex_none().gap(10).p(12).rounded(8).border_1().border_color(t.ansi2).bg(t.background)
+      const another = (cx) => { this.step = "url"; this.prog = null; this.url.set_value(""); cx.notify(); };
+      card = v_flex().flex_none().gap(10).p(12).rounded(RADIUS.card).border_1().border_color(t.ansi2).bg(t.background)
         .child(div().font_semibold().text_color(t.ansi2).child(`${pr.done.length === 1 ? pr.done[0] : plural(pr.done.length, "skill")} ${pr.done.length === 1 ? "is" : "are"} ready`))
         .child(note(t, "Sync to give it to your agents.", t.foreground))
-        .child(h_flex().gap(6).child(primary("show", "Show in list", t, show, small)).child(secondary("another", "Install another", t, another, small)));
+        .child(h_flex().gap(6).child(button(t, "show", "Show in list", show, { kind: "primary" })).child(button(t, "another", "Install another", another)));
     } else if (pr.error) {
       card = v_flex().flex_none().gap(10).child(note(t, pr.error, t.ansi1))
-        .child(h_flex().gap(6).child(secondary("back", "Back", t, (_e, cx) => { this.step = "url"; this.prog = null; cx.notify(); }, small)));
+        .child(h_flex().gap(6).child(button(t, "back", "Back", (cx) => { this.step = "url"; this.prog = null; cx.notify(); })));
     }
     const title = asking ? `Install ${pr.label}` : pr.done ? `Installed ${pr.label}` : pr.blocked ? "Install paused" : pr.error ? "Install stopped" : `Installing ${pr.label}…`;
     return dialogFrame(t, "install-progress", this.handle, title,
       [stepBar(t, pr.at + 1, Boolean(pr.blocked || pr.error)), v_flex().flex_none().child(rows[0]).child(rows[1]).child(rows[2]), card,
         running && pr.at === 2 ? note(t, "Closing this keeps the install running; the list updates when it finishes.") : null],
-      [running || pr.error ? dialogButton("close", "Close", t, close) : null], close, null);
+      [running || pr.error ? button(t, "close", "Close", close) : null], close, null);
   }
 
   renderInstall(t, p, close) {
     if (this.step === "progress") return this.renderProgress(t, p, close);
     const hasDest = Boolean(p.dest);
     const modeSwitch = hasDest
-      ? segmented("import-mode", [["library", "From Library"], ["url", "From URL"]], this.importMode ?? "library", t, (k, cx) => { this.importMode = k; cx.notify(); })
+      ? segments(t, "import-mode", [["library", "From Library"], ["url", "From URL"]], this.importMode ?? "library", (k, cx) => { this.importMode = k; cx.notify(); })
       : null;
     if (hasDest && (this.importMode ?? "library") === "library") {
       const dest = p.dest;
@@ -1905,43 +1748,34 @@ export default class Skillshare extends View {
       };
       const harnessBar = dest.kind === "global" && (dest.harnesses?.length ?? 0) > 1
         ? h_flex().gap(6).items_center().flex_wrap()
-          .child(div().text_size(S().label).text_color(t.muted).child("Harnesses"))
+          .child(div().text_size(TEXT.tiny).text_color(t.muted).child("Harnesses"))
           .children(dest.harnesses.map((h) => {
             const on = this.importHarnesses.has(h);
-            return h_flex().id(`ih-${h}`).h(24).px(8).gap(5).items_center().rounded(6).border_1().border_color(t.border)
-              .bg(on ? t.chrome : SKILLSHARE_TRANSPARENT).cursor_pointer().hover((s) => s.bg(t.hover))
-              .on_mouse_down("left", stop)
-              .on_click((_e, cx) => { if (on && this.importHarnesses.size > 1) this.importHarnesses.delete(h); else this.importHarnesses.add(h); cx.notify(); })
-              .child(div().size(13).flex_none().flex().items_center().justify_center().rounded(3).border_1()
-                .border_color(on ? t.solid : t.input).bg(on ? t.solid : t.background)
-                .when(on, (el) => el.child(icon("check", 9, t.solid_foreground))))
-              .child(div().text_size(S().label).text_color(on ? t.foreground : t.muted).child(h));
+            return button(t, `ih-${h}`, h, (cx) => {
+              if (on && this.importHarnesses.size > 1) this.importHarnesses.delete(h); else this.importHarnesses.add(h);
+              cx.notify();
+            }, { small: true, icon: checkbox(t, on) });
           }))
         : null;
       const rows = skills.map((s) => {
         const added = already(s.name);
         const on = added || this.libPicked.has(s.name);
-        return h_flex().id(`libpick-${s.name}`).min_h(38).px(8).py(4).gap(10).items_center().rounded(6)
-          .when(!added, (el) => el.cursor_pointer().hover((st) => st.bg(t.hover))
-            .on_click((_e, cx) => { if (this.libPicked.has(s.name)) this.libPicked.delete(s.name); else this.libPicked.add(s.name); cx.notify(); }))
+        return (added ? h_flex().px(8).gap(8).items_center() : row(t, `libpick-${s.name}`)
+          .on_click((_e, cx) => { if (this.libPicked.has(s.name)) this.libPicked.delete(s.name); else this.libPicked.add(s.name); cx.notify(); })).h(TALL)
           .when(added, (el) => el.opacity(0.5))
-          .child(div().size(15).flex_none().flex().items_center().justify_center().rounded(4).border_1()
-            .border_color(on ? t.solid : t.input).bg(on ? t.solid : t.background)
-            .when(on, (el) => el.child(icon("check", 10, t.solid_foreground))))
+          .child(checkbox(t, on))
           .child(v_flex().flex_1().min_w(0).gap(1)
-            .child(div().truncate().text_size(S().body).font_medium().child(s.label))
-            .child(div().truncate().text_size(S().label).text_color(t.muted).child(s.desc || s.src)))
-          .when(added, (el) => el.child(div().flex_none().text_size(S().label).text_color(t.muted).child("added")));
+            .child(div().truncate().text_size(TEXT.body).font_medium().child(s.label))
+            .child(div().truncate().text_size(TEXT.tiny).text_color(t.muted).child(s.desc || s.src)))
+          .when(added, (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child("added")));
       });
       return dialogFrame(t, "import-library", this.handle, `Add to ${dest.label}`,
         [modeSwitch,
           harnessBar,
-          h_flex().h(32).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
-            .child(icon("search", 13, t.muted))
-            .child(Input.new(this.libFilter).flex_1().min_w(0).h_full().text_size(S().secondary).text_color(t.foreground)),
+          field(t, "lib-filter", this.libFilter, { icon: glyphPath("search") }).flex_none(),
           div().id("lib-picks").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(1).children(rows.length ? rows : [div().p(10).child(note(t, "No matching skills in Library."))]))],
-        [dialogButton("cancel", "Cancel", t, close),
-          dialogButton("go", pickedNames.length ? `Add ${pickedNames.length} to ${dest.label}` : `Add to ${dest.label}`, t, submit, "primary", pickedNames.length > 0)],
+        [button(t, "cancel", "Cancel", close),
+          button(t, "go", pickedNames.length ? `Add ${pickedNames.length} to ${dest.label}` : `Add to ${dest.label}`, submit, { kind: "primary", disabled: !pickedNames.length })],
         close, submit);
     }
     const scopes = p.project ? [["project", "Project"], ["global", "Global"]] : [["global", "Global"]];
@@ -1951,36 +1785,34 @@ export default class Skillshare extends View {
       const all = this.found.length > 0 && names.length === this.found.length;
       const rows = this.found.map((f) => {
         const on = this.picked.has(f.name);
-        return h_flex().id(`pick-${f.path}`).min_h(34).px(8).gap(10).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+        return row(t, `pick-${f.path}`).h(TALL)
           .on_click((_e, cx) => { on ? this.picked.delete(f.name) : this.picked.add(f.name); cx.notify(); })
-          .child(div().size(16).flex_none().flex().items_center().justify_center().rounded(4).border_1().border_color(on ? t.solid : t.input).bg(on ? t.solid : t.background)
-            .when(on, (el) => el.child(icon("check", 11, t.solid_foreground))))
-          .child(v_flex().flex_1().min_w(0).child(div().truncate().child(f.name)).child(div().truncate().text_size(S().label).text_color(t.muted).child(f.path)))
-          .when((p.existing?.[this.scope] ?? []).includes(f.name), (el) => el.child(div().flex_none().text_size(S().label).text_color(t.blocked).child("replaces installed")));
+          .child(checkbox(t, on))
+          .child(v_flex().flex_1().min_w(0).child(div().truncate().child(f.name)).child(div().truncate().text_size(TEXT.tiny).text_color(t.muted).child(f.path)))
+          .when((p.existing?.[this.scope] ?? []).includes(f.name), (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.blocked).child("replaces installed")));
       });
       return dialogFrame(t, "install-pick", this.handle, "Install",
-        [stepBar(t, 1), h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(S().secondary).text_color(t.muted).child(this.source))
-          .child(secondary("pick-all", all ? "Select none" : "Select all", t, (_e, cx) => { this.picked = all ? new Set() : new Set(this.found.map((f) => f.name)); cx.notify(); }, { h: 24, px: 8, size: S().label })),
+        [stepBar(t, 1), h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.muted).child(this.source))
+          .child(button(t, "pick-all", all ? "Select none" : "Select all", (cx) => { this.picked = all ? new Set() : new Set(this.found.map((f) => f.name)); cx.notify(); }, { small: true })),
           div().id("picks").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().children(rows))],
-        [dialogButton("back", "Back", t, (_e, cx) => { this.dropClone(p); this.step = "url"; cx.notify(); }),
-          dialogButton("go", names.length ? `Install ${names.length}` : "Install", t, (_e, cx) => go(cx), "primary", names.length > 0)], close, go, { sub: plural(this.found.length, "skill") + " in this repository" });
+        [button(t, "back", "Back", (cx) => { this.dropClone(p); this.step = "url"; cx.notify(); }),
+          button(t, "go", names.length ? `Install ${names.length}` : "Install", (cx) => go(cx), { kind: "primary", disabled: !names.length })], close, go, { sub: plural(this.found.length, "skill") + " in this repository" });
     }
     const recent = shared(RECENT) ?? [];
     return dialogFrame(t, "install", this.handle, hasDest ? `Add to ${p.dest.label}` : "Install",
       [modeSwitch,
-        stepBar(t, 0), h_flex().h(34).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
-          .child(Input.new(this.url).flex_1().min_w(0).h_full().text_size(S().body).text_color(t.foreground)),
+        stepBar(t, 0), field(t, "install-url", this.url).flex_none(),
         hasDest ? note(t, `Installs into Library and adds to ${p.dest.label}.`)
-          : scopes.length > 1 ? v_flex().gap(6).child(div().text_size(S().label).font_semibold().text_color(t.muted).child("Install into"))
-            .child(segmented("install-scope", scopes, this.scope, t, (k, cx) => { this.scope = k; cx.notify(); })) : note(t, "Installs into the global source."),
-        recent.length ? v_flex().gap(4).child(div().text_size(S().label).font_semibold().text_color(t.muted).child("Recent sources"))
-          .children(recent.map((s, i) => h_flex().id(`recent-${i}`).h(30).px(8).gap(8).items_center().rounded(6).cursor_pointer().hover((st) => st.bg(t.hover))
+          : scopes.length > 1 ? v_flex().gap(6).child(div().text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Install into"))
+            .child(segments(t, "install-scope", scopes, this.scope, (k, cx) => { this.scope = k; cx.notify(); })) : note(t, "Installs into the global source."),
+        recent.length ? v_flex().gap(4).child(div().text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Recent sources"))
+          .children(recent.map((s, i) => row(t, `recent-${i}`)
             .on_click((_e, cx) => { this.url.set_value(s); this.error = null; cx.notify(); })
-            .child(icon("git", 13, t.muted)).child(div().flex_1().min_w(0).truncate().text_size(S().secondary).child(s)))) : null,
+            .child(icon("git", 13, t.muted)).child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).child(s)))) : null,
         div().flex_1(),
-        this.error ? note(t, this.error, t.ansi1) : this.discovering ? h_flex().gap(7).items_center().text_size(S().secondary).text_color(t.muted).child(icon("ring", 13, t.muted).spin(900)).child("Reading the repository…")
+        this.error ? note(t, this.error, t.ansi1) : this.discovering ? h_flex().gap(7).items_center().text_size(TEXT.small).text_color(t.muted).child(spinner(t.muted)).child("Reading the repository…")
           : note(t, "A repository with several skills lets you pick which to install. skillshare audits each one first, and replaces a skill of the same name.")],
-      [dialogButton("cancel", "Cancel", t, close), dialogButton("go", this.discovering ? "Reading…" : "Continue", t, (_e, cx) => this.installNext(cx), "primary", !this.discovering)], close, (cx) => this.installNext(cx));
+      [button(t, "cancel", "Cancel", close), button(t, "go", this.discovering ? "Reading…" : "Continue", (cx) => this.installNext(cx), { kind: "primary", disabled: this.discovering })], close, (cx) => this.installNext(cx));
   }
 }
 

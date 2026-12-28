@@ -1,7 +1,7 @@
 // @ts-check
 // The sidebar: three tabs (spaces, files, changes) and the buttons at its foot.
 // What is chosen here opens on the right: a space in the terminal, a file or a diff in viewer.js.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
   exec, layout, run, setShared, shared, spaces, theme, updates, window,
@@ -9,13 +9,15 @@ import {
 import { ChangesList } from "./changes.js";
 import { closeFiles, initFiles, renderFiles } from "./files.js";
 import { toggleWindow } from "./lib/popup.js";
+import { TEXT, button, dot, iconButton } from "./lib/ui.js";
 import { SKILLSHARE_OVERLAY_KEY } from "./skillshare/index.js";
 import { Spaces } from "./spaces.js";
 
 const SIDEBAR_ID = "sidebar";
 const DEFAULT_SIDEBAR_WIDTH = 268;
 const EXPANDED_MIN_WIDTH = 160;
-const SIDEBAR_TRANSPARENT = /** @type {import("gpui-kit").Color} */ ("#00000000");
+
+const SEARCH = "mods/workspace-chrome/search.svg";
 
 const TABS = [
   { id: "spaces", label: "Spaces", icon: "mods/workspace-chrome/server.svg" },
@@ -70,17 +72,9 @@ export function toggleSidebar() {
 }
 
 function searchPaletteBox(t, mac) {
-  return h_flex()
-    .id("tendr-sidebar-search")
-    .flex_1().h(26).px(8).gap(6).items_center().rounded(7).cursor_pointer()
-    .bg(t.raised).border_1().border_color(t.border)
-    .text_size(12).text_color(t.muted)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click(() => run("app.palette"))
-    .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.dim))
-    .child(div().flex_1().min_w(0).truncate().child("Search or run"))
-    .child(div().flex_none().text_size(10.5).text_color(t.dim).child(mac ? "⌘⇧P" : "Ctrl⇧P"));
+  return button(t, "tendr-sidebar-search", div().flex_1().min_w(0).truncate().child("Search or run"), () => run("app.palette"), {
+    icon: SEARCH, color: t.muted,
+  }).flex_1().child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(mac ? "⌘⇧P" : "Ctrl⇧P"));
 }
 
 /** Top header strip of the sidebar (drag region for macOS traffic lights; search pill on Linux/Win). */
@@ -99,17 +93,7 @@ export function renderSidebarTop() {
     return h_flex()
       .id("tendr-sidebar-top")
       .size_full().items_center().justify_center()
-      .child(
-        div()
-          .id("tendr-rail-search")
-          .size(28).flex().items_center().justify_center().rounded(7).cursor_pointer()
-          .text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .tooltip("Search or run")
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click(() => run("app.palette"))
-          .child(svg("mods/workspace-chrome/search.svg").size(14)),
-      );
+      .child(iconButton(t, "tendr-rail-search", SEARCH, "Search or run", () => run("app.palette")));
   }
   return h_flex()
     .id("tendr-sidebar-top")
@@ -151,27 +135,13 @@ export function closeSidebar(view) {
   closeFiles(view.files);
 }
 
-function iconButton(t, { id, icon, tip, on = false, click }) {
-  return div()
-    .id(id).relative()
-    .size(28).flex_none().flex().items_center().justify_center().rounded(7).cursor_pointer()
-    .bg(on ? t.selected : SIDEBAR_TRANSPARENT).text_color(on ? t.foreground : t.muted)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .tooltip(tip)
-    .on_click(click)
-    .child(svg(icon).size(15));
-}
-
 function renderTabButtons(view, t, folded) {
-  return TABS.map(({ id, label, icon }) => iconButton(t, {
-    id: `sidebar-tab-${id}`, icon, tip: label, on: !folded && view.tab === id,
-    click: (_e, context) => {
-      view.tab = id;
-      localStorage.setItem("sidebar.tab", id);
-      if (folded) toggleSidebar();
-      context.notify();
-    },
-  }));
+  return TABS.map(({ id, label, icon }) => iconButton(t, `sidebar-tab-${id}`, icon, label, (cx) => {
+    view.tab = id;
+    localStorage.setItem("sidebar.tab", id);
+    if (folded) toggleSidebar();
+    cx.notify();
+  }, { on: !folded && view.tab === id }));
 }
 
 function renderFoot(view, t, folded, cx) {
@@ -180,18 +150,12 @@ function renderFoot(view, t, folded, cx) {
   const skillsOpen = shared(SKILLSHARE_OVERLAY_KEY);
   return (folded ? v_flex().gap(4).pt(4) : h_flex().h(36).gap(2)).flex_none().items_center()
     .border_t(1).border_color(t.border)
-    .child(iconButton(t, {
-      id: "sidebar-add-host", icon: "mods/workspace-chrome/plus.svg", tip: "Add host",
-      click: () => run("mod.open", { name: "machine-add" }),
-    }))
-    .when(hasSkillshare(view, cx), (el) => el.child(iconButton(t, {
-      id: "sidebar-skills", icon: "mods/tendr/icons/skillshare/mark.svg", tip: "Skills", on: Boolean(skillsOpen),
-      click: () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580),
-    })))
+    .child(iconButton(t, "sidebar-add-host", "mods/workspace-chrome/plus.svg", "Add host", () => run("mod.open", { name: "machine-add" })))
+    .when(hasSkillshare(view, cx), (el) => el.child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skillshare/mark.svg", "Skills",
+      () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580), { on: Boolean(skillsOpen) })))
     .when(!folded, (el) => el.child(div().flex_1()))
-    .child(iconButton(t, {
-      id: "sidebar-settings", icon: "mods/workspace-chrome/settings.svg", tip: "Settings", click: () => run("app.settings"),
-    }).when(hasUpdate, (el) => el.child(div().absolute().top(4).right(4).size(5).rounded_full().bg(t.accent))));
+    .child(iconButton(t, "sidebar-settings", "mods/workspace-chrome/settings.svg", "Settings", () => run("app.settings"))
+      .relative().when(hasUpdate, (el) => el.child(dot(t.accent, 5).absolute().top(4).right(4))));
 }
 
 export function renderSidebar(view, cx) {
@@ -204,7 +168,7 @@ export function renderSidebar(view, cx) {
   const tabs = renderTabButtons(view, t, folded);
   return v_flex()
     .id("tendr-sidebar")
-    .size_full().min_h(0).text_size(13).text_color(t.foreground)
+    .size_full().min_h(0).text_size(TEXT.body).text_color(t.foreground)
     // On macOS the strip above has the traffic lights in place of the search box.
     .when(mac && !folded && !w?.fullscreen, (el) => el.child(
       h_flex().flex_none().pb(6).child(searchPaletteBox(t, mac)),

@@ -1,11 +1,12 @@
 // @ts-check
 // The Files tab of the sidebar: Herdr's built-in files mod, cloned for the "Open in <editor>" menu. A click opens the file on the right.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex } from "gpui-base";
 import { exec, watchFolder, settings, window } from "herdr";
 import { folderLine, terminalFolder } from "./lib/folder.js";
 import { openEditorMenu } from "./lib/launcher.js";
 import { isOpened, toggleOpened } from "./lib/opened.js";
+import { TEXT, row } from "./lib/ui.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const FILES_SCANS = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -272,11 +273,8 @@ function renderFilesRows(view, prefix, depth, out, t) {
     const mark = view.marks[absPath];
     const item = /** @type {const} */ ({ kind: "file", host: view.on ?? null, path: absPath });
     out.push(
-      h_flex()
-        .id(`file-${path}`)
-        .w_full().h(28).flex_none().pl(8 + depth * 14).pr(8).gap(7).items_center().rounded(7).cursor_pointer()
-        .when(!entry.dir && isOpened(item), (el) => el.bg(t.selected))
-        .hover((s) => s.bg(t.hover))
+      row(t, `file-${path}`, !entry.dir && isOpened(item))
+        .w_full().pl(8 + depth * 14)
         .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : toggleOpened(item)))
         .on_mouse_down("right", (e, cx) => {
           cx.stop_propagation();
@@ -288,7 +286,7 @@ function renderFilesRows(view, prefix, depth, out, t) {
         .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
         .when(Boolean(mark), (el) => el.child(
-          div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.ansi3).child(mark),
+          div().text_size(TEXT.tiny).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.ansi3).child(mark),
         )),
     );
     if (entry.dir && open) renderFilesRows(view, path, depth + 1, out, t);
@@ -319,11 +317,11 @@ export function renderFiles(view, t, cx) {
         .id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
         .children(renderFilesRows(view, "", 0, [], t))
         .when(Boolean(view.error) || !view.entries.get("")?.length, (emptyEl) => emptyEl.child(
-          div().px(8).py(4).text_size(12).text_color(t.dim)
+          div().px(8).py(4).text_size(TEXT.small).text_color(t.dim)
             .child(view.error || (view.loading ? "Loading files…" : view.root ? "No files" : "No folder")),
         ))
         .when(Boolean(view.limited), (limEl) => limEl.child(
-          div().p(8).text_size(11).text_color(t.dim)
+          div().p(8).text_size(TEXT.tiny).text_color(t.dim)
             .child("File list limited to 500 entries per folder and 5,000 total"),
         )),
     );

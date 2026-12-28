@@ -3,7 +3,7 @@
 // Composes dedicated modules for session lifecycle (session.js), command/IO actions (actions.js),
 // viewport/minimap geometry (minimap.js), feed cards (cards.js), and pointer popups (overlays.js).
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, TextareaState, Textarea, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, TextareaState, Textarea, InputState } from "gpui-base";
 import { panes, shared, theme, notify } from "herdr";
 import { getChatConfig, loadChatConfig } from "./config.js";
 import { getAgentCapabilities, stripMachinePrefix } from "./backend.js";
@@ -23,7 +23,8 @@ import {
   openChatModelOverlay,
   openChatSessionOverlay,
 } from "./overlays.js";
-import { chatAlpha, chatPill, renderChatActionDock, renderChatFeedItem } from "./cards.js";
+import { renderChatActionDock, renderChatFeedItem } from "./cards.js";
+import { RADIUS, TEXT, button, dot, field, floating, iconButton, row, spinner, tint } from "../lib/ui.js";
 import {
   computeVisibleTurnIds,
   handleFeedScrollWheel,
@@ -201,18 +202,16 @@ function renderChatHeader(t, opts) {
             host: wantHost,
           });
         })
-        .when(Boolean(session), (row) => row
-          .child(div().size(7).rounded(4).flex_none().bg(
-            status?.status === "blocked" ? t.blocked : status?.status === "working" ? t.working : t.done,
-          ))
-          .child(div().flex_none().text_size(12).font_semibold().text_color(t.foreground).child(caps.label))
-          .child(div().flex_1().truncate().text_size(12).text_color(t.muted).child(session.title))
+        .when(Boolean(session), (el) => el
+          .child(dot(status?.status === "blocked" ? t.blocked : status?.status === "working" ? t.working : t.done))
+          .child(div().flex_none().text_size(TEXT.small).font_semibold().text_color(t.foreground).child(caps.label))
+          .child(div().flex_1().truncate().text_size(TEXT.small).text_color(t.muted).child(session.title))
           .when(Boolean(wantHost && !st.demoMode), (r) => r.child(
-            div().text_size(10.5).text_color(t.dim).child(wantHost),
+            div().text_size(TEXT.tiny).text_color(t.dim).child(wantHost),
           )))
-        .when(!session, (row) => row
+        .when(!session, (el) => el
           .child(svg("mods/tendr/icons/chat.svg").size(14).flex_none().text_color(t.dim))
-          .child(div().text_size(12).font_medium().text_color(t.muted).child(wantHost ? `Chat · ${wantHost}` : "Chat"))),
+          .child(div().text_size(TEXT.small).font_medium().text_color(t.muted).child(wantHost ? `Chat · ${wantHost}` : "Chat"))),
     )
     .when(Boolean(session) && ctxPct != null, (el) => el.child(
       h_flex()
@@ -225,63 +224,27 @@ function renderChatHeader(t, opts) {
           div()
             .w(ctxBarW)
             .h(4)
-            .rounded(99)
-            .bg(chatAlpha(t.muted, "30"))
-            .child(div().w(ctxFillW).h(4).rounded(99).bg(ctxTone)),
+            .rounded_full()
+            .bg(tint(t.muted, "30"))
+            .child(div().w(ctxFillW).h(4).rounded_full().bg(ctxTone)),
         )
-        .child(div().text_size(11.5).font_medium().text_color(ctxTone).child(`${ctxPct}%`)),
+        .child(div().text_size(TEXT.small).font_medium().text_color(ctxTone).child(`${ctxPct}%`)),
     ))
     .when(activityCount > 0, (el) => el.child(
-      div()
-        .id("chat-activity-pill")
-        .px(7)
-        .py(3)
-        .rounded(5)
-        .flex_none()
-        .text_size(11.5)
-        .text_color(runningActivityCount > 0 ? t.working : t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .cursor_pointer()
-        .on_click(() => openChatActivityOverlay({
+      button(t, "chat-activity-pill", runningActivityCount > 0 ? `Agents ${runningActivityCount}/${activityCount}` : `Agents ${activityCount}`,
+        () => openChatActivityOverlay({
           subagents,
           shells,
           activeSubagentId: st.activeSubagentId,
           canStopShell: Boolean(caps?.shells),
-        }))
-        .child(runningActivityCount > 0 ? `Agents ${runningActivityCount}/${activityCount}` : `Agents ${activityCount}`),
+        }), { kind: "quiet", small: true, color: runningActivityCount > 0 ? t.working : t.muted }),
     ))
-    .child(
-      div()
-        .id("chat-switch-term")
-        .px(8)
-        .py(3)
-        .rounded(5)
-        .flex_none()
-        .text_size(11.5)
-        .text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .cursor_pointer()
-        .on_click(() => switchToTerminalSurface(session?.paneId ?? focus.terminal, wantHost, st.demoMode))
-        .child("Term"),
-    )
-    .child(
-      div()
-        .id("chat-more-btn")
-        .px(7)
-        .py(2)
-        .rounded(5)
-        .flex_none()
-        .text_size(13)
-        .text_color(t.dim)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .cursor_pointer()
-        .on_click(() => openChatMenuOverlay({
-          sessionId: session?.sessionId ?? null,
-          demoMode: st.demoMode,
-          findOpen: st.findOpen,
-        }))
-        .child("⋯"),
-    );
+    .child(button(t, "chat-switch-term", "Term", () => switchToTerminalSurface(session?.paneId ?? focus.terminal, wantHost, st.demoMode), { kind: "quiet", small: true }))
+    .child(iconButton(t, "chat-more-btn", "⋯", null, () => openChatMenuOverlay({
+      sessionId: session?.sessionId ?? null,
+      demoMode: st.demoMode,
+      findOpen: st.findOpen,
+    }), { size: 24 }));
 }
 
 /** Render the inline Find bar when toggled open. */
@@ -297,29 +260,18 @@ function renderChatFindBar(t, st, searchHits) {
     .bg(t.surface)
     .border_b(1)
     .border_color(t.border)
-    .child(
-      h_flex()
-        .w(260)
-        .h(26)
-        .px(8)
-        .items_center()
-        .rounded(6)
-        .bg(t.background)
-        .border(1)
-        .border_color(t.border)
-        .child(Input.new(st.findInput).w_full().h_full().text_size(12).text_color(t.foreground)),
-    )
-    .child(div().text_size(11).text_color(t.dim).child(
+    .child(field(t, "chat-find-input", st.findInput, { icon: "mods/workspace-chrome/search.svg", small: true }).w(260))
+    .child(div().text_size(TEXT.tiny).text_color(t.dim).child(
       st.findQuery ? `${searchHits.length} match${searchHits.length === 1 ? "" : "es"}` : "",
     ))
     .child(div().flex_1())
-    .child(div().id("chat-find-close").text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, ctxCx) => {
+    .child(iconButton(t, "chat-find-close", "mods/pane/close.svg", "Close", (ctxCx) => {
       st.findOpen = false;
       st.feedColZeroY = null;
       st.findQuery = "";
       st.findInput.set_value("");
       ctxCx.notify();
-    }).child("Close"));
+    }, { size: 24 }));
 }
 
 /** Render clean empty/offline view (no internal URL/mux leaks; honest error-log box only on error). */
@@ -349,8 +301,8 @@ function renderChatEmptyScreen(view, t, header, wantHost, readySessions) {
         .justify_center()
         .p(24)
         .gap(10)
-        .child(div().text_size(14).font_semibold().text_color(t.foreground).child(title))
-        .child(div().max_w(440).text_size(12).text_color(t.muted).child(detail))
+        .child(div().text_size(TEXT.title).font_semibold().text_color(t.foreground).child(title))
+        .child(div().max_w(440).text_size(TEXT.small).text_color(t.muted).child(detail))
         .when(Boolean(errorLog), (el) => el.child(
           v_flex()
             .id("chat-empty-error")
@@ -359,47 +311,43 @@ function renderChatEmptyScreen(view, t, header, wantHost, readySessions) {
             .px(10)
             .py(8)
             .gap(4)
-            .rounded(8)
+            .rounded(RADIUS.card)
             .bg(t.surface)
             .border(1)
-            .border_color(chatAlpha(t.blocked, "55"))
-            .child(div().text_size(10.5).font_semibold().text_color(t.blocked).child("Error log"))
-            .child(div().text_size(11.5).text_color(t.muted).child(errorLog)),
+            .border_color(tint(t.blocked, "55"))
+            .child(div().text_size(TEXT.tiny).font_semibold().text_color(t.blocked).child("Error log"))
+            .child(div().text_size(TEXT.small).text_color(t.muted).child(errorLog)),
         ))
         .when(readySessions.length > 0, (el) => el.child(
           v_flex()
             .w_full()
             .max_w(400)
             .mt(4)
-            .p(4)
-            .gap(2)
-            .rounded(8)
+            .p(5)
+            .rounded(RADIUS.card)
             .bg(t.surface)
-            .children(readySessions.map((s) => h_flex()
-              .id(`chat-empty-pick-${s.key}`)
-              .px(8).py(6).rounded(6).gap(8).items_center()
-              .hover((r) => r.bg(t.hover)).cursor_pointer()
+            .children(readySessions.map((s) => row(t, `chat-empty-pick-${s.key}`)
               .on_click((_e, ctxCx) => { st.pinnedSessionKey = s.key; ctxCx.notify(); })
-              .child(div().text_size(11).font_semibold().text_color(t.accent).child(getAgentCapabilities(s.source).label))
-              .child(div().flex_1().truncate().text_size(12).text_color(t.foreground).child(s.title))
-              .when(Boolean(s.paneId), (r) => r.child(div().text_size(10.5).text_color(t.dim).child(s.paneId))))),
+              .child(div().text_size(TEXT.tiny).font_semibold().text_color(t.accent).child(getAgentCapabilities(s.source).label))
+              .child(div().flex_1().truncate().text_size(TEXT.small).text_color(t.foreground).child(s.title))
+              .when(Boolean(s.paneId), (r) => r.child(div().text_size(TEXT.tiny).text_color(t.dim).child(s.paneId))))),
         ))
         .child(
           h_flex()
             .mt(4)
             .gap(8)
-            .child(chatPill(t, "chat-empty-retry", "Retry", (_e, ctxCx) => {
+            .child(button(t, "chat-empty-retry", "Retry", (ctxCx) => {
               st.connectedHost = undefined;
               connectChatGateway(view, wantHost, ctxCx);
             }))
-            .child(chatPill(t, "chat-empty-demo", "Preview Demo", (_e, ctxCx) => {
+            .child(button(t, "chat-empty-demo", "Preview Demo", (ctxCx) => {
               st.demoMode = true;
               st.demo = createSampleChatSession();
               st.actionError = null;
               st.expandOverrides.clear();
               syncDraftForSession(view, st.demo.session.key);
               ctxCx.notify();
-            }, { tone: t.accent })),
+            }, { kind: "primary" })),
         ),
     );
 }
@@ -427,7 +375,7 @@ function renderChatComposerCard(view, t, opts) {
     .pt(12)
     .pb(10)
     .gap(8)
-    .rounded(16)
+    .rounded(RADIUS.card)
     .bg(t.surface)
     .border(1)
     .border_color(t.border)
@@ -444,32 +392,25 @@ function renderChatComposerCard(view, t, opts) {
           .h(24)
           .px(8)
           .gap(5)
-          .rounded(6)
+          .rounded(RADIUS.control)
           .items_center()
           .bg(t.raised)
           .border(1)
           .border_color(t.border)
           .child(svg("mods/workspace-chrome/file-text.svg").size(12).flex_none().text_color(t.muted))
-          .child(div().max_w(180).truncate().text_size(11.5).text_color(t.foreground).child(att.name))
+          .child(div().max_w(180).truncate().text_size(TEXT.small).text_color(t.foreground).child(att.name))
           .child(
-            div()
-              .id(`chat-att-rm-${idx}`)
-              .text_size(12)
-              .text_color(t.dim)
-              .hover((s) => s.text_color(t.foreground))
-              .cursor_pointer()
-              .on_click((_e, ctxCx) => {
-                st.attachments = st.attachments.filter((_, i) => i !== idx);
-                ctxCx.notify();
-              })
-              .child("×"),
+            iconButton(t, `chat-att-rm-${idx}`, "mods/pane/close.svg", "Remove", (ctxCx) => {
+              st.attachments = st.attachments.filter((_, i) => i !== idx);
+              ctxCx.notify();
+            }, { size: 20 }).mr(-6),
           ))),
     ))
     .child(
       div()
         .w_full()
         .min_h(36)
-        .child(Textarea.new(st.composer).w_full().text_size(13.5).text_color(t.foreground)),
+        .child(Textarea.new(st.composer).w_full().text_size(TEXT.body).text_color(t.foreground)),
     )
     .child(
       h_flex()
@@ -478,60 +419,28 @@ function renderChatComposerCard(view, t, opts) {
         .items_center()
         .justify_between()
         .child(
-          h_flex()
-            .id("chat-attach-btn")
-            .size(28)
-            .rounded(8)
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .text_color(t.muted)
-            .tooltip(st.attaching ? "Uploading file…" : "Attach file")
-            .hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .cursor_pointer()
-            .on_mouse_down("left", (_e, c) => c.stop_propagation())
-            .on_click((_e, ctxCx) => {
-              ctxCx.spawn((c) => pickAndAttachChatFile(view, wantHost, c));
-            })
-            .child(
-              st.attaching
-                ? svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900)
-                : svg("mods/tendr/icons/paperclip.svg").size(15),
-            ),
+          iconButton(t, "chat-attach-btn", st.attaching ? spinner(t.working, 14) : "mods/tendr/icons/paperclip.svg",
+            st.attaching ? "Uploading file…" : "Attach file", (ctxCx) => { ctxCx.spawn((c) => pickAndAttachChatFile(view, wantHost, c)); }),
         )
         .child(
           h_flex()
             .gap(8)
             .items_center()
             .child(
-              h_flex()
-                .id("chat-model-badge")
-                .h(28)
-                .px(9)
-                .gap(7)
-                .rounded(14)
-                .flex_none()
-                .items_center()
-                .cursor_pointer()
-                .hover((s) => s.bg(t.hover))
+              button(t, "chat-model-badge", div().id("chat-model-name").flex_none().font_medium().child(modelLabel), () => {
+                openChatModelOverlay({
+                  source: session.source,
+                  harnessLabel: caps.label,
+                  harnessIcon: activePane?.program?.icon ?? null,
+                  harnessTint: Boolean(activePane?.program?.tint),
+                  currentModel: modelName,
+                  currentEffort: effortName,
+                  models: catalogModels,
+                  modelApply: sessionOpts?.modelApply ?? null,
+                  demoMode: st.demoMode,
+                });
+              }, { kind: "quiet", icon: renderHarnessIcon(14, t.muted), color: t.foreground })
                 .tooltip(badgeTooltip)
-                .on_mouse_down("left", (_e, c) => c.stop_propagation())
-                .on_click((_e, c) => {
-                  c.stop_propagation();
-                  openChatModelOverlay({
-                    source: session.source,
-                    harnessLabel: caps.label,
-                    harnessIcon: activePane?.program?.icon ?? null,
-                    harnessTint: Boolean(activePane?.program?.tint),
-                    currentModel: modelName,
-                    currentEffort: effortName,
-                    models: catalogModels,
-                    modelApply: sessionOpts?.modelApply ?? null,
-                    demoMode: st.demoMode,
-                  });
-                })
-                .child(renderHarnessIcon(15, t.muted))
-                .child(div().id("chat-model-name").flex_none().text_size(12.5).font_medium().text_color(t.foreground).child(modelLabel))
                 .when(thinkingBars != null, (badge) => badge.child(
                   h_flex()
                     .id("chat-thinking-bars")
@@ -543,30 +452,17 @@ function renderChatComposerCard(view, t, opts) {
                       .flex_none()
                       .w(2.5)
                       .h(barH)
-                      .rounded(1)
-                      .bg(idx < thinkingBars ? t.foreground : chatAlpha(t.muted, "48")))),
+                      .rounded_full()
+                      .bg(idx < thinkingBars ? t.foreground : tint(t.muted, "48")))),
                 )),
             )
             .child(
-              h_flex()
-                .id("chat-send-btn")
-                .size(28)
-                .rounded(14)
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .bg(hasDraft ? t.accent : t.raised)
-                .when(!hasDraft, (b) => b.border(1).border_color(t.border))
-                .when(st.sending, (b) => b.opacity(0.75))
-                .tooltip("Send message")
-                .on_mouse_down("left", (_e, c) => c.stop_propagation())
-                .on_click((_e, ctxCx) => submitChatComposer(view, ctxCx))
-                .child(
-                  st.sending
-                    ? svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.background).spin(900)
-                    : svg("mods/tendr/icons/arrow-up.svg").size(14).text_color(hasDraft ? t.background : t.dim),
-                ),
+              iconButton(t, "chat-send-btn", st.sending
+                ? spinner(t.solid_foreground, 14)
+                : svg("mods/tendr/icons/arrow-up.svg").size(14).text_color(hasDraft ? t.solid_foreground : t.dim),
+              "Send message", (ctxCx) => submitChatComposer(view, ctxCx), { on: true })
+                .bg(hasDraft ? t.solid : t.raised)
+                .when(st.sending, (b) => b.opacity(0.75)),
             ),
         ),
     );
@@ -768,21 +664,21 @@ export function renderChat(view, cx) {
                     .w_full()
                     .justify_center()
                     .pb(4)
-                    .child(chatPill(t, "chat-show-earlier-turns", `↑ Show ${hiddenEarlierCount} earlier turn${hiddenEarlierCount === 1 ? "" : "s"}`, (_e, ctxCx) => {
+                    .child(button(t, "chat-show-earlier-turns", `↑ Show ${hiddenEarlierCount} earlier turn${hiddenEarlierCount === 1 ? "" : "s"}`, (ctxCx) => {
                       st.jumpStartTurnId = null;
                       st.feedScrollY = 0;
                       st.feedColZeroY = null;
                       st.feedScrollEpoch += 1;
                       ctxCx.notify();
-                    }, { ghost: true })),
+                    }, { kind: "quiet", small: true })),
                 ))
                 .when(transcript.status === "connecting" && feedItems.length === 0, (el) => el.child(
-                  h_flex().gap(7).items_center().text_size(12).text_color(t.dim)
-                    .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
+                  h_flex().gap(7).items_center().text_size(TEXT.small).text_color(t.dim)
+                    .child(spinner(t.working))
                     .child("Catching up…"),
                 ))
                 .when(Boolean(transcript.error), (el) => el.child(
-                  div().p(10).rounded(7).bg(chatAlpha(t.blocked, "18")).text_size(12).text_color(t.blocked)
+                  div().p(10).rounded(RADIUS.control).bg(tint(t.blocked, "18")).text_size(TEXT.small).text_color(t.blocked)
                     .child(`Couldn't load this chat: ${transcript.error}`),
                 ))
                 .when(transcript.status === "live" && feedItems.length === 0 && !transcript.error, (el) => el.child(
@@ -791,11 +687,11 @@ export function renderChat(view, cx) {
                     .py(36)
                     .gap(4)
                     .items_center()
-                    .child(div().text_size(13).font_medium().text_color(t.muted).child(
+                    .child(div().text_size(TEXT.body).font_medium().text_color(t.muted).child(
                       session.sessionId ? "No messages yet" : `New ${caps.label} conversation`,
                     ))
                     .when(!session.sessionId, (box) => box.child(
-                      div().text_size(11.5).text_color(t.dim).child(
+                      div().text_size(TEXT.small).text_color(t.dim).child(
                         `Send a message below to start in ${session.paneId ?? "this terminal"}.`,
                       ),
                     )),
@@ -827,7 +723,7 @@ export function renderChat(view, cx) {
                   div()
                     .id("chat-hook-wait-note")
                     .pt(6)
-                    .text_size(11.5)
+                    .text_size(TEXT.small)
                     .text_color(t.dim)
                     .child("Sent to terminal — attaching live transcript…"),
                 )),
@@ -859,28 +755,11 @@ export function renderChat(view, cx) {
               onSwitchTerminal: () => switchToTerminalSurface(session.paneId, wantHost, st.demoMode),
             }))
             .when(st.suggestions.length > 0 && !st.activeSubagentId, (el) => el.child(
-              v_flex()
-                .id("chat-suggestions")
-                .w_full()
-                .p(5)
-                .gap(2)
-                .rounded(10)
-                .bg(t.popover)
-                .border(1)
-                .border_color(t.border)
-                .shadow_lg()
-                .children(st.suggestions.slice(0, 8).map((item, idx) => h_flex()
-                  .id(`chat-sug-${idx}`)
-                  .h(30)
-                  .px(10)
-                  .rounded(6)
-                  .gap(9)
-                  .items_center()
-                  .hover((r) => r.bg(t.hover))
-                  .cursor_pointer()
+              floating(t, v_flex().id("chat-suggestions").w_full().p(5))
+                .children(st.suggestions.slice(0, 8).map((item, idx) => row(t, `chat-sug-${idx}`)
                   .on_click((_e, ctxCx) => applyComposerSuggestion(view, item, ctxCx))
-                  .child(div().text_size(12).font_semibold().text_color(t.accent).child(`${item.prefix ?? ""}${item.name}`))
-                  .when(Boolean(item.description), (r) => r.child(div().flex_1().truncate().text_size(11.5).text_color(t.dim).child(item.description))))),
+                  .child(div().text_size(TEXT.small).font_semibold().text_color(t.accent).child(`${item.prefix ?? ""}${item.name}`))
+                  .when(Boolean(item.description), (r) => r.child(div().flex_1().truncate().text_size(TEXT.small).text_color(t.dim).child(item.description))))),
             ))
             .when(!st.activeSubagentId, (el) => el.child(renderChatComposerCard(view, t, {
               st, session, caps, activePane, wantHost, modelName, effortName,
@@ -891,15 +770,15 @@ export function renderChat(view, cx) {
                 .w_full()
                 .px(10)
                 .py(7)
-                .rounded(8)
+                .rounded(RADIUS.card)
                 .bg(t.surface)
                 .items_center()
                 .justify_between()
-                .child(div().text_size(11.5).text_color(t.muted).child("Viewing subagent transcript (read-only)"))
-                .child(chatPill(t, "chat-subagent-back", "← Back to main", (_e, ctxCx) => {
+                .child(div().text_size(TEXT.small).text_color(t.muted).child("Viewing subagent transcript (read-only)"))
+                .child(button(t, "chat-subagent-back", "← Back to main", (ctxCx) => {
                   st.activeSubagentId = null;
                   ctxCx.notify();
-                }, { active: true })),
+                }, { small: true })),
             )),
         ),
     );

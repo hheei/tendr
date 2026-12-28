@@ -12,6 +12,11 @@ syntax() {
   sh tests/plugins/syntax-check.sh &&
     node -e 'for (const p of ["plugins/mod.json", "defaults/layouts/tendr.json"]) JSON.parse(require("fs").readFileSync(p))'
 }
+# Corners, text sizes and input boxes come from plugins/lib/ui.js. Settings is built from Herdr's own set.
+look() {
+  ! grep -rnE '\.rounded(_[tblr]+)?\([0-9]|text_size\([0-9]|[^a-zA-Z]Input\.new\(' plugins --include='*.js' |
+    grep -vE '^plugins/(lib/ui\.js|settings/|vendor/)'
+}
 # The version is pinned: others report different errors.
 types() { npx -y -p typescript@5 tsc -p jsconfig.json; }
 panel() { node tests/plugins/tendr.test.cjs; }
@@ -20,7 +25,7 @@ transfer() { node tests/plugins/sftp-transfer.test.mjs ${host:+"$host"}; }
 structure() { node tests/plugins/structure.test.mjs; }
 media() { node tests/plugins/preview-media.test.mjs ${host:+"$host"}; }
 
-all="syntax types panel skillshare transfer structure media"
+all="syntax look types panel skillshare transfer structure media"
 for name in $all; do
   { "$name" >"$logs/$name" 2>&1; echo $? >"$logs/$name.code"; } &
 done

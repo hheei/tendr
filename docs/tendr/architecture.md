@@ -25,6 +25,7 @@ flowchart TD
 | --- | --- |
 | `defaults/layouts/tendr.json` | 完整的 layout：每一塊的位置和 `view`。對照圖見 [ui-anatomy.md](ui-anatomy.md) |
 | `plugins/main.js` | `init` / `render` / `close` 三張路由表 |
+| `plugins/lib/ui.js` | 所有按鈕、列、選單、分頁、輸入框、標籤、視窗框，見[外觀](#外觀) |
 | `plugins/lib/hosts.js` | 主機：跑 shell、讀寫文字檔、SSH 參數、POSIX 路徑。`host` 是 `null`（本機）、Herdr machine 名，或 `~/.ssh/config` 的別名 |
 | `plugins/lib/launcher.js` | 「Open in <app>」；用哪個 app 只看 Settings → Tendr；結構檔預設用 OVITO，右鍵可選回設定的 app |
 | `plugins/lib/popup.js` | 所有跟著游標的選單都由這裡開（測試會擋其他寫法） |
@@ -156,6 +157,29 @@ GPUI 只有平面圖形，圖片還會對齊到整個像素。所以 `vendor/` �
 2. 在 `plugins/main.js` 三張路由表各加一行。
 3. 固定在畫面上的，在 `defaults/layouts/tendr.json` 加一個 block；浮動的，用 `openOverlay({ mod: "tendr", props: { view } })`。
 4. 在 `tests/plugins/tendr.test.cjs` 的 `bundle` 清單加上檔名。測試把所有模組放進同一個作用域，所以**頂層名稱在整個 `plugins/` 不能重複**（`skillshare/` 除外，它有自己的測試）。
+
+## 外觀
+
+所有畫面都用 `plugins/lib/ui.js` 的元件，不要在面板裡另外造。圓角只有 `RADIUS` 的四種，字級只有 `TEXT` 的四種：
+
+| | 用在 |
+| --- | --- |
+| `mark` 4 | 標籤、勾選框 |
+| `control` 7 | 按鈕、列、輸入框 |
+| `card` 10 | 卡片、選單 |
+| `window` 11 | 浮動視窗 |
+
+| 要做的 | 用 |
+| --- | --- |
+| 按鈕 | `button`（`primary` 每個畫面最多一個、`secondary`、`quiet`）、`iconButton` |
+| 清單的一行 | `row`；選中和滑過的底色由它決定 |
+| 右鍵選單 | `menu`、`menuRow`、`menuLine`，高度用 `menuHeight` |
+| 幾選一 | `segments` |
+| 輸入 | `field`、`checkbox` |
+| 狀態 | `dot`、`spinner`、`statusMark`、`tag` |
+| 浮動視窗 | `windowFrame`、`windowBar`；小框用 `floating` |
+
+顏色一律來自 `theme()`，半透明用 `tint`。`tests/plugins/all.sh` 的 `look` 會擋下寫死的圓角、字級和另造的輸入框。Settings 例外：它繼承 Herdr 的視窗，沿用 Herdr 的元件。
 
 ## 狀態存在哪裡
 

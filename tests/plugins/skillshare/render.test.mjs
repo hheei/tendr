@@ -26,20 +26,35 @@ function element() {
 const flatten = (node) => typeof node === "object" && node ? [node, ...node.nodes.flatMap(flatten)] : [];
 const label = (node) => node.nodes.map((child) => typeof child === "object" ? label(child) : child).join(" ");
 
+const colors = new Proxy({}, { get: () => "#888888" });
+const gpui = {
+  "gpui-kit": { View: class {}, div: element, image: element, svg: element },
+  "gpui-base": { v_flex: element, h_flex: element, InputState: {}, Input: { new: element }, TextView: {}, HoverCard: {} },
+};
+const IMPORT = /import\s*\{([^}]+)\}\s*from\s*"([^"]+)";/g;
+
+/** The controls of lib/ui.js, drawn with the same tiny elements. */
+async function controls(url) {
+  const source = await readFile(url, "utf8");
+  const names = [...source.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]);
+  const bound = { ...gpui["gpui-kit"], ...gpui["gpui-base"] };
+  return compileFunction(`${source.replace(IMPORT, "").replace(/^export /gm, "")}\nreturn { ${names} };`, Object.keys(bound))(...Object.values(bound));
+}
+
 async function panel(dialogProps = {}, overrides = {}) {
   const shared = new Map();
   const url = new URL("../../../plugins/skillshare/index.js", import.meta.url);
   const source = await readFile(url, "utf8"), bindings = {};
-  const imports = [...source.matchAll(/import\s*\{([^}]+)\}\s*from\s*"([^"]+)";/g)];
+  const imports = [...source.matchAll(IMPORT)];
   for (const [, names, specifier] of imports) {
     let exports;
-    if (specifier === "gpui-kit") exports = { View: class {}, div: element, image: element, svg: element };
-    else if (specifier === "gpui-base") exports = { v_flex: element, h_flex: element, InputState: {}, Input: { new: element }, TextView: {}, HoverCard: {} };
+    if (gpui[specifier]) exports = gpui[specifier];
+    else if (specifier === "../lib/ui.js") exports = await controls(new URL(specifier, url));
     else if (specifier === "herdr") {
       exports = Object.fromEntries(["exec", "hc", "run", "spaces", "agents", "focused", "machines", "setShared", "theme", "layout", "openOverlay", "closeOverlay", "nextCommand", "readTextFile", "knownAgents", "props"].map((key) => [key, () => {}]));
       exports.shared = (key) => shared.get(key);
       exports.settings = () => ({});
-      exports.theme = () => ({});
+      exports.theme = () => colors;
       exports.props = () => dialogProps;
     } else exports = await import(new URL(specifier, url));
     for (const name of names.split(",").map((name) => name.trim()).filter(Boolean)) {
@@ -47,7 +62,7 @@ async function panel(dialogProps = {}, overrides = {}) {
       bindings[alias] = exports[key];
     }
   }
-  const body = source.replace(/import\s*\{[^}]+\}\s*from\s*"[^"]+";/g, "").replace(/^export const SKILLSHARE_OVERLAY_KEY/m, "const SKILLSHARE_OVERLAY_KEY").replace(/export function initSkillshare[\s\S]*$/, "").replace("export default class", "return class");
+  const body = source.replace(IMPORT, "").replace(/^export const SKILLSHARE_OVERLAY_KEY/m, "const SKILLSHARE_OVERLAY_KEY").replace(/export function initSkillshare[\s\S]*$/, "").replace("export default class", "return class");
   Object.assign(bindings, overrides);
   const Panel = compileFunction(body, Object.keys(bindings))(...Object.values(bindings));
   const view = new Panel();
@@ -60,12 +75,12 @@ async function panel(dialogProps = {}, overrides = {}) {
 test("partial overview and library show available data without zero plugins or a sync verdict", async () => {
   const { view } = await panel();
   view.raw = { global: { list: [], diff: { targets: [{ name: "codex", items: [] }] }, pending: ["plugins"], errors: {} } };
-  const overview = view.renderOverview({}, view.ctx), text = label(overview);
+  const overview = view.renderOverview(colors, view.ctx), text = label(overview);
   assert.match(text, /Still reading plugins/);
   assert.doesNotMatch(text, /Everything is in sync/);
   assert.match(label(flatten(overview).find((node) => node.id === "have-plugins")), /…/);
   assert.match(text, /unconfirmed/);
-  const library = view.renderLibrary({}, view.ctx);
+  const library = view.renderLibrary(colors, view.ctx);
   assert.match(label(library), /Plugins …/);
   assert.match(label(library), /inventory is not confirmed/);
   assert.doesNotMatch(label(library), /No plugins here yet/);
@@ -75,7 +90,7 @@ test("cached positive drift is unconfirmed while its refresh is pending or faile
   const { view } = await panel();
   for (const state of [{ pending: ["diff"], errors: {} }, { pending: [], errors: { diff: "offline" } }]) {
     view.raw = { global: { list: [], diff: { targets: [{ name: "codex", items: [{ name: "old", is_sync: true }] }] }, ...state } };
-    const text = label(view.renderOverview({}, view.ctx));
+    const text = label(view.renderOverview(colors, view.ctx));
     assert.doesNotMatch(text, /target needs a sync|to sync/);
     assert.match(text, /unconfirmed/);
   }
@@ -87,7 +102,7 @@ test("Overview keeps previously actionable rows visible during pending or failed
   for (const state of [{ pending: ["diff"], errors: {} }, { pending: [], errors: { diff: "offline" } }]) {
     view.raw = { global: { list: [{ name: "cached-skill" }], diff: { targets: [{ name: "codex", items: [{ name: "cached-skill", kind: "skill", action: "modify", is_sync: true }] }] }, ...state } };
     view.rebuild();
-    const text = label(view.renderOverview({}, view.ctx));
+    const text = label(view.renderOverview(colors, view.ctx));
     assert.match(text, /cached-skill/);
     assert.match(text, /sync status unknown/);
     assert.doesNotMatch(text, /WAITING TO SYNC/);
@@ -109,7 +124,7 @@ test("a background refresh keeps the grouped library until the next complete sna
   });
   Object.assign(view, { raw: previous, loadedAt: 1, kind: "skills", expanded: new Set() });
   view.rebuild();
-  const library = () => label(view.renderLibrary({}, view.ctx));
+  const library = () => label(view.renderLibrary(colors, view.ctx));
   const before = library();
   assert.match(before, /IN SYNC · 2.*_repo/);
   const tasks = [], cx = { spawn: (fn) => tasks.push(fn(cx)), notify: () => frames.push(library()) };
@@ -130,9 +145,9 @@ test("another scope's failure never overrides an empty successful selected scope
   const tasks = [], cx = { spawn: (fn) => tasks.push(fn(cx)), notify: () => {} };
   view.refresh(cx, false);
   await Promise.all(tasks);
-  assert.match(label(view.renderOverview({}, view.ctx)), /Everything is in sync/);
-  assert.match(label(view.renderLibrary({}, view.ctx)), /No plugins here yet/);
-  assert.doesNotMatch(label(view.renderOverview({}, view.ctx)), /offline|could not be read/);
+  assert.match(label(view.renderOverview(colors, view.ctx)), /Everything is in sync/);
+  assert.match(label(view.renderLibrary(colors, view.ctx)), /No plugins here yet/);
+  assert.doesNotMatch(label(view.renderOverview(colors, view.ctx)), /offline|could not be read/);
 });
 
 test("unknown plugin previews never claim synchronization in About or Targets", async () => {
@@ -140,7 +155,7 @@ test("unknown plugin previews never claim synchronization in About or Targets", 
   const item = { kind: "plugins", state: "unknown", label: "cached", scope: "global", targets: ["codex"], src: "test" };
   for (const pane of ["main", "targets"]) {
     view.pane = pane;
-    const text = label(view.renderPreview({}, { item, targets: [{ name: "codex", text: "sync status unknown", warn: false }] }, () => {}));
+    const text = label(view.renderPreview(colors, { item, targets: [{ name: "codex", text: "sync status unknown", warn: false }] }, () => {}));
     assert.doesNotMatch(text, /in sync|In sync/);
     assert.match(text, /unknown|unconfirmed/);
   }
@@ -148,7 +163,7 @@ test("unknown plugin previews never claim synchronization in About or Targets", 
 
 test("Source dialog preserves read errors instead of reporting a non-repository", async () => {
   const { view } = await panel({ role: "source", git: { error: "offline" } });
-  const text = label(view.dialogBody({}));
+  const text = label(view.dialogBody(colors));
   assert.match(text, /offline/);
   assert.doesNotMatch(text, /not in a git repository/);
 });
@@ -157,7 +172,7 @@ test("pull spins only its own button while upgrade is disabled", async () => {
   const { view, shared } = await panel();
   shared.set(BUSY, { mini: { text: "Pulling on mini…", at: Date.now() } });
   view.pending = [{ op: "pullsync", on: "mini" }];
-  const nodes = flatten(view.renderMachines({}));
+  const nodes = flatten(view.renderMachines(colors));
   const pull = nodes.find((node) => node.id === "ps-mini"), update = nodes.find((node) => node.id === "up-mini");
   assert.ok(flatten(pull).some((node) => node.spinning === true));
   assert.ok(!flatten(update).some((node) => node.spinning === true));
@@ -168,7 +183,7 @@ test("machine upgrade spins only its update button and disables pull without a s
   const { view, shared } = await panel();
   shared.set(BUSY, { mini: { text: "Updating skillshare on mini…", at: Date.now() } });
   view.pending = [{ op: "upgrade", on: "mini" }];
-  const nodes = flatten(view.renderMachines({}));
+  const nodes = flatten(view.renderMachines(colors));
   const update = nodes.find((node) => node.id === "up-mini");
   const pull = nodes.find((node) => node.id === "ps-mini");
   assert.ok(flatten(update).some((node) => node.spinning === true), "update owns the spinner");
@@ -184,12 +199,12 @@ test("an extra whose source is missing needs a look on Overview and in Library, 
   view.raw = { global: { list: [], diff: { targets: [] }, targets: ["claude"], pending: [], errors: {},
     extras: [{ name: "gone", source_dir: "/src/gone", file_count: 0, targets: [{ path: "/home/me/.claude/rules", mode: "merge", status: "no source" }] }] } };
   view.rebuild();
-  const overview = label(view.renderOverview({}, view.ctx));
+  const overview = label(view.renderOverview(colors, view.ctx));
   assert.match(overview, /NEED A LOOK/);
   assert.doesNotMatch(overview, /HOOKS NEED A LOOK|WAITING TO SYNC|Everything is in sync/);
   assert.match(overview, /1 extra needs a look/);
   assert.match(overview, /gone/);
-  const library = label(view.renderLibrary({}, view.ctx));
+  const library = label(view.renderLibrary(colors, view.ctx));
   assert.match(library, /NEED A LOOK · 1/);
   assert.match(library, /source missing/);
   assert.doesNotMatch(library, /IN SYNC|NEEDS SYNC/);
@@ -201,7 +216,7 @@ test("an extra whose source is missing stays on Overview while extras are read a
   for (const read of [{ pending: ["extras"], errors: {} }, { pending: [], errors: { extras: "extras list failed" } }]) {
     view.raw = { global: { list: [], diff: { targets: [] }, targets: ["claude"], extras, ...read } };
     view.rebuild();
-    const overview = label(view.renderOverview({}, view.ctx));
+    const overview = label(view.renderOverview(colors, view.ctx));
     assert.match(overview, /SYNC STATUS UNCONFIRMED · 1/);
     assert.match(overview, /gone/);
   }
@@ -212,13 +227,13 @@ test("the preview of an extra whose source is missing says so in every tab, with
   const [item] = buildItems("global", { extras: [{ name: "gone", source_dir: "/src/gone", source_exists: false, file_count: 0, targets: [{ path: "/home/me/.claude/rules", mode: "merge", status: "no source" }] }] });
   view.doc = { gone: "/src/gone is missing. Create it, or remove the extra." };
   view.pane = "main";
-  const main = label(view.renderPreview({}, { item, targets: previewTargets(item) }, () => {}));
+  const main = label(view.renderPreview(colors, { item, targets: previewTargets(item) }, () => {}));
   assert.match(main, /Source missing/);
   assert.match(main, /The source is missing/);
   assert.match(main, /\/src\/gone is missing/);
   assert.doesNotMatch(main, /could not be read|Try again/);
   view.pane = "targets";
-  const targets = label(view.renderPreview({}, { item, targets: previewTargets(item) }, () => {}));
+  const targets = label(view.renderPreview(colors, { item, targets: previewTargets(item) }, () => {}));
   assert.match(targets, /Source missing, so a sync can't send it/);
   assert.doesNotMatch(targets, /In sync with/);
 });
@@ -230,7 +245,7 @@ test("memory notes are listed apart from the extras, without a sync state or a c
     extras: [{ name: "memory", source_dir: "/src/memory", source_exists: true, file_count: 2, targets: [] }],
     memory: { root: "/src/memory", notes: [{ path: "INDEX.md" }, { path: "LEARNED.md" }] } } };
   view.rebuild();
-  const library = label(view.renderLibrary({}, view.ctx));
+  const library = label(view.renderLibrary(colors, view.ctx));
   assert.match(library, /Extras 1/);
   assert.match(library, /IN SYNC · 1/);
   assert.match(library, /MEMORY NOTES · 2/);
@@ -247,7 +262,7 @@ test("an extra's preview shows its frontmatter above the document, and highlight
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(view.file, "rules.md");
   view.pane = "main";
-  const text = label(view.renderPreview({}, { item, targets: [] }, () => {}));
+  const text = label(view.renderPreview(colors, { item, targets: [] }, () => {}));
   assert.match(text, /paths/);
   assert.match(text, /src\/\*\*/);
 });
@@ -259,13 +274,13 @@ test("Machines hides hosts where skillshare is not found", async () => {
     ileqm: { on: "ileqm", label: "ileqm", here: false, missing: true },
     judy: { on: "judy", label: "judy", here: false, version: "0.38.6", targets: 13, drift: 0 },
   };
-  const shown = label(view.renderMachines({}));
+  const shown = label(view.renderMachines(colors));
   assert.match(shown, /mac/);
   assert.match(shown, /judy/);
   assert.doesNotMatch(shown, /ileqm|skillshare not found/);
 
   view.machines = { ileqm: { on: "ileqm", label: "ileqm", here: false, missing: true } };
-  const empty = label(view.renderMachines({}));
+  const empty = label(view.renderMachines(colors));
   assert.match(empty, /No machines with skillshare found\./);
   assert.doesNotMatch(empty, /ileqm/);
 });
@@ -305,17 +320,17 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   };
   view.rebuild();
 
-  const ovText = label(view.renderOverview({}, view.ctx));
+  const ovText = label(view.renderOverview(colors, view.ctx));
   assert.match(ovText, /Scope.*Skills.*agents.*claude.*antigravity/);
   assert.match(ovText, /Global/);
   assert.match(ovText, /cupc/);
 
-  const globalText = label(view.renderGlobal({}, view.ctx));
+  const globalText = label(view.renderGlobal(colors, view.ctx));
   assert.match(globalText, /mt-pty/);
   assert.match(globalText, /Persistent SSH shell panes/);
   assert.doesNotMatch(globalText, /atoms-skill/);
 
-  const projText = label(view.renderProjects({}, view.ctx));
+  const projText = label(view.renderProjects(colors, view.ctx));
   assert.match(projText, /Projects/);
   assert.match(projText, /cupc/);
   assert.match(projText, /atoms-skill/);
@@ -323,7 +338,7 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   assert.doesNotMatch(projText, /mt-pty/);
 });
 
-test("Floating window chrome has separated host chip, Tendr-style T3 sidebar, and Esc closes cleanly", async () => {
+test("Floating window chrome names its host, Tendr-style T3 sidebar, and Esc closes cleanly", async () => {
   const closed = [];
   const { view } = await panel({ role: "panel", overlay: "ov-ss" }, {
     closeOverlay: (id) => closed.push(id),
@@ -351,11 +366,11 @@ test("Floating window chrome has separated host chip, Tendr-style T3 sidebar, an
 
   const root = view.render({ spawn: () => {}, notify: () => {} });
   const text = label(root);
-  assert.match(text, /SKILLSHARE/);
+  assert.match(text, /Skills/);
   assert.match(text, /Overview Global Projects Library Machines/);
   assert.match(text, /Detected in T3/);
   assert.match(text, /herdr-mods/);
-  assert.ok(flatten(root).find((n) => n.id === "skillshare-host"), "header has separated host chip");
+  assert.ok(flatten(root).find((n) => n.id === "skillshare-host"), "header names its host");
   assert.ok(flatten(root).find((n) => n.id === "skillshare-refresh"), "header has refresh button");
   assert.ok(flatten(root).find((n) => n.id === "skillshare-close"), "header has close button");
 
@@ -388,7 +403,7 @@ test("Removing a skill optimistically updates state and transfers hover to the n
   view.hoveredRow = "p:cupc:global:skills:alpha";
   const queued = [];
   view.enqueueOrRun = (req) => { view.applyOptimistic(req); queued.push(req); };
-  const tree = view.renderProjects({}, view.ctx);
+  const tree = view.renderProjects(colors, view.ctx);
   const rmBtn = flatten(tree).find((n) => n.id === "rm-p:cupc:global:skills:alpha");
   assert.ok(rmBtn, "hovering alpha reveals remove button");
   rmBtn.click({}, { stop_propagation: () => {}, notify: () => {} });

@@ -1,8 +1,6 @@
 // @ts-check
 // "Open in <editor>" for the pane header, Files and SFTP. The app is chosen only in Settings → Tendr;
 // files with atoms open in OVITO, with the chosen app as the other choice.
-import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
 import {
   theme, window, focused, spaces, exec,
   notify, closeOverlay,
@@ -11,6 +9,7 @@ import { baseName } from "./hosts.js";
 import { openInOvito, ovitoReads } from "./ovito.js";
 import { openPointerPopup } from "./popup.js";
 import { chosenEditor } from "./prefs.js";
+import { iconButton, menu, menuHeight, menuRow, stop } from "./ui.js";
 
 export const ICON = {
   vscode: "mods/tendr/icons/vscode.svg",
@@ -119,7 +118,7 @@ export function openEditorMenu({ path, machine, isDir }, event) {
   openPointerPopup({
     mod: "tendr",
     width: 192,
-    height: hasOvitoRow({ path, isDir }) ? 80 : 46,
+    height: menuHeight(hasOvitoRow({ path, isDir }) ? 2 : 1),
     props: { view: "launcher-menu", path, machine, isDir },
   }, event);
 }
@@ -131,71 +130,43 @@ export const hasOvitoRow = ({ path, isDir = false }) => !isDir && ovitoReads(bas
 export function openFileButton(t, { host, path, name }) {
   const editor = chosenEditor();
   const ovito = hasOvitoRow({ path });
-  return div()
-    .id("preview-open-editor")
-    .size(24).flex_none().flex().items_center().justify_center()
-    .rounded(5).text_color(t.muted).cursor_pointer()
-    .tooltip(ovito ? `Open in OVITO (right-click: ${editorMenuLabel(editor)})` : editorMenuLabel(editor))
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .when(ovito, (el) => el.on_mouse_down("right", (e, cx) => {
-      cx.stop_propagation();
-      openEditorMenu({ path, machine: host, isDir: false }, e);
-    }))
-    .on_click((_e, cx) => {
-      cx.stop_propagation();
-      cx.spawn(async () => {
-        if (ovito) await openInOvito({ host, path, name });
-        else await openExternalTarget(editor, { path, machine: host, isDir: false });
-      });
-    })
-    .child(svg(ICON[ovito ? "ovito" : editor]).size(14));
+  const tip = ovito ? `Open in OVITO (right-click: ${editorMenuLabel(editor)})` : editorMenuLabel(editor);
+  return iconButton(t, "preview-open-editor", ICON[ovito ? "ovito" : editor], tip, (cx) => {
+    cx.spawn(async () => {
+      if (ovito) await openInOvito({ host, path, name });
+      else await openExternalTarget(editor, { path, machine: host, isDir: false });
+    });
+  }, { size: 24 }).when(ovito, (el) => el.on_mouse_down("right", (e, cx) => {
+    stop(e, cx);
+    openEditorMenu({ path, machine: host, isDir: false }, e);
+  }));
 }
 
 /** One "Open in <chosen app>" menu row for a file or folder; it closes its menu. */
-export function editorMenuRow(t, { path, machine = null, isDir = false, ...look }) {
+export function editorMenuRow(t, { path, machine = null, isDir = false, id, overlay }) {
   const action = chosenEditor();
-  return appRow(t, action, editorMenuLabel(action), () => { void openExternalTarget(action, { path, machine, isDir }); }, look);
+  return appRow(t, action, editorMenuLabel(action), () => { void openExternalTarget(action, { path, machine, isDir }); }, id, overlay);
 }
 
 /** For the files `hasOvitoRow` is true of. It goes first, as the app they open in by default. */
-export function ovitoMenuRow(t, { path, machine = null, ...look }) {
-  return appRow(t, "ovito", "Open in OVITO", () => { void openInOvito({ host: machine, path }); }, look);
+export function ovitoMenuRow(t, { path, machine = null, id, overlay }) {
+  return appRow(t, "ovito", "Open in OVITO", () => { void openInOvito({ host: machine, path }); }, id, overlay);
 }
 
-/** @param {any} t @param {string} icon @param {string} label @param {() => void} open @param {any} look */
-function appRow(t, icon, label, open, { id, overlay, height = 34, iconSize = 17, gap = 10, rounded = 7 }) {
-  return h_flex().id(id).h(height).gap(gap).px(10)
-    .items_center().rounded(rounded)
-    .text_color(t.foreground).cursor_pointer()
-    .hover((s) => s.bg(t.hover))
-    .on_click(() => {
-      open();
-      closeOverlay(overlay);
-    })
-    .child(svg(ICON[icon]).size(iconSize).flex_none())
-    .child(div().text_size(12.5).child(label));
-}
+/** @param {any} t @param {string} app @param {string} label @param {() => void} open @param {string} id @param {string} overlay */
+const appRow = (t, app, label, open, id, overlay) => menuRow(t, id, label, () => { open(); closeOverlay(overlay); }, { icon: ICON[app] });
 
 export function launcherButton(t, pane) {
   const action = chosenEditor();
-  return div().id(pane ? `tendr-launcher-${pane.pane}` : "tendr-launcher-button")
-    .p(3).rounded(4).flex_none()
-    .flex().items_center().justify_center()
-    .text_color(t.dim).cursor_pointer()
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_mouse_down("left", (_e, context) => context.stop_propagation())
-    .on_click((_e, context) => {
-      context.stop_propagation();
-      // Async work belongs to a Herdr-managed task, not the UI render cycle.
-      context.spawn(async () => { await openProject(action, pane); });
-    })
-    .child(svg(ICON[action]).size(14));
+  // Async work belongs to a Herdr-managed task, not the UI render cycle.
+  return iconButton(t, `tendr-launcher-${pane.pane}`, ICON[action], null, (cx) => { cx.spawn(async () => { await openProject(action, pane); }); },
+    { size: 20, color: t.dim });
 }
 
 export function renderLauncherMenu(p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-  return v_flex().id("tendr-launcher-menu").w_full().p(5).bg(t.popover)
-    .when(hasOvitoRow(p), (el) => el.child(ovitoMenuRow(t, { ...p, id: "launcher-ovito" })))
-    .child(editorMenuRow(t, { ...p, id: "launcher-open" }));
+  return menu(t, "tendr-launcher-menu", [
+    ...(hasOvitoRow(p) ? [ovitoMenuRow(t, { ...p, id: "launcher-ovito" })] : []),
+    editorMenuRow(t, { ...p, id: "launcher-open" }),
+  ]);
 }

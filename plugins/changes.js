@@ -2,12 +2,13 @@
 // Herdr's Changes in two parts: the list with the commit box (sidebar) and the diff (viewer).
 // Reading git, watching the folder and committing stay Herdr's; only what is drawn is here.
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Input, Scrollbar, v_virtual_list } from "gpui-base";
+import { h_flex, v_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { settings, spaces } from "herdr";
 // @ts-ignore build.rs puts defaults/mods/changes/main.js here
 import HerdrChanges from "./herdr-changes.js";
 import { folderLine } from "./lib/folder.js";
 import { isOpened, open, opened, toggleOpened } from "./lib/opened.js";
+import { TEXT, button, field, row } from "./lib/ui.js";
 
 /** Made with `new`, which also runs Herdr's init(). A part reads git only while `shown`. `path` is the file whose diff it loads. */
 class Part extends /** @type {any} */ (HerdrChanges) {
@@ -31,7 +32,7 @@ class Part extends /** @type {any} */ (HerdrChanges) {
   counts(t, count) {
     return [[count?.add, "+", t.ansi2], [count?.del, "−", t.ansi1]]
       .filter(([n]) => n > 0)
-      .map(([n, sign, color]) => div().flex_none().text_size(11).text_color(color).child(`${sign}${n}`));
+      .map(([n, sign, color]) => div().flex_none().text_size(TEXT.tiny).text_color(color).child(`${sign}${n}`));
   }
 }
 
@@ -62,34 +63,25 @@ export class ChangesList extends Part {
         .children(this.counts(t, total)))
       .child(v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
         .children(files.map((file) => this.row(t, file)))
-        .when(!files.length, (el) => el.child(div().px(8).py(4).text_size(12).text_color(t.dim).child(empty)))
-        .when(this.limited, (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files"))))
-      .when(Boolean(this.note), (el) => el.child(div().px(8).pt(4).text_size(11).text_color(t.ansi1).child(this.note)))
+        .when(!files.length, (el) => el.child(div().px(8).py(4).text_size(TEXT.small).text_color(t.dim).child(empty)))
+        .when(this.limited, (el) => el.child(div().px(8).py(4).text_size(TEXT.tiny).text_color(t.dim).child("Showing the first 1,000 changed files"))))
+      .when(Boolean(this.note), (el) => el.child(div().px(8).pt(4).text_size(TEXT.tiny).text_color(t.ansi1).child(this.note)))
       .when(files.length > 0, (el) => el.child(h_flex().flex_none().py(6).gap(6)
-        .child(div().id("commit-message").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7)
-          .border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
-          .on_mouse_down("left", (_e, context) => context.stop_propagation())
-          .child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
-        .child(div().id("commit").h(28).px(10).flex_none().flex().items_center().rounded(7).text_size(12)
-          .bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim)
-          .when(enabled, (button) => button.cursor_pointer())
-          .on_click((_e, context) => this.commit(context))
-          .child(this.busy ? "Committing…" : "Commit"))));
+        .child(field(t, "commit-message", this.input, { on: this.typing }).flex_1())
+        .child(button(t, "commit", this.busy ? "Committing…" : "Commit", (context) => this.commit(context), { kind: "primary", disabled: !enabled }))));
   }
 
   row(t, file) {
     const cut = file.path.lastIndexOf("/") + 1;
     const item = /** @type {const} */ ({ kind: "diff", host: this.on ?? null, path: file.path });
     const color = file.status === "A" ? t.ansi2 : file.status === "M" ? t.ansi3 : t.ansi1;
-    return h_flex().id(`change-${file.path}`).w_full().h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer()
-      .when(isOpened(item), (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+    return row(t, `change-${file.path}`, isOpened(item)).w_full()
       .tooltip(file.path)
       .on_click(() => toggleOpened(item))
-      .child(div().w(12).flex_none().text_size(11).text_color(color).child(file.status))
+      .child(div().w(12).flex_none().text_size(TEXT.tiny).text_color(color).child(file.status))
       .child(h_flex().flex_1().min_w(0).gap(6)
         .child(div().min_w(0).truncate().child(file.path.slice(cut)))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(file.path.slice(0, cut))))
+        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.tiny).text_color(t.dim).child(file.path.slice(0, cut))))
       .children(this.counts(t, file));
   }
 }
@@ -124,7 +116,7 @@ export class Diff extends Part {
     const rowHeight = Math.ceil(size * 1.8);
     const width = this.longest * size * 0.64 + this.gutter(size) + 20;
     const empty = this.error || (this.loading ? "Loading changes…" : this.file() ? "" : "No changes in this file");
-    if (empty && !this.rows.length) return div().p(14).text_size(12.5).text_color(t.dim).child(empty);
+    if (empty && !this.rows.length) return div().p(14).text_size(TEXT.small).text_color(t.dim).child(empty);
     return div().flex_1().min_h(0).relative().font_family(font_family ?? "JetBrains Mono").text_size(size)
       .child(div().id("diff-x").size_full().overflow_x_scrollbar()
         .child(div().w_full().min_w(Math.max(300, width)).h_full()

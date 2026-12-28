@@ -5,6 +5,7 @@
 // - Scroll tracking self-calibrates against GPUI's prepaint element bounds on every wheel event so it never drifts.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { TEXT, floating, iconButton } from "../lib/ui.js";
 
 export const MINIMAP_BASE_WIDTH = 10;
 export const MINIMAP_PEAK_WIDTH = 26;
@@ -210,21 +211,9 @@ export function renderChatMinimap(opts) {
     .items_end()
     .py(12)
     .when(canLoadOlder, (el) => el.child(
-      h_flex()
-        .id("chat-load-older")
-        .w(20)
-        .h(20)
+      iconButton(t, "chat-load-older", "mods/tendr/icons/arrow-up.svg", null, (ctxCx) => onLoadOlder(ctxCx), { size: 20, color: t.dim })
         .mb(4)
-        .rounded(5)
-        .items_center()
-        .justify_center()
-        .text_size(11)
-        .text_color(hoveredNavIdx === "load-older" ? t.foreground : t.dim)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .cursor_pointer()
-        .on_hover((hovered, ctxCx) => onHover("load-older", hovered, ctxCx))
-        .on_click((_e, ctxCx) => onLoadOlder(ctxCx))
-        .child("⤒"),
+        .on_hover((hovered, ctxCx) => onHover("load-older", hovered, ctxCx)),
     ))
     .children(visibleNav.map((entry, idx) => {
       const inView = visibleTurnSet.has(entry.id);
@@ -249,7 +238,7 @@ export function renderChatMinimap(opts) {
           div()
             .w(tickW)
             .h(2)
-            .rounded(2)
+            .rounded_full()
             .opacity(tickOpacity)
             .bg(tickColor),
         );
@@ -264,21 +253,11 @@ export function renderChatMinimap(opts) {
       .bottom_0()
       .justify_center()
       .child(
-        v_flex()
-          .id("chat-nav-preview")
-          .w(320)
-          .px(14)
-          .py(12)
-          .gap(5)
-          .rounded(14)
-          .bg(t.popover)
-          .border(1)
-          .border_color(t.border)
-          .shadow_xl()
+        floating(t, v_flex().id("chat-nav-preview").w(320).px(14).py(12).gap(5))
           .child(
             div()
               .id("chat-nav-preview-title")
-              .text_size(13)
+              .text_size(TEXT.body)
               .font_semibold()
               .text_color(t.foreground)
               .child(hoveredEntry.title || "Conversation turn"),
@@ -286,7 +265,7 @@ export function renderChatMinimap(opts) {
           .when(Boolean(hoveredEntry.snippet), (el) => el.child(
             div()
               .id("chat-nav-preview-snippet")
-              .text_size(12)
+              .text_size(TEXT.small)
               .text_color(t.muted)
               .child(hoveredEntry.snippet),
           )),

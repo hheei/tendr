@@ -5,6 +5,7 @@ import { h_flex } from "gpui-base";
 import { keys, run, spaces, theme, window } from "herdr";
 import { shortPath, terminalFolder } from "./lib/folder.js";
 import { openPointerPopup } from "./lib/popup.js";
+import { TEXT, button } from "./lib/ui.js";
 
 function formatPaletteHint() {
   const mac = window()?.platform === "macos";
@@ -26,8 +27,7 @@ export function renderFooter() {
   const space = spaces().find((s) => s.active);
   const machine = space?.machine ?? null;
   const label = machine ?? "This computer";
-  const stop = (_e, cx) => cx.stop_propagation();
-  const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
+  const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(12).flex_none();
   const openMachines = () => openPointerPopup({
     mod: "sheet-side",
     width: 220,
@@ -37,36 +37,16 @@ export function renderFooter() {
   return h_flex()
     .id("tendr-footer")
     .size_full().px(6).gap(14).items_center()
-    .text_size(11.8).text_color(t.muted)
-    .child(
-      h_flex()
-        .id("sheet-machines")
-        .h(22).px(7).gap(6).flex_none().items_center().rounded(6)
-        .text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .cursor_pointer()
-        .tooltip("Switch or manage machines")
-        .on_mouse_down("left", stop)
-        .on_click(openMachines)
-        .child(icon(machine ? "server" : "monitor", 13))
-        .child(div().max_w(160).truncate().child(label))
-        .child(icon("chevron-down", 11)),
-    )
+    .text_size(TEXT.small).text_color(t.muted)
+    .child(button(t, "sheet-machines", div().max_w(160).truncate().child(label), openMachines, {
+      kind: "quiet", small: true, icon: `mods/workspace-chrome/${machine ? "server" : "monitor"}.svg`,
+    }).tooltip("Switch or manage machines").child(icon("chevron-down")))
     .child(div().max_w(320).min_w(0).truncate().child(shortPath(terminalFolder().cwd)))
     .when(Boolean(space?.branch), (el) => el.child(
       h_flex().gap(5).flex_none().items_center()
-        .child(icon("branch", 12.5))
+        .child(icon("branch"))
         .child(div().max_w(150).truncate().child(space.branch)),
     ))
     .child(div().flex_1())
-    .child(
-      div()
-        .id("palette")
-        .h(22).px(7).flex_none().flex().items_center().rounded(6)
-        .text_color(t.dim).cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", stop)
-        .on_click(() => run("app.palette"))
-        .child(formatPaletteHint()),
-    );
+    .child(button(t, "palette", formatPaletteHint(), () => run("app.palette"), { kind: "quiet", small: true, color: t.dim }));
 }

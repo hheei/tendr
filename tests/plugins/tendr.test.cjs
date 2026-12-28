@@ -276,6 +276,7 @@ const box = {
 };
 
 const bundle = [
+  "lib/ui.js",
   "lib/prefs.js",
   "lib/popup.js",
   "lib/hosts.js",
@@ -338,7 +339,7 @@ const View = class { constructor(props) { this.init(props, newViewCx); } };
 ${stripImportsExports(path.join(root, `defaults/mods/${name.toLowerCase()}/main.js`))}
 return ${name}; })();\n`).join("");
 
-vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -419,10 +420,9 @@ async function main() {
   state.panes.pop();
   unhovered.handlers.on_hover(true, cx);
   const header = paneMod.render(cx);
-  const launcherIdx = header.kids.findIndex((k) => k?.nodeId === "tendr-launcher-p1");
-  const splitIdx = header.kids.findIndex((k) => k?.nodeId === "ph-r-p1");
-  assert.ok(launcherIdx >= 0 && splitIdx > launcherIdx, "launcher sits to the left of split/zoom/close buttons");
-  let button = header.kids[launcherIdx];
+  const [first, second] = header.kids.at(-1).kids;
+  assert.deepEqual([first.nodeId, second.nodeId], ["tendr-launcher-p1", "ph-r-p1"], "launcher sits to the left of split/zoom/close buttons");
+  let button = first;
   assert.equal(button.kids[0].icon, "mods/tendr/icons/vscode.svg");
   button.handlers.on_click(null, cx);
   await drain();
@@ -1309,6 +1309,10 @@ async function main() {
     assert.deepEqual(plain(viewer.diff.rows.map((row) => row.kind + row.text)), ["@@@ -1,2 +1,3 @@", " one", "-two", "+2", "+3"]);
     const { changes } = filesMod;
     changes.message = "fix";
+    for (let i = 0; i < 4; i++) { // reads git again when that is due, and nothing is committed meanwhile
+      at("sidebar", filesMod);
+      await drain();
+    }
     calls.length = 0;
     findById(at("sidebar", filesMod), "commit").handlers.on_click(null, cx);
     await drain();
@@ -1534,11 +1538,9 @@ async function main() {
       `${path.relative(root, jsFile)} must not hardcode at:"pointer"; forward the mouse event to openPointerPopup()`);
   }
 
-  // 6. Chat View demo: color alpha safety, hc mux + remote SSH bridge, reducer, tool grouping, clean UI
+  // 6. Chat View demo: hc mux + remote SSH bridge, reducer, tool grouping, clean UI
   const chatApi = box.chatApi;
-  assert.equal(chatApi.chatAlpha("#ffffff18", "66"), "#ffffff66", "strips existing alpha before appending new alpha");
-  assert.equal(chatApi.chatAlpha("#abc", "22"), "#aabbcc22", "expands 3-digit hex before appending alpha");
-  assert.equal(chatApi.chatAlpha("#0099ff", "1e"), "#0099ff1e");
+  assert.equal(chatApi.tint("#ffffff18", "66"), "#ffffff66", "the new share takes the place of the old");
   assert.equal(chatApi.stripMachinePrefix("judy/t7", "judy"), "t7");
   assert.equal(chatApi.hostBridgePrefix("chlo@judy.lan"), "/hosts/chlo%40judy.lan");
   assert.equal(chatApi.hostBridgePrefix(null), "");

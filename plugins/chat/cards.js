@@ -1,9 +1,10 @@
 // @ts-check
 // Flat, low-noise Chat message & action components (no nested box-in-box clutter).
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView, Input } from "gpui-base";
+import { v_flex, h_flex, TextView } from "gpui-base";
 import { getAgentCapabilities } from "./backend.js";
 import { openChatMessageMenuOverlay } from "./overlays.js";
+import { RADIUS, TEXT, button, dot, field, iconButton, spinner, stop, tint } from "../lib/ui.js";
 import {
   extractTaskChecklist,
   extractToolDiff,
@@ -18,85 +19,11 @@ import {
 
 /** @typedef {Record<string, import("gpui-kit").Color>} ChatTheme */
 
-const CARD_STOP = (_e, cx) => cx.stop_propagation();
-
-/**
- * Safely apply a 2-digit hex alpha suffix to any `#rgb`, `#rrggbb`, or `#rrggbbaa` color.
- * @param {import("gpui-kit").Color} hex
- * @param {string} alpha
- * @returns {import("gpui-kit").Color}
- */
-export function chatAlpha(hex, alpha) {
-  const s = String(hex || "#888888").trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(s)) return /** @type {import("gpui-kit").Color} */ (`${s}${alpha}`);
-  if (/^#[0-9a-fA-F]{8}$/.test(s)) return /** @type {import("gpui-kit").Color} */ (`${s.slice(0, 7)}${alpha}`);
-  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
-    return /** @type {import("gpui-kit").Color} */ (`#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}${alpha}`);
-  }
-  return /** @type {import("gpui-kit").Color} */ ("#88888833");
-}
-
-/** @param {ChatTheme} t @param {string} id @param {string} label @param {any} onClick @param {{ active?: boolean, tone?: import("gpui-kit").Color, solid?: boolean, ghost?: boolean, disabled?: boolean }} [opts] */
-export function chatPill(t, id, label, onClick, opts = {}) {
-  const bg = opts.solid && opts.tone
-    ? opts.tone
-    : opts.ghost
-      ? (opts.active ? t.selected : t.chrome)
-      : opts.tone
-        ? chatAlpha(opts.tone, "1c")
-        : (opts.active ? t.selected : t.raised);
-  const fg = opts.solid
-    ? (t.background ?? t.foreground)
-    : (opts.tone ?? (opts.active ? t.foreground : t.muted));
-  const el = div()
-    .id(id)
-    .px(8)
-    .py(3)
-    .rounded(6)
-    .flex_none()
-    .bg(bg)
-    .text_size(11.5)
-    .font_medium()
-    .text_color(fg)
-    .cursor_pointer()
-    .hover((s) => s.bg(opts.solid && opts.tone ? opts.tone : t.hover).text_color(opts.solid ? fg : t.foreground))
-    .on_mouse_down("left", CARD_STOP)
-    .on_click((e, cx) => {
-      cx.stop_propagation();
-      if (!opts.disabled) onClick(e, cx);
-    })
-    .child(label);
-  return opts.ghost ? el : el.border(1).border_color(opts.tone ? chatAlpha(opts.tone, "55") : t.border);
-}
-
-/** @param {ChatTheme} t @param {string} id @param {string} iconPath @param {string} tip @param {any} onClick */
-function chatIconBtn(t, id, iconPath, tip, onClick) {
-  return h_flex()
-    .id(id)
-    .size(24)
-    .rounded(6)
-    .flex_none()
-    .items_center()
-    .justify_center()
-    .text_color(t.dim)
-    .tooltip(tip)
-    .cursor_pointer()
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_mouse_down("left", CARD_STOP)
-    .on_click((e, cx) => {
-      cx.stop_propagation();
-      onClick(e, cx);
-    })
-    .child(svg(iconPath).size(13.5));
-}
-
 /** @param {ChatTheme} t @param {"running" | "error" | "done"} state */
-export function chatStatusDot(t, state) {
-  if (state === "running") {
-    return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
-  }
-  return div().size(6).rounded(3).flex_none().bg(state === "error" ? t.blocked : t.done);
-}
+export const chatStatusDot = (t, state) => state === "running" ? spinner(t.working) : dot(state === "error" ? t.blocked : t.done);
+
+/** Whether a card is open. */
+const fold = (t, open) => svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim);
 
 /**
  * Unwrap MCP / Pi tool content-block arrays (`[{ type: "text", text: "..." }]`) into readable text.
@@ -180,8 +107,8 @@ function renderToolBody(t, msg, actions) {
     .pt(6)
     .pl(13)
     .border_t(1)
-    .border_color(chatAlpha(t.border, "66"))
-    .on_mouse_down("left", CARD_STOP)
+    .border_color(tint(t.border, "66"))
+    .on_mouse_down("left", stop)
     .when(Boolean(cmdStr || codeStr), (el) => {
       const displaySnippet = cmdStr ? `$ ${cmdStr}` : String(codeStr).slice(0, 600);
       const copyPayload = String(cmdStr || codeStr);
@@ -195,27 +122,12 @@ function renderToolBody(t, msg, actions) {
             div()
               .flex_1()
               .min_w(0)
-              .text_size(11.5)
+              .text_size(TEXT.small)
               .text_color(t.muted)
               .child(selectableText(`tv-cmd-${msg.id}`, displaySnippet)),
           )
           .child(
-            div()
-              .id(`copy-cmd-${msg.id}`)
-              .flex_none()
-              .px(5)
-              .py(1)
-              .rounded(4)
-              .text_size(10.5)
-              .text_color(t.dim)
-              .cursor_pointer()
-              .hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .on_mouse_down("left", CARD_STOP)
-              .on_click((_e, cx) => {
-                cx.stop_propagation();
-                actions.onCopyText(copyPayload, cx);
-              })
-              .child("Copy"),
+            iconButton(t, `copy-cmd-${msg.id}`, "mods/tendr/icons/copy.svg", "Copy", (cx) => actions.onCopyText(copyPayload, cx), { size: 20, color: t.dim }),
           ),
       );
     })
@@ -224,14 +136,14 @@ function renderToolBody(t, msg, actions) {
         .w_full()
         .gap(1)
         .py(2)
-        .text_size(11.5)
+        .text_size(TEXT.small)
         .children(diff.map((line, idx) => h_flex()
           .id(`diff-${msg.id}-${idx}`)
           .px(6)
           .py(1)
           .gap(6)
-          .rounded(3)
-          .bg(line.kind === "add" ? chatAlpha(t.done, "18") : line.kind === "del" ? chatAlpha(t.blocked, "18") : t.surface)
+          .rounded(RADIUS.mark)
+          .bg(line.kind === "add" ? tint(t.done, "18") : line.kind === "del" ? tint(t.blocked, "18") : t.surface)
           .child(div().w(10).flex_none().text_color(line.kind === "add" ? t.done : line.kind === "del" ? t.blocked : t.dim)
             .child(line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "))
           .child(
@@ -245,7 +157,7 @@ function renderToolBody(t, msg, actions) {
     .when(showReadSummary, (el) => el.child(
       div()
         .w_full()
-        .text_size(11)
+        .text_size(TEXT.tiny)
         .text_color(t.dim)
         .child(selectableText(`tv-read-${msg.id}`, resultText.split("\n")[0].slice(0, 140))),
     ))
@@ -255,9 +167,9 @@ function renderToolBody(t, msg, actions) {
         .w_full()
         .px(9)
         .py(6)
-        .rounded(6)
+        .rounded(RADIUS.control)
         .bg(t.background)
-        .text_size(11)
+        .text_size(TEXT.tiny)
         .text_color(state === "error" ? t.blocked : t.muted)
         .child(selectableText(`tv-out-${msg.id}`, resultText.slice(0, 1200))),
     ));
@@ -308,11 +220,11 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .max_w("82%")
           .px(12)
           .py(8)
-          .rounded(12)
-          .bg(isShellCmd ? t.chrome : t.raised)
+          .rounded(RADIUS.card)
+          .bg(t.raised)
           .when(isSending, (el) => el.opacity(0.72))
           .when(ctx.isHighlighted, (el) => el.border(1).border_color(t.accent))
-          .text_size(13)
+          .text_size(TEXT.body)
           .text_color(t.foreground)
           .on_mouse_down("right", (e, cx) => {
             cx.stop_propagation();
@@ -331,21 +243,21 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .gap(4)
           .items_center()
           .justify_end()
-          .text_size(11)
+          .text_size(TEXT.tiny)
           .text_color(t.dim)
           .when(isSending, (row) => row.child("Sending…"))
           .when(!isSending && Boolean(timeLabel), (row) => row.child(div().mr(2).child(timeLabel)))
           .when(!item.localEcho, (row) => row
-            .child(chatIconBtn(t, `copy-u-${item.id}`, "mods/tendr/icons/copy.svg", "Copy prompt", (_e, cx) => ctx.onCopyText(body, cx)))
-            .child(chatIconBtn(t, `link-u-${item.id}`, "mods/tendr/icons/link.svg", "Copy prompt link", (_e, cx) => {
+            .child(iconButton(t, `copy-u-${item.id}`, "mods/tendr/icons/copy.svg", "Copy prompt", (cx) => ctx.onCopyText(body, cx), { size: 24, color: t.dim }))
+            .child(iconButton(t, `link-u-${item.id}`, "mods/tendr/icons/link.svg", "Copy prompt link", (cx) => {
               const ref = ctx.sessionRef ? `${ctx.sessionRef}#${item.id}` : item.id;
               ctx.onCopyText(ref, cx);
-            })))
+            }, { size: 24, color: t.dim })))
           .when(!item.localEcho && ctx.caps.rewind && !st.activeSubagentId, (row) => row.child(
-            chatIconBtn(t, `rewind-u-${item.id}`, "mods/tendr/icons/refresh.svg", "Rewind to here", (_e, cx) => {
+            iconButton(t, `rewind-u-${item.id}`, "mods/tendr/icons/refresh.svg", "Rewind to here", (cx) => {
               st.rewindPromptId = rewindOpen ? null : item.id;
               cx.notify();
-            }),
+            }, { size: 24, color: t.dim, on: rewindOpen }),
           )),
       )
       .when(rewindOpen, (el) => el.child(
@@ -353,14 +265,14 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .id(`rewind-confirm-${item.id}`)
           .px(8)
           .py(4)
-          .rounded(6)
+          .rounded(RADIUS.control)
           .bg(t.surface)
           .gap(8)
           .items_center()
-          .child(div().text_size(11).text_color(t.muted).child("Rewind:"))
-          .child(chatPill(t, `rw-conv-${item.id}`, "Conversation", (_e, cx) => ctx.onRewind(item, "conversation", cx)))
-          .child(chatPill(t, `rw-code-${item.id}`, "Code & chat", (_e, cx) => ctx.onRewind(item, "code-and-conversation", cx), { tone: t.blocked }))
-          .child(div().id(`rw-cancel-${item.id}`).text_size(11).text_color(t.dim).cursor_pointer().on_click((_e, cx) => { st.rewindPromptId = null; cx.notify(); }).child("Cancel")),
+          .child(div().text_size(TEXT.tiny).text_color(t.muted).child("Rewind:"))
+          .child(button(t, `rw-conv-${item.id}`, "Conversation", (cx) => ctx.onRewind(item, "conversation", cx), { small: true }))
+          .child(button(t, `rw-code-${item.id}`, "Code & chat", (cx) => ctx.onRewind(item, "code-and-conversation", cx), { small: true, color: t.blocked }))
+          .child(button(t, `rw-cancel-${item.id}`, "Cancel", (cx) => { st.rewindPromptId = null; cx.notify(); }, { kind: "quiet", small: true })),
       ));
   }
 
@@ -396,7 +308,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
               .gap(6)
               .items_center()
               .cursor_pointer()
-              .text_size(11.5)
+              .text_size(TEXT.small)
               .text_color(t.dim)
               .hover((s) => s.text_color(t.muted))
               .on_click(toggleCard(thinkKey, ctx.expandThinking))
@@ -410,9 +322,9 @@ export function renderChatFeedItem(view, t, item, ctx) {
             div()
               .id(`think-body-${item.id}`)
               .w_full()
-              .text_size(11.5)
+              .text_size(TEXT.small)
               .text_color(t.muted)
-              .on_mouse_down("left", CARD_STOP)
+              .on_mouse_down("left", stop)
               .child(TextView.markdown(`md-think-${item.id}`, thinkingText).selectable(true)),
           )),
       ))
@@ -424,7 +336,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
             div()
               .id(`msg-reply-${item.id}`)
               .w_full()
-              .text_size(13)
+              .text_size(TEXT.body)
               .text_color(t.foreground)
               .on_mouse_down("right", (e, cx) => {
                 cx.stop_propagation();
@@ -437,10 +349,10 @@ export function renderChatFeedItem(view, t, item, ctx) {
               .id(`msg-actions-${item.id}`)
               .gap(4)
               .items_center()
-              .text_size(11)
+              .text_size(TEXT.tiny)
               .text_color(t.dim)
-              .child(chatIconBtn(t, `copy-a-${item.id}`, "mods/tendr/icons/copy.svg", "Copy response", (_e, cx) => ctx.onCopyText(replyText, cx)))
-              .child(chatIconBtn(t, `reply-a-${item.id}`, "mods/tendr/icons/reply.svg", "Reply to this response", (_e, cx) => ctx.onReplyText(replyText, cx)))
+              .child(iconButton(t, `copy-a-${item.id}`, "mods/tendr/icons/copy.svg", "Copy response", (cx) => ctx.onCopyText(replyText, cx), { size: 24, color: t.dim }))
+              .child(iconButton(t, `reply-a-${item.id}`, "mods/tendr/icons/reply.svg", "Reply to this response", (cx) => ctx.onReplyText(replyText, cx), { size: 24, color: t.dim }))
               .when(Boolean(formatShortTime(item.createdAt)), (row) => row.child(
                 div().ml(4).child(formatShortTime(item.createdAt)),
               )),
@@ -467,8 +379,8 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .items_center()
           .cursor_pointer()
           .on_click(toggleCard(item.id, true))
-          .child(div().text_size(11.5).font_medium().text_color(t.muted).child(`Tasks · ${doneCount}/${entries.length}`))
-          .child(div().text_size(10.5).text_color(t.dim).child(open ? "▾" : "▸")),
+          .child(div().text_size(TEXT.small).font_medium().text_color(t.muted).child(`Tasks · ${doneCount}/${entries.length}`))
+          .child(fold(t, open)),
       )
       .when(open && entries.length > 0, (el) => el.child(
         v_flex()
@@ -480,7 +392,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
               .id(`task-${item.id}-${idx}`)
               .gap(7)
               .items_center()
-              .text_size(12)
+              .text_size(TEXT.small)
               .child(div().w(13).flex_none().text_color(color).child(mark))
               .child(div().flex_1().text_color(entry.status === "completed" ? t.dim : t.foreground)
                 .child(entry.status === "skipped" ? `${entry.label} (skipped)` : entry.label));
@@ -501,10 +413,10 @@ export function renderChatFeedItem(view, t, item, ctx) {
       .w_full()
       .px(10)
       .py(7)
-      .rounded(8)
+      .rounded(RADIUS.card)
       .bg(t.surface)
       .border(1)
-      .border_color(ctx.isHighlighted ? t.accent : (item.state === "error" ? chatAlpha(t.blocked, "66") : t.border))
+      .border_color(ctx.isHighlighted ? t.accent : (item.state === "error" ? tint(t.blocked, "66") : t.border))
       .gap(6)
       .child(
         h_flex()
@@ -514,12 +426,12 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .cursor_pointer()
           .on_click(toggleCard(item.id, defaultOpen))
           .child(chatStatusDot(t, item.state))
-          .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(label))
-          .child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(preview))
+          .child(div().text_size(TEXT.small).font_medium().text_color(t.foreground).child(label))
+          .child(div().flex_1().truncate().text_size(TEXT.tiny).text_color(t.dim).child(preview))
           .when(hasDiffStats, (row) => row
-            .child(div().text_size(10.5).text_color(t.done).child(`+${item.additions}`))
-            .child(div().text_size(10.5).text_color(t.blocked).child(`-${item.deletions}`)))
-          .child(div().text_size(10.5).text_color(t.dim).child(open ? "▾" : "▸")),
+            .child(div().text_size(TEXT.tiny).text_color(t.done).child(`+${item.additions}`))
+            .child(div().text_size(TEXT.tiny).text_color(t.blocked).child(`-${item.deletions}`)))
+          .child(fold(t, open)),
       )
       .when(open, (el) => el.child(
         v_flex()
@@ -527,7 +439,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .pt(6)
           .border_t(1)
           .border_color(t.border)
-          .on_mouse_down("left", CARD_STOP)
+          .on_mouse_down("left", stop)
           .children(item.calls.map((call) => v_flex()
             .id(`sub-${call.id}`)
             .gap(3)
@@ -535,7 +447,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
               h_flex()
                 .gap(7)
                 .items_center()
-                .text_size(11.5)
+                .text_size(TEXT.small)
                 .child(chatStatusDot(t, toolStateOf(call)))
                 .child(div().flex_none().font_medium().text_color(t.muted).child(toolNameOf(call)))
                 .child(div().flex_1().min_w(0).text_color(t.foreground).child(selectableText(`tv-sub-${call.id}`, toolTargetSummary(call)))),
@@ -553,10 +465,10 @@ export function renderChatFeedItem(view, t, item, ctx) {
       .w_full()
       .px(10)
       .py(6)
-      .rounded(8)
+      .rounded(RADIUS.card)
       .bg(t.surface)
       .border(1)
-      .border_color(ctx.isHighlighted ? t.accent : (state === "error" ? chatAlpha(t.blocked, "66") : t.border))
+      .border_color(ctx.isHighlighted ? t.accent : (state === "error" ? tint(t.blocked, "66") : t.border))
       .gap(5)
       .child(
         h_flex()
@@ -566,9 +478,9 @@ export function renderChatFeedItem(view, t, item, ctx) {
           .cursor_pointer()
           .on_click(toggleCard(item.id, defaultOpen))
           .child(chatStatusDot(t, state))
-          .child(div().text_size(11.5).font_medium().text_color(t.muted).child(toolNameOf(item)))
-          .child(div().flex_1().truncate().text_size(11.5).text_color(t.foreground).child(toolTargetSummary(item)))
-          .child(div().text_size(10.5).text_color(t.dim).child(open ? "▾" : "▸")),
+          .child(div().text_size(TEXT.small).font_medium().text_color(t.muted).child(toolNameOf(item)))
+          .child(div().flex_1().truncate().text_size(TEXT.small).text_color(t.foreground).child(toolTargetSummary(item)))
+          .child(fold(t, open)),
       )
       .when(open, (el) => el.child(renderToolBody(t, item, { onCopyText: ctx.onCopyText })));
   }
@@ -581,7 +493,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
       .py(2)
       .border_l(2)
       .border_color(t.accent)
-      .text_size(11.5)
+      .text_size(TEXT.small)
       .text_color(t.muted)
       .child(summary);
   }
@@ -600,7 +512,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
       .gap(10)
       .items_center()
       .child(div().flex_1().h(1).bg(t.border))
-      .child(div().text_size(10.5).text_color(t.dim).child(label))
+      .child(div().text_size(TEXT.tiny).text_color(t.dim).child(label))
       .child(div().flex_1().h(1).bg(t.border));
   }
 
@@ -611,7 +523,7 @@ export function renderChatFeedItem(view, t, item, ctx) {
     if (item.recap) parts.push(item.recap);
     return div()
       .id(`msg-${item.id}`)
-      .text_size(10.5)
+      .text_size(TEXT.tiny)
       .text_color(t.dim)
       .child(parts.join(" · ") || "Turn completed");
   }
@@ -653,26 +565,27 @@ export function renderChatActionDock(view, t, session, status, handlers) {
         .w_full()
         .px(10)
         .py(6)
-        .rounded(7)
-        .bg(chatAlpha(t.blocked, "18"))
+        .rounded(RADIUS.control)
+        .bg(tint(t.blocked, "18"))
         .gap(8)
         .items_center()
-        .child(div().flex_1().text_size(11.5).text_color(t.blocked).child(st.actionError))
-        .child(div().id("chat-err-dismiss").text_size(11).text_color(t.dim).cursor_pointer().on_click((_e, cx) => { st.actionError = null; cx.notify(); }).child("Dismiss")),
+        .child(div().flex_1().text_size(TEXT.small).text_color(t.blocked).child(st.actionError))
+        .child(iconButton(t, "chat-err-dismiss", "mods/pane/close.svg", "Dismiss", (cx) => { st.actionError = null; cx.notify(); }, { size: 20 })),
     ))
     .when(Boolean(isWorking || st.interrupting), (el) => el.child(
       h_flex()
         .id("chat-working-row")
         .px(10)
         .py(6)
-        .rounded(8)
+        .rounded(RADIUS.card)
         .bg(t.surface)
         .gap(8)
         .items_center()
-        .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900))
-        .child(div().flex_1().truncate().text_size(12).text_color(t.muted).child(workingLine))
-        .child(chatPill(t, "chat-stop-btn", st.interrupting ? "Interrupting…" : "Stop", (_e, cx) => handlers.onStop(cx), {
-          tone: t.blocked,
+        .child(spinner(t.working))
+        .child(div().flex_1().truncate().text_size(TEXT.small).text_color(t.muted).child(workingLine))
+        .child(button(t, "chat-stop-btn", st.interrupting ? "Interrupting…" : "Stop", (cx) => handlers.onStop(cx), {
+          small: true,
+          color: t.blocked,
           disabled: st.actionBusy || st.interrupting,
         })),
     ))
@@ -681,7 +594,7 @@ export function renderChatActionDock(view, t, session, status, handlers) {
         .id("chat-approval-bar")
         .px(10)
         .py(7)
-        .rounded(8)
+        .rounded(RADIUS.card)
         .bg(t.surface)
         .border_l(2)
         .border_color(t.blocked)
@@ -693,13 +606,13 @@ export function renderChatActionDock(view, t, session, status, handlers) {
             .items_center()
             .cursor_pointer()
             .on_click((_e, cx) => { st.approvalExpanded = !st.approvalExpanded; cx.notify(); })
-            .child(div().text_size(11.5).font_semibold().text_color(t.blocked).child(approval.title || approval.toolName || "Approval"))
-            .child(div().flex_1().truncate().text_size(11.5).text_color(t.foreground).child(approval.message || ""))
+            .child(div().text_size(TEXT.small).font_semibold().text_color(t.blocked).child(approval.title || approval.toolName || "Approval"))
+            .child(div().flex_1().truncate().text_size(TEXT.small).text_color(t.foreground).child(approval.message || ""))
             .when(caps.approvals, (row) => row
-              .child(chatPill(t, "chat-approve-btn", "Approve", (_e, cx) => handlers.onApproval("approve", cx), { tone: t.done, solid: true, disabled: st.actionBusy }))
-              .child(chatPill(t, "chat-deny-btn", "Deny", (_e, cx) => handlers.onApproval("deny", cx), { tone: t.blocked, disabled: st.actionBusy })))
+              .child(button(t, "chat-approve-btn", "Approve", (cx) => handlers.onApproval("approve", cx), { kind: "primary", small: true, disabled: st.actionBusy }))
+              .child(button(t, "chat-deny-btn", "Deny", (cx) => handlers.onApproval("deny", cx), { small: true, color: t.blocked, disabled: st.actionBusy })))
             .when(!caps.approvals, (row) => row
-              .child(chatPill(t, "chat-approval-term", "Open Term", () => handlers.onSwitchTerminal()))),
+              .child(button(t, "chat-approval-term", "Open Term", () => handlers.onSwitchTerminal(), { small: true }))),
         )
         .when(Boolean(st.approvalExpanded), (el2) => el2.child(
           v_flex()
@@ -708,8 +621,8 @@ export function renderChatActionDock(view, t, session, status, handlers) {
             .border_t(1)
             .border_color(t.border)
             .gap(3)
-            .child(div().text_size(11.5).text_color(t.foreground).child(approval.message || "(no command details)"))
-            .child(div().text_size(10).text_color(t.dim).child(
+            .child(div().text_size(TEXT.small).text_color(t.foreground).child(approval.message || "(no command details)"))
+            .child(div().text_size(TEXT.tiny).text_color(t.dim).child(
               caps.approvals ? "verified keys → real pane" : "answer in terminal",
             )),
         )),
@@ -718,45 +631,46 @@ export function renderChatActionDock(view, t, session, status, handlers) {
       v_flex()
         .id("chat-plan-card")
         .p(10)
-        .rounded(8)
+        .rounded(RADIUS.card)
         .bg(t.surface)
         .border_l(2)
         .border_color(t.accent)
         .gap(6)
-        .child(div().text_size(12).font_semibold().text_color(t.foreground).child(planMenu.title || "Plan approval"))
+        .child(div().text_size(TEXT.small).font_semibold().text_color(t.foreground).child(planMenu.title || "Plan approval"))
         .when(caps.plans, (box) => box.child(
           h_flex()
             .flex_wrap()
             .gap(6)
             .children((planMenu.options ?? []).map((opt, idx) =>
-              chatPill(t, `chat-plan-opt-${idx}`, `${idx + 1}. ${opt}`, (_e, cx) => handlers.onPlan(idx, cx), {
-                tone: idx === 0 ? t.accent : undefined,
+              button(t, `chat-plan-opt-${idx}`, `${idx + 1}. ${opt}`, (cx) => handlers.onPlan(idx, cx), {
+                kind: idx === 0 ? "primary" : "secondary",
+                small: true,
                 disabled: st.actionBusy,
               }))),
         ))
         .when(!caps.plans, (box) => box.child(
           h_flex().gap(8).items_center()
-            .child(div().text_size(11.5).text_color(t.muted).child("Answer this plan in the terminal."))
-            .child(chatPill(t, "chat-plan-term", "Open Term", () => handlers.onSwitchTerminal())),
+            .child(div().text_size(TEXT.small).text_color(t.muted).child("Answer this plan in the terminal."))
+            .child(button(t, "chat-plan-term", "Open Term", () => handlers.onSwitchTerminal(), { small: true })),
         )),
     ))
     .when(Boolean(prompt), (el) => el.child(
       v_flex()
         .id("chat-question-card")
         .p(10)
-        .rounded(8)
+        .rounded(RADIUS.card)
         .bg(t.surface)
         .border_l(2)
         .border_color(t.accent)
         .gap(7)
-        .child(div().text_size(11.5).font_semibold().text_color(t.accent).child("Question"))
+        .child(div().text_size(TEXT.small).font_semibold().text_color(t.accent).child("Question"))
         .when(caps.questions, (box) => box
           .children((prompt.questions ?? []).map((q, qi) => {
             const selected = st.questionSelections[qi] ?? new Set();
             return v_flex()
               .id(`chat-q-${qi}`)
               .gap(5)
-              .child(div().text_size(12).text_color(t.foreground).child(q.question || `Question ${qi + 1}`))
+              .child(div().text_size(TEXT.small).text_color(t.foreground).child(q.question || `Question ${qi + 1}`))
               .child(
                 h_flex()
                   .flex_wrap()
@@ -765,38 +679,33 @@ export function renderChatActionDock(view, t, session, status, handlers) {
                     const label = typeof opt === "string" ? opt : (opt.label ?? String(opt));
                     const isRec = typeof q.recommendedIndex === "number" && q.recommendedIndex === oi;
                     const active = selected.has(oi);
-                    return chatPill(t, `chat-q-${qi}-o-${oi}`, isRec ? `${label} ★` : label, (_e, cx) => {
+                    return button(t, `chat-q-${qi}-o-${oi}`, isRec ? `${label} ★` : label, (cx) => {
                       const next = new Set(q.multiSelect ? selected : []);
                       if (active) next.delete(oi);
                       else next.add(oi);
                       st.questionSelections[qi] = next;
                       cx.notify();
-                    }, { active, tone: active ? t.accent : undefined });
+                    }, { small: true, on: active });
                   })),
               );
           }))
           .child(
-            div()
-              .h(28)
-              .px(8)
-              .rounded(6)
-              .bg(t.background)
-              .child(Input.new(st.questionOtherInput).size_full().text_size(12).text_color(t.foreground)),
+            field(t, "chat-q-other", st.questionOtherInput),
           )
           .child(
             h_flex()
               .gap(6)
-              .child(chatPill(t, "chat-q-submit", st.actionBusy ? "Answering…" : "Submit", (_e, cx) => handlers.onQuestionSubmit(cx), {
-                tone: t.accent,
-                solid: true,
+              .child(button(t, "chat-q-submit", st.actionBusy ? "Answering…" : "Submit", (cx) => handlers.onQuestionSubmit(cx), {
+                kind: "primary",
+                small: true,
                 disabled: st.actionBusy,
               }))
-              .child(chatPill(t, "chat-q-stop", "Stop", (_e, cx) => handlers.onStop(cx), { tone: t.blocked, disabled: st.actionBusy })),
+              .child(button(t, "chat-q-stop", "Stop", (cx) => handlers.onStop(cx), { small: true, color: t.blocked, disabled: st.actionBusy })),
           ))
         .when(!caps.questions, (box) => box.child(
           h_flex().gap(8).items_center()
-            .child(div().text_size(11.5).text_color(t.muted).child(`${caps.label} questions are answered in the terminal.`))
-            .child(chatPill(t, "chat-q-term", "Open Term", () => handlers.onSwitchTerminal())),
+            .child(div().text_size(TEXT.small).text_color(t.muted).child(`${caps.label} questions are answered in the terminal.`))
+            .child(button(t, "chat-q-term", "Open Term", () => handlers.onSwitchTerminal(), { small: true })),
         )),
     ));
 }

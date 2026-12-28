@@ -4,6 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
+import { TEXT, button } from "../lib/ui.js";
 import { PreviewError } from "./error.js";
 import { mediaPreviewer } from "./media.js";
 import { structurePreviewer } from "./structure.js";
@@ -101,7 +102,7 @@ export function renderPreview(preview, cx) {
     .children(renderBar(preview, t))
     .child(div().flex_1().min_h(0).child(preview.body
       ? preview.body.render(cx)
-      : div().p(14).text_size(12.5).text_color(t.dim).child(preview.error || "Loading file…")));
+      : div().p(14).text_size(TEXT.small).text_color(t.dim).child(preview.error || "Loading file…")));
 }
 
 /** For a file that has a look of its own and is text too: a button that says which shows, and switches. */
@@ -110,17 +111,14 @@ function renderBar(preview, t) {
   const special = PREVIEWERS.find((p) => p.matches(file));
   if (!special?.hasSource?.(file)) return [];
   const [now, other] = preview.as === textPreviewer ? ["Text", special.label] : [special.label, "Text"];
-  return [h_flex().id("preview-bar").h(30).flex_none().px(8).items_center().border_b(1).border_color(t.border)
-    .child(div().id("preview-switch").h(20).px(8).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
-      .bg(t.hover).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+  return [h_flex().id("preview-bar").h(36).flex_none().px(8).items_center().border_b(1).border_color(t.border)
+    .child(button(t, "preview-switch", now, (cx) => {
+      if (preview.body?.dirty) return notify({ title: "Unsaved changes", body: "Save the text first.", level: "warning" });
+      load(preview, preview.as === textPreviewer ? special : textPreviewer, cx, { asked: true });
+      cx.notify();
+    }, { small: true })
       .tooltip(`Switch to ${other}${preview.body?.menu ? " (right-click: display style)" : ""}`)
-      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); preview.body?.menu?.(e); })
-      .on_click((_e, cx) => {
-        if (preview.body?.dirty) return notify({ title: "Unsaved changes", body: "Save the text first.", level: "warning" });
-        load(preview, preview.as === textPreviewer ? special : textPreviewer, cx, { asked: true });
-        cx.notify();
-      })
-      .child(now))];
+      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); preview.body?.menu?.(e); }))];
 }
 
 /** @param {Preview | null | undefined} preview */

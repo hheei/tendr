@@ -2,13 +2,14 @@
 // The Spaces tab: computers, their spaces, and what runs in each. Computers and spaces are put in order by
 // dragging, and the shortcuts follow that order. What it knows of the computers comes from Herdr's Spaces.
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { v_flex } from "gpui-base";
 import {
   appHome, checking, exec, nextCommand, panes, readTextFile, run, setShared, shared, spaces, theme, window, writeTextFile,
 } from "herdr";
 import { hostIcon, openHostMenu } from "./host-icon.js";
 import { shortPath } from "./lib/folder.js";
 import { openPointerPopup } from "./lib/popup.js";
+import { RADIUS, TEXT, dot, iconButton, row, statusMark } from "./lib/ui.js";
 // @ts-ignore build.rs puts defaults/mods/spaces/main.js here
 import HerdrSpaces from "./herdr-spaces.js";
 
@@ -206,11 +207,8 @@ function ago(at) {
   return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 }
 
-function tabState(t, { status, changed_at }) {
-  if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
-  if (status === "blocked" || status === "done") return div().size(6).rounded_full().flex_none().bg(t[status]);
-  return changed_at ? div().flex_none().text_size(11).text_color(t.dim).child(ago(changed_at)) : null;
-}
+const tabState = (t, { status, changed_at }) => status === "working" || status === "blocked" || status === "done" ? statusMark(t, status)
+  : changed_at ? [div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(ago(changed_at))] : [];
 
 /** Made with `new`, which also runs Herdr's init(): machines, folding, reconnecting and menus are Herdr's. */
 export class Spaces extends /** @type {any} */ (HerdrSpaces) {
@@ -253,9 +251,9 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
   grip(el, t, { kind, key, index, click, drop }) {
     const drag = this.drag?.kind === kind ? this.drag : null;
     return el.relative()
-      .when(Boolean(drag) && drag?.over === key && drag?.from !== key, (row) => {
+      .when(Boolean(drag) && drag?.over === key && drag?.from !== key, (el) => {
         const line = div().absolute().left(0).right(0).h(2).bg(t.accent);
-        return row.child(drag.index < index ? line.bottom(0) : line.top(0));
+        return el.child(drag.index < index ? line.bottom(0) : line.top(0));
       })
       .on_mouse_down("left", () => { this.drag = { kind, from: key, over: key, index }; })
       .on_mouse_move((_e, cx) => {
@@ -278,7 +276,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     const connected = !machine || info?.state === "connected";
     const rebuilt = this.rebuilt(info) || Boolean(this.reconnecting[machine]);
     const asks = rebuilt || info?.state === "needs_login";
-    const row = h_flex().id(`machine-${machine ?? "local"}`).h(32).flex_none().px(8).gap(9).items_center().rounded(8).cursor_pointer()
+    const line = row(t, `machine-${machine ?? "local"}`)
       .on_hover((hovered, context) => {
         if (hovered) this.hovered = key;
         else if (this.hovered === key) this.hovered = null;
@@ -288,20 +286,17 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
       .child(hostIcon(t, key, osIcon(this.osOf(machine, connected, cx))))
       .child(div().flex_1().min_w(0).truncate().font_semibold().child(machine ?? "This computer"))
       .when(connected && this.hovered === key, (el) => el.child(
-        div().id(`machine-add-${machine ?? "local"}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-          .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("New space")
-          .on_mouse_down("left", (_e, context) => context.stop_propagation())
-          .on_click(() => run("space.new", { machine: machine ?? "" }))
-          .child(svg("mods/workspace-chrome/plus.svg").size(13)),
+        iconButton(t, `machine-add-${machine ?? "local"}`, "mods/workspace-chrome/plus.svg", "New space",
+          () => run("space.new", { machine: machine ?? "" }), { size: 20 }),
       ))
       .when(Boolean(machine), (el) => el.child(
         div().id(`machine-state-${machine}`).size(20).mr(-6).flex_none().flex().items_center().justify_center()
           .tooltip(rebuilt ? "Rebuilt or replaced. Click to connect to the new one." : (info?.state ?? "asleep").replace(/_/g, " "))
           .on_mouse_down("left", (_e, context) => context.stop_propagation())
           .on_click((_e, context) => (rebuilt ? this.reconnect(info, context) : run("app.settings", { section: "machines" })))
-          .child(div().size(7).rounded_full().bg(connected ? t.ansi2 : asks ? t.blocked : t.dim)),
+          .child(dot(connected ? t.ansi2 : asks ? t.blocked : t.dim)),
       ));
-    return this.grip(row, t, {
+    return this.grip(line, t, {
       kind: "machine", key, index,
       click: () => {
         if (!this.folded.delete(machine)) this.folded.add(machine);
@@ -314,15 +309,12 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
   /** With one terminal in it the row stands for that too; more are listed below it. */
   spaceRow(space, tabs, index, t) {
     const on = space.active && tabs.length < 2;
-    const state = tabs.length === 1 ? tabState(t, tabs[0]) : null;
-    const row = h_flex().id(`space-${space.id}`).h(30).flex_none().px(8).gap(9).items_center().rounded(8).cursor_pointer()
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+    const line = row(t, `space-${space.id}`, on)
       .on_mouse_down("right", () => this.menu(space))
-      .child(div().size(9).mx(3).flex_none().rounded(3).bg(spaceColor(t, space.id)))
+      .child(div().size(9).mx(3).flex_none().rounded(RADIUS.mark - 1).bg(spaceColor(t, space.id)))
       .child(div().flex_1().min_w(0).truncate().child(space.name))
-      .when(Boolean(state), (el) => el.child(state));
-    return this.grip(row, t, {
+      .children(tabs.length === 1 ? tabState(t, tabs[0]) : []);
+    return this.grip(line, t, {
       kind: `space:${machineKey(space.machine)}`, key: space.id, index,
       click: () => run("space.select", { id: space.id }),
       drop: (from) => run("space.move", { id: from, index: spaces().findIndex((s) => s.id === space.id) + 1 }),
@@ -333,15 +325,12 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     const on = space.active && tab.active;
     const { program, name } = tabInfo(tab);
     const icon = program?.icon ?? "mods/workspace-chrome/terminal.svg";
-    const state = tabState(t, tab);
-    return h_flex().id(`space-tab-${tab.id}`).h(30).flex_none().pl(32).pr(8).gap(9).items_center().rounded(8).cursor_pointer()
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+    return row(t, `space-tab-${tab.id}`, on).pl(31)
       .on_click(() => run("tab.select", { id: tab.id }))
       .on_mouse_down("right", (e) => openPointerPopup({ mod: "menu", width: 200, props: { tab: "tab", target: { id: tab.id, space: space.id } } }, e))
       .child(program?.icon && !program.tint ? image(icon).size(14).flex_none() : svg(icon).size(14).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().child(name))
-      .when(Boolean(state), (el) => el.child(state));
+      .children(tabState(t, tab));
   }
 
   renderList(folded, cx) {

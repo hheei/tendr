@@ -3,6 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { focused, panes, spaces } from "herdr";
+import { TEXT } from "./ui.js";
 
 /** Where the focused terminal is; `space` is the active space's id. */
 export function terminalFolder() {
@@ -26,6 +27,6 @@ export function shortPath(path) {
 export function folderLine(t, more = []) {
   const { cwd, on } = terminalFolder();
   return h_flex().h(26).flex_none().px(8).gap(6).items_center()
-    .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim)
+    .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim)
       .child([on, shortPath(cwd), ...more].filter(Boolean).join(" · ")));
 }
