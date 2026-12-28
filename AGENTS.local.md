@@ -28,6 +28,7 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `defaults/frame/welcome`, `palette` | the few strings that name the app or its folder |
 | `build.rs`, `src/mods/render_tests.rs` | Settings: Herdr's window stays as it is and is packed as `herdr.js`; `plugins/settings/` extends it (see `window.js`). Herdr's tests of it run on Herdr's own. Herdr's Changes and Spaces are copied into the Tendr mod as `herdr-*.js`, which `plugins/changes.js` and `spaces.js` extend |
 | `src/brand.rs`, `settings.rs`, `window.rs`, `window/titlebar.rs` | glass: a root `background` such as `canvas@60` tints the system material behind the window (macOS); the shadow `"rim"` draws a pane's edge inside it (layout nodes clip) |
+| `src/mods.rs` (`as_shipped`) | the types the app writes into a mod's folders are no edit of it, also below the top one; else every update leaves a `tendr-edited` |
 | `src/terminal.rs` (`paint_grid`) | height that does not fill a row stays below the text, not half of it above |
 | `vendor/gpui-pre/src/window.rs`, `style.rs` (`rounded_clip`) | what fills a rounded clipping box follows its corners; GPUI clips to rectangles only |
 | `vendor/gpui-pre-macos/src/window.rs` (`set_background_appearance`) | that material: `NSVisualEffectView` Sidebar on macOS 26+, in place of the plain window-server blur |

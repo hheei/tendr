@@ -425,9 +425,11 @@ fn as_shipped(dir: &Path, files: &Files) -> bool {
     }
     let mut found = Vec::new();
     walk(dir, dir, &mut found);
-    // gpui-shell writes these editor helpers when it loads a mod.
-    found.retain(|f| !matches!(f.as_str(), "gpui-kit.d.ts" | "jsconfig.json") || files.contains_key(f));
-    found.len() == files.len() && found.iter().all(|f| files.contains_key(f)) && untouched(dir, files)
+    // gpui-shell writes these editor helpers when it loads a mod, in every folder of it, over any that came with it.
+    let own = |f: &String| !matches!(f.rsplit('/').next(), Some("gpui-kit.d.ts" | "jsconfig.json"));
+    let files: Files = files.iter().filter(|(f, _)| own(f)).map(|(f, print)| (f.clone(), print.clone())).collect();
+    found.retain(own);
+    found.len() == files.len() && untouched(dir, &files)
 }
 
 /// File path (inside the mod) to content fingerprint.
@@ -2609,7 +2611,7 @@ mod tests {
         let (mods, record) = (root.join("mods"), root.join("installed.json"));
         let read = |p: &str| std::fs::read_to_string(mods.join(p)).unwrap_or_default();
 
-        let v1: &[(&str, &[u8])] = &[("a/main.js", b"a1"), ("a/old.js", b"x"), ("b/main.js", b"b1"), ("c/main.js", b"c1")];
+        let v1: &[(&str, &[u8])] = &[("a/main.js", b"a1"), ("a/old.js", b"x"), ("a/lib/gpui-kit.d.ts", b"types"), ("b/main.js", b"b1"), ("c/main.js", b"c1")];
         sync_defaults(&mods, &record, v1).unwrap();
         assert_eq!(read("a/main.js"), "a1");
         let before = std::fs::metadata(mods.join("a/main.js")).unwrap().modified().unwrap();
@@ -2617,10 +2619,12 @@ mod tests {
         assert_eq!(std::fs::metadata(mods.join("a/main.js")).unwrap().modified().unwrap(), before, "untouched mods are not rewritten");
 
         std::fs::write(mods.join("b/main.js"), "mine").unwrap();
+        std::fs::write(mods.join("a/lib/gpui-kit.d.ts"), "generated").unwrap();
         std::fs::remove_dir_all(mods.join("c")).unwrap();
         let v2: &[(&str, &[u8])] = &[("a/main.js", b"a2"), ("b/main.js", b"b2"), ("c/main.js", b"c2")];
         sync_defaults(&mods, &record, v2).unwrap();
         assert_eq!(read("a/main.js"), "a2", "untouched mods update");
+        assert!(!mods.join("a-edited").exists(), "types written over a folder's own are no edit");
         assert!(!mods.join("a/old.js").exists(), "files the update dropped go");
         assert_eq!(read("b/main.js"), "b2", "edited mods are restored");
         assert_eq!(read("b-edited/main.js"), "mine", "edits become a clone");
