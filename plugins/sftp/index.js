@@ -15,7 +15,9 @@ import {
   archiveItem, discoverHosts, hostKey, listDirectory, orderHosts,
   pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
 } from "./ops.js";
-import { ROW, cancel, clearSelection, isSelected, move, press, release, select, selectAll, step, visibleEntries } from "./pointer.js";
+import {
+  PAD, ROW, cancel, chooseInBox, clearSelection, isSelected, marqueeBox, move, press, release, rowPastEdge, select, selectAll, step, visibleEntries,
+} from "./pointer.js";
 import { cancelCopy, followCopy, runCopy } from "./transfer.js";
 import { formatFileSize, lsColorForEntry } from "./icons.js";
 import { getTendrPrefs } from "../lib/prefs.js";
@@ -528,6 +530,7 @@ export function closeSftp(view) {
   if (view?.overlayId && shared(SFTP_OVERLAY_KEY) === view.overlayId) {
     setShared(SFTP_OVERLAY_KEY, null);
   }
+  cancel(view);
   for (const p of Object.values(view.panes ?? {})) p.scroll.release();
 }
 
@@ -601,7 +604,7 @@ function renderRows(view, slot, t) {
     return h_flex()
       .id(`sftp-${slot}-${entry.name}`)
       .h(ROW).flex_none().px(8).gap(4)
-      .items_center().rounded_t(topRadius).rounded_b(bottomRadius).cursor_pointer()
+      .items_center().rounded_t(topRadius).rounded_b(bottomRadius)
       .when(selected, (el) => el.bg(t.selected))
       .when(isDropHere, (el) => el.bg(tint(t.accent, "38")))
       .when(!selected && !view.drag && !view.press?.marquee, (el) => el.hover((s) => s.bg(t.hover)))
@@ -630,7 +633,7 @@ function renderRows(view, slot, t) {
           openEntry(view, slot, entry, context);
           return;
         }
-        press(view, slot, entry.name, e, { onText, scrolled: p.scroll.offset().y });
+        press(view, slot, entry.name, e, onText);
         context.notify();
       })
       .on_mouse_up("left", (_e, context) => {
@@ -922,9 +925,10 @@ function renderHostDropdown(view, t) {
     .child(pathBox)
     .children(actions);
 
+  const box = marqueeBox(view, slot);
   const body = div()
     .id(`sftp-drop-${slot}`)
-    .flex_1().min_h(0).relative()
+    .flex_1().min_h(0).relative().overflow_hidden()
     .border_1().border_color(isDropPane ? tint(t.accent, "70") : CLEAR)
     .on_hover((hovered, context) => {
       if (!view.drag || view.drag.from === slot) return;
@@ -936,7 +940,7 @@ function renderHostDropdown(view, t) {
     .on_mouse_down("left", (e, context) => {
       context.stop_propagation();
       view.handle.focus();
-      press(view, slot, null, e, { scrolled: p.scroll.offset().y });
+      press(view, slot, null, e);
       context.notify();
     })
     .on_mouse_down("right", (e, context) => {
@@ -950,12 +954,14 @@ function renderHostDropdown(view, t) {
       if (!e?.paths?.length) return;
       runTransfer(view, null, e.paths, p.host, p.root, slot, context);
     })
-    .child(v_flex().id(scrollId).track_scroll(p.scroll).absolute().inset_0().overflow_y_scroll().px(6).pb(view.copy ? 56 : 10)
+    .child(v_flex().id(scrollId).track_scroll(p.scroll).absolute().inset_0().overflow_y_scroll().px(PAD).pb(view.copy ? 56 : 10)
       .children(renderRows(view, slot, t))
       .when(Boolean(p.error) || !shownEntries.length, (el) =>
         el.child(div().p(8).text_size(TEXT.small).text_color(t.dim)
           .child(p.error || (p.loading ? "Loading…" : "Empty directory")))))
-    .child(Scrollbar.vertical(scrollId).absolute().inset_0());
+    .child(Scrollbar.vertical(scrollId).absolute().inset_0())
+    .children(box ? [div().id("sftp-marquee").absolute().left(box.left).top(box.top).w(box.width).h(box.height)
+      .border_1().border_color(tint(t.accent, "b0")).bg(tint(t.accent, "28"))] : []);
 
   return v_flex()
     .id(`sftp-pane-${slot}`)
@@ -987,6 +993,22 @@ function pressKey(view, e, cx) {
   else return;
   cx.stop_propagation();
   cx.notify();
+}
+
+/** Keeps scrolling for as long as the box is held over the edge of the list, also when the pointer rests. */
+function scrollAtEdge(view, cx) {
+  if (view.edgeScroll || rowPastEdge(view) === null) return;
+  view.edgeScroll = true;
+  cx.spawn(async (context) => {
+    for (let row; (row = rowPastEdge(view)) !== null;) {
+      view.panes[view.press.slot].scroll.scroll_to_item(row);
+      context.notify();
+      await context.sleep(40);
+      if (view.press?.marquee) chooseInBox(view);
+      context.notify();
+    }
+    view.edgeScroll = false;
+  });
 }
 
 /** What is being dragged, beside the pointer: the first few by name, and how many when there are more than one. */
@@ -1022,7 +1044,9 @@ export function renderSftp(view, cx) {
   return windowFrame(t, "sftp")
     .track_focus(view.handle)
     .on_window_mouse_move((e, context) => {
-      if (move(view, e, e.local_position, view.panes[view.press?.slot ?? "a"].scroll.offset().y)) context.notify();
+      if (!move(view, e)) return;
+      scrollAtEdge(view, context);
+      context.notify();
     })
     .on_key_down((e, context) => {
       if (e.key !== "escape") { pressKey(view, e, context); return; }

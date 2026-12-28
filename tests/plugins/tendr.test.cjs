@@ -175,14 +175,14 @@ const box = {
   fonts: () => ["Geist"],
   telemetry: () => null,
   unavailableLayoutOptions: () => ({}),
-  ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
+  ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }), viewport_size: () => ({ width: 400, height: 600 }) }) },
   updates: () => ({ app: {}, core: {}, mode: "auto" }),
   themes: () => [
     { name: "abyssal-trench", light: false, colors: { background: "#06101a", foreground: "#dce6ee", terminal_foreground: "#b8cdd9", accent: "#4a90c9", ansi1: "#e26a6a", ansi2: "#52c79a", ansi3: "#d4b25e", ansi5: "#9179c9" } },
     { name: "alpine-milk", light: true, colors: { background: "#f7f8fa", foreground: "#1b1e23", terminal_foreground: "#2c313a", accent: "#3b82f6", ansi1: "#dc2626", ansi2: "#16a34a", ansi3: "#d97706", ansi5: "#9333ea" } },
     { name: "tendr-abyss", light: false, colors: { background: "#0b141d", foreground: "#dce6ee", terminal_foreground: "#d0dde6", accent: "#5c9ee6", ansi1: "#e46e72", ansi2: "#54c99b", ansi3: "#d9b763", ansi5: "#9b82d4" } },
   ],
-  settings: () => ({ zoom: 1, font_family: "JetBrains Mono", theme_dark: "abyssal-trench", theme_light: "alpine-milk" }),
+  settings: () => ({ zoom: state.zoom ?? 1, font_family: "JetBrains Mono", theme_dark: "abyssal-trench", theme_light: "alpine-milk" }),
   pickFolder: async () => "/tmp/downloads",
   readTextFile: async (p) => {
     if (p === `${box.appHome()}/mods/skillshare/mod.json`) return state.skillshareManifest;
@@ -1030,7 +1030,7 @@ async function main() {
     const chosen = () => [...sftpMod.selection.names];
     const down = (name, { x = 100, y = 10, ...e } = {}) => {
       const el = findById(sftpMod.render(cx), name === null ? "sftp-drop-a" : `sftp-a-${name}`);
-      el.handlers["on_mouse_down:left"]({ click_count: 1, position: { x, y }, local_position: { x, y: 10 }, ...e }, cx);
+      el.handlers["on_mouse_down:left"]({ click_count: 1, position: { x, y }, local_position: { x, y: name === null ? y : 10 }, ...e }, cx);
     };
     const moveTo = (x, y, pressed_button = "left") =>
       sftpMod.render(cx).handlers.on_window_mouse_move({ position: { x, y }, local_position: { x, y }, pressed_button }, cx);
@@ -1039,9 +1039,22 @@ async function main() {
     const [first, second] = names;
     assert.ok(second, "the list has two files to choose from");
 
-    down(null, { y: 10 + 28 * names.length });
+    const below = 28 * names.length; // the end of the list; the frame around it starts at 0, 0
+    down(null, { y: below + 100 });
+    moveTo(60, below + 50);
+    assert.deepEqual(chosen(), [], "a box that has not reached the list chooses nothing");
+    assert.ok(findById(sftpMod.render(cx), "sftp-marquee"), "and is drawn");
+    moveTo(60, below - 10);
+    assert.deepEqual(chosen(), names.slice(-1), "it chooses the rows it touches");
     moveTo(100, 10);
     assert.deepEqual(chosen(), names, "from below the list upwards, everything passed is chosen");
+    state.zoom = 2;
+    down(null, { x: 200, y: 2 * (below + 100) });
+    moveTo(120, 2 * (below - 10));
+    assert.deepEqual(chosen(), names.slice(-1), "and the same ones when Tendr is zoomed");
+    const { left, top } = box.marqueeBox(sftpMod, "a");
+    assert.deepEqual([left, top], [59, below - 11], "with its corner at the pointer, inside the frame's border");
+    delete state.zoom;
     moveTo(100, 10, null);
     assert.equal(sftpMod.press, null, "a button let go outside the window ends it");
     down(second);
@@ -1053,7 +1066,7 @@ async function main() {
     moveTo(102, 12);
     assert.equal(sftpMod.drag ?? sftpMod.press.marquee, false, "a shaking hand is still a click");
     moveTo(100, 38);
-    assert.deepEqual([sftpMod.drag, chosen()], [null, [first, second]], "down from the empty part of a row chooses");
+    assert.deepEqual([sftpMod.drag, chosen()], [null, [first, second]], "from the empty part of a row a box is drawn");
     moveTo(100, 10);
     assert.deepEqual(chosen(), [first], "and back gives them up again");
     up("sftp-drop-a");
@@ -1093,6 +1106,7 @@ async function main() {
 
     // Dragging into Host B copies.
     calls.length = 0;
+    findById(sftpMod.render(cx), "sftp-item-a-notes.txt").handlers["on_mouse_down:left"](null, cx);
     down("notes.txt");
     moveTo(300, 10);
     up("sftp-drop-b");
