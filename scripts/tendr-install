@@ -64,8 +64,8 @@ fi
 ln -sfn "$app/$program" "$HOME/.local/bin/tendr"
 if [[ $(uname -s) == Linux ]]; then
   data=${XDG_DATA_HOME:-$HOME/.local/share}
-  mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
-  cp "$app/tendr.svg" "$data/icons/hicolor/scalable/apps/tendr.svg"
+  mkdir -p "$data/applications" "$data/icons/hicolor/512x512/apps"
+  cp "$app/tendr.png" "$data/icons/hicolor/512x512/apps/tendr.png"
   sed "s|^Exec=.*|Exec=$app/tendr|" "$app/tendr.desktop" > "$data/applications/tendr.desktop"
 fi
 echo "Installed $("$app/$program" --version) in $app"

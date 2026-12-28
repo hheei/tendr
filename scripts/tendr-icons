@@ -1,16 +1,10 @@
 #!/bin/bash
-# Draws every icon file from one square picture: assets/tendr/icon.svg, or a PNG of 1024 px given as $1.
-# Needs Chrome (for the SVG) and Python with Pillow. Commit what it writes.
+# Draws every icon file from one picture: a PNG of 1024 px with a clear background, given as $1.
+# Needs Python with Pillow. Commit what it writes.
 set -euo pipefail
+cp "${1:?a PNG of 1024 px}" "$(dirname "$0")/../assets/tendr/icon.png"
 cd "$(dirname "$0")/.."
-out=assets/tendr
-if [[ $# -gt 0 ]]; then
-  cp "$1" "$out/icon.png"
-else
-  google-chrome --headless --disable-gpu --hide-scrollbars --default-background-color=00000000 \
-    --window-size=1024,1024 --screenshot="$PWD/$out/icon.png" "file://$PWD/$out/icon.svg" >/dev/null 2>&1
-fi
-python3 - "$out" <<'PY'
+python3 - assets/tendr <<'PY'
 import sys
 from PIL import Image
 out = sys.argv[1]

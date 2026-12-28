@@ -32,7 +32,7 @@ if [[ $os == linux ]]; then
   packed=tendr
   mkdir "$work/tendr"
   cp "$bin" "$work/tendr/tendr"
-  cp assets/tendr/icon.svg "$work/tendr/tendr.svg"
+  cp assets/tendr/icon.png "$work/tendr/tendr.png"
   cp LICENSE THIRD-PARTY-NOTICES "$work/tendr/"
   cat > "$work/tendr/tendr.desktop" <<'DESKTOP'
 [Desktop Entry]
