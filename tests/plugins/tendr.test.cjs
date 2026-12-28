@@ -313,6 +313,8 @@ const bundle = [
   "settings/pages.js",
   "settings/window.js",
   "footer.js",
+  "lib/host-icons.js",
+  "host-icon.js",
   "spaces.js",
   "sidebar.js",
   "tabs.js",
@@ -553,16 +555,42 @@ async function main() {
   // Computers, spaces and what runs in them, and no other words
   const prevPanes = state.panes;
   state.spaces[2].tabs = [{ id: "j1", name: "1", active: true }, { id: "j2", name: "build", named: true }];
-  state.panes = [{ pane: "p9", tab: "j1", title: "\u2733 Fix the relaxation", program: { name: "Claude Code", agent: true, icon: "icons/claude.svg" } }];
+  state.panes = [{ pane: "p9", tab: "j1", title: "\u2733 Fix the relaxation", program: { name: "Claude Code", agent: true, icon: "icons/claude.svg" } },
+    { pane: "p10", tab: "j3", title: "zsh", cwd: "/home/chlo/work", program: { name: "zsh", shell: true } }];
   state.spaces[1].tabs = [{ id: "i1", name: "1", active: true }]; // alone: not listed
+  state.spaces[2].tabs.push({ id: "j3", name: "3" }); // a shell: its folder
   sidebarMod.spaces.machines = [{ name: "judy", state: "connected" }, { name: "sccpu", state: "needs_login" }];
   const spacesTree = findById(sidebarMod.render(cx), "tendr-spaces");
   assert.deepEqual(Array.from(collectText(spacesTree)),
-    ["judy", "pkuepe", "Fix the relaxation", "build", "This computer", "Downloads", "ileqm", "00_zero_field", "sccpu"]);
+    ["judy", "pkuepe", "Fix the relaxation", "build", "~/work", "This computer", "Downloads", "ileqm", "00_zero_field", "sccpu"]);
   findById(spacesTree, "space-tab-j2").handlers.on_click(null, cx);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["run", "tab.select", { id: "j2" }]);
   sidebarMod.spaces.machines = [];
   state.panes = prevPanes;
+
+  // Right-click › Change icon: found by a word, tinted, and back to the system's
+  findById(sidebarMod.render(cx), "machine-judy").handlers["on_mouse_down:right"]({ position: { x: 40, y: 90 } }, cx);
+  state.props = { ...calls.at(-1)[1].props, overlay: "o1" };
+  findById(new box.Tendr().render(cx), "host-change-icon").handlers.on_click(null, cx);
+  const pickerSpec = calls.findLast((c) => c[0] === "overlay")[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(pickerSpec.at)), { x: 40, y: 90 });
+  state.props = pickerSpec.props;
+  const picker = new box.Tendr();
+  picker.init(state.props, cx);
+  picker.search.set_value("penguin");
+  picker.tab = "emoji";
+  findById(picker.render(cx), "host-icon-🐧").handlers.on_click(null, cx);
+  state.props = { view: "sidebar" };
+  assert.ok(collectText(findById(sidebarMod.render(cx), "machine-judy")).includes("🐧"));
+  state.props = pickerSpec.props;
+  picker.tab = "icon";
+  picker.search.set_value("server");
+  findById(picker.render(cx), "host-icon-server").handlers.on_click(null, cx);
+  findById(picker.render(cx), "host-icon-color-#2c6fd1").handlers.on_click(null, cx);
+  assert.deepEqual(JSON.parse(JSON.stringify(preferences["tendr.hostIcons"])), { judy: { kind: "icon", value: "server", color: "#2c6fd1" } });
+  findById(picker.render(cx), "host-icon-reset").handlers.on_click(null, cx);
+  assert.deepEqual(JSON.parse(JSON.stringify(preferences["tendr.hostIcons"])), {});
+  state.props = { view: "sidebar" };
 
   // GUI-ordered space shortcuts (space.select:<N>, space.next, space.prev) follow MACHINE_ORDER_KEY
   state.spaces = [

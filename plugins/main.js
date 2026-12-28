@@ -13,6 +13,7 @@ import {
   initSkillshareDialog, renderSkillshareDialog, closeSkillshareDialog,
 } from "./skillshare/index.js";
 import { renderFooter } from "./footer.js";
+import { initHostIcon, renderHostIcon, renderHostMenu } from "./host-icon.js";
 import { closeSidebar, initSidebar, renderSidebar, renderSidebarTop } from "./sidebar.js";
 import { initChat, renderChat, closeChat, closeChatDetector } from "./chat/index.js";
 import {
@@ -42,6 +43,7 @@ export default class Tendr extends View {
     else if (view === "chat") initChat(this, cx);
     else if (view === "chat-model-menu") initChatModelOverlay(this);
     else if (view === "preview") initPreviewDialog(this, cx);
+    else if (view === "host-icon") initHostIcon(this, p ?? props());
   }
 
   async close() {
@@ -61,6 +63,8 @@ export default class Tendr extends View {
     const view = p.view ?? this.view ?? "pane";
     if (view === "tabs") return renderTabs(this, cx);
     if (view === "launcher-menu") return renderLauncherMenu(p);
+    if (view === "host-menu") return renderHostMenu(p);
+    if (view === "host-icon") return renderHostIcon(this, p);
     if (view === "structure-menu") return renderStructureMenu(p);
     if (view === "viewer") return renderViewer(this, cx);
     if (view === "sftp") return renderSftp(this, cx);

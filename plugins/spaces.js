@@ -6,6 +6,8 @@ import { h_flex, v_flex } from "gpui-base";
 import {
   appHome, checking, exec, nextCommand, panes, readTextFile, run, setShared, shared, spaces, theme, window, writeTextFile,
 } from "herdr";
+import { hostIcon, openHostMenu } from "./host-icon.js";
+import { shortPath } from "./lib/folder.js";
 import { openPointerPopup } from "./lib/popup.js";
 // @ts-ignore build.rs puts defaults/mods/spaces/main.js here
 import HerdrSpaces from "./herdr-spaces.js";
@@ -189,13 +191,13 @@ function osIcon(os) {
     : "mods/workspace-chrome/server.svg";
 }
 
-/** What runs in a tab, and its name: the one it was given, else what its agent is on, else the program. */
+/** What runs in a tab, and its name: the one it was given, else what its agent is on, a shell's folder, or the program. */
 function tabInfo(tab) {
   const inside = panes().filter((p) => p.tab === tab.id);
   const pane = inside.find((p) => p.program?.agent) ?? inside[0];
   const program = pane?.program;
   // Agents put a mark or a spinner before their title.
-  const title = program?.agent ? pane.title?.replace(/^\p{S}+\s+/u, "") : "";
+  const title = program?.agent ? pane.title?.replace(/^\p{S}+\s+/u, "") : program?.shell ? shortPath(pane.cwd) : "";
   return { program, name: tab.named ? tab.name : title || program?.name || "Terminal" };
 }
 
@@ -282,7 +284,8 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
         else if (this.hovered === key) this.hovered = null;
         context.notify();
       })
-      .child(svg(osIcon(this.osOf(machine, connected, cx))).size(15).flex_none().text_color(t.foreground))
+      .on_mouse_down("right", (e) => openHostMenu(key, e))
+      .child(hostIcon(t, key, osIcon(this.osOf(machine, connected, cx))))
       .child(div().flex_1().min_w(0).truncate().font_semibold().child(machine ?? "This computer"))
       .when(connected && this.hovered === key, (el) => el.child(
         div().id(`machine-add-${machine ?? "local"}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)

@@ -34,6 +34,7 @@ flowchart TD
 | `plugins/sidebar.js` | 側欄的框架：搜尋、分頁、底下的按鈕。三個分頁是它建立的物件，只在顯示時才讀取 |
 | `plugins/spaces.js` | Spaces 分頁：主機 → space（小色塊），裡面多於一個終端才列在下面；只有名字和狀態。主機資料、摺疊、重新連接和選單繼承 Herdr 的 Spaces，畫面自己畫；主機和 space 可拖動排序，快捷鍵跟著順序 |
 | `plugins/files.js` | Files 分頁 |
+| `plugins/host-icon.js` | 主機圖標：右鍵 › Change icon 的小框（圖標、emoji、圖片、顏色）。選擇存在 `tendr.hostIcons`，圖片複製到設定資料夾的 `host-icons/`；可選的圖標列在 `lib/host-icons.js`，檔案在 `icons/host/`（Lucide） |
 | `plugins/changes.js` | Changes：`ChangesList`（分頁）和 `Diff`（右側），都繼承 Herdr 的 Changes，只重畫。`build.rs` 把 Herdr 的 `changes` 和 `spaces` 複製成 `herdr-changes.js`、`herdr-spaces.js` |
 | `plugins/viewer.js` | 右側面板：顯示側欄選的檔案或 diff |
 | `plugins/lib/opened.js` | 每個 Space 開著什麼；側欄寫、`viewer.js` 讀，`tabs.js` 按它顯示或隱藏 `panel` |

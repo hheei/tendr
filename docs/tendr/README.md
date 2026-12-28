@@ -5,7 +5,7 @@ Everything here is in [`plugins/`](../../plugins), built into the app and shown 
 ## Features
 
 - **Sidebar** with three tabs. What you pick there opens on the right, in a panel that is gone again once you close it.
-  - **Spaces**: computers and their spaces; a space with several terminals lists them. Drag a computer or a space to reorder; click a computer to fold it.
+  - **Spaces**: computers and their spaces; a space with several terminals lists them. Drag a computer or a space to reorder; click a computer to fold it, right-click it to change its icon.
   - **Files**: the folder of the focused terminal with Git marks; a click shows the file.
   - **Changes**: the files changed in its repository and a box to commit them all; a click shows the diff.
   - At the foot: **Add host**, **Skills** (where the `skillshare` CLI is installed) and **Settings**.
