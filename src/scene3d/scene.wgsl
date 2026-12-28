@@ -126,7 +126,7 @@ fn rod_fragment(in: RodCorner) -> Pixel {
     }
     // Where the line of sight meets the surface, and how far along the rod that is.
     let side = clamp(dot(in.offset, across), -radius, radius);
-    let round = sqrt(radius * radius - side * side);
+    let round = sqrt(max(0.0, radius * radius - side * side)); // at the very edge it may come out below 0
     let reached = dot(in.offset, along);
     let height = (reached * axis.z + round) / flat_long;
     let far = reached * flat_long + height * axis.z;
