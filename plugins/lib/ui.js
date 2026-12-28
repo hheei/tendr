@@ -13,7 +13,7 @@ export const RADIUS = { mark: 4, control: 7, card: 10, window: 11 };
 export const TEXT = { title: 15, body: 13, small: 12, tiny: 11 };
 export const CLEAR = /** @type {Color} */ ("#00000000");
 const LINE = 28; // rows and controls; the small ones, in a header or a line, are 24
-const MENU_LINE = 31; // as Herdr's menus, which open next to these
+const MENU_LINE = 26; // as Herdr's menus, which open next to these
 
 export const stop = (_e, cx) => cx.stop_propagation();
 
@@ -50,7 +50,7 @@ export function button(t, id, label, click, { kind = "secondary", icon, small = 
   if (disabled) return el.bg(kind === "quiet" ? CLEAR : t.raised).text_color(t.dim);
   if (kind === "quiet") return pressed(quiet(t, el, on, color ?? t.muted), click);
   return pressed(kind === "primary"
-    ? el.bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.9))
+    ? el.bg(t.picked).text_color(t.foreground).hover((s) => s.opacity(0.88))
     : el.bg(on ? t.selected : t.raised).border_1().border_color(on ? t.accent : t.border).text_color(color ?? t.foreground).hover((s) => s.bg(t.hover)), click);
 }
 
@@ -69,7 +69,7 @@ export function menu(t, id, rows) {
  * @param {any} t @param {string} id @param {string} label @param {Act} click
  * @param {{ icon?: any, on?: boolean, note?: string, color?: Color }} [look] */
 export function menuRow(t, id, label, click, { icon, on = false, note, color } = {}) {
-  return pressed(row(t, id).h(MENU_LINE).px(9).gap(9), click).text_color(color ?? t.foreground)
+  return pressed(h_flex().id(id).h(MENU_LINE).flex_none().px(8).gap(9).items_center().rounded(RADIUS.control).hover((s) => s.bg(t.picked)), click).text_color(color ?? t.foreground)
     .children(icon ? [typeof icon === "string" ? glyph(icon, 14).text_color(color ?? t.muted) : icon] : [])
     .child(div().flex_1().min_w(0).truncate().child(label))
     .children(note ? [div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(note)] : [])
@@ -92,7 +92,7 @@ export function segments(t, id, choices, now, pick) {
 /** A box to type in. @param {any} t @param {string} id @param {any} input @param {{ icon?: string, small?: boolean, on?: boolean }} [look] */
 export function field(t, id, input, { icon, small = false, on = false } = {}) {
   return h_flex().id(id).h(small ? 24 : LINE).min_w(0).px(8).gap(6).items_center().cursor_text()
-    .rounded(RADIUS.control).border_1().border_color(on ? t.accent : t.border).bg(t.background)
+    .rounded(RADIUS.control).border_1().border_color(on ? t.accent : CLEAR).bg(t.hover)
     .on_mouse_down("left", stop)
     .children(icon ? [glyph(icon, 12).text_color(t.dim)] : [])
     .child(Input.new(input).flex_1().min_w(0).h_full().text_size(TEXT.small).text_color(t.foreground));

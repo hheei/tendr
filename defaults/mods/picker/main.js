@@ -141,25 +141,25 @@ export default class Picker extends View {
     // One continuous strip: each row (and the group title before it) at a fixed
     // y. Scrolling moves the strip only as far as it takes to keep the selected
     // row in view, so the arrows can't run the selection off the list.
-    const H = { head: 29, earlier: 35, new: 36, ctx: 32, space: 32 };
+    const H = { head: 29, earlier: 28, new: 28, ctx: 28, space: 28 };
     const tops = [];
     let y = 0;
-    rows.forEach((r) => { tops.push(y); y += H[r.kind] ?? 32; });
+    rows.forEach((r) => { tops.push(y); y += H[r.kind] ?? 28; });
     const total = y;
-    const height = Math.min(320, this.listHeight ?? 320);
+    const height = Math.min(320, this.listHeight ?? 280);
     const fixed = total > height;
     const maxScroll = Math.max(0, total - height);
     this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
     const si = rows.indexOf(sel);
     if (si >= 0) {
       if (tops[si] < this.scroll) this.scroll = tops[si];
-      if (tops[si] + (H[sel.kind] ?? 32) > this.scroll + height) this.scroll = tops[si] + (H[sel.kind] ?? 32) - height;
+      if (tops[si] + (H[sel.kind] ?? 28) > this.scroll + height) this.scroll = tops[si] + (H[sel.kind] ?? 28) - height;
     }
     const place = (el, i) =>
       fixed
-        ? el.absolute().left(0).right(0).top(tops[i] - this.scroll).bottom(height - (tops[i] + (H[rows[i].kind] ?? 32) - this.scroll))
+        ? el.absolute().left(0).right(0).top(tops[i] - this.scroll).bottom(height - (tops[i] + (H[rows[i].kind] ?? 28) - this.scroll))
         : el;
-    const visible = (i) => !fixed || (tops[i] + (H[rows[i].kind] ?? 32) > this.scroll && tops[i] < this.scroll + height);
+    const visible = (i) => !fixed || (tops[i] + (H[rows[i].kind] ?? 28) > this.scroll && tops[i] < this.scroll + height);
 
     const row = (r) => {
       if (r.kind === "head") {
@@ -178,34 +178,31 @@ export default class Picker extends View {
       if (r.kind === "earlier") {
         return h_flex()
           .id("pk-earlier")
-          .mt(6)
+          .h(28)
           .px(10)
-          .py(6)
-          .border_t(1)
-          .border_color(t.border)
+          .items_center()
+          .rounded(7)
           .text_size(12)
           .text_color(t.dim)
           .cursor_pointer()
-          .when(r === sel, (el) => el.bg(t.hover).text_color(t.foreground))
+          .when(r === sel, (el) => el.bg(t.picked).text_color(t.foreground))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.go(r, cx))
-          .child(`earlier: ${r.count} quiet space${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
+          .child(`${r.count} quiet space${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
       }
       const on = r === sel;
       if (r.kind === "new" || r.kind === "space") {
-        const label = r.kind === "new" ? "new tab" : r.machine ? `new space on ${r.machine}` : "new space";
+        const label = r.kind === "new" ? "New tab" : r.machine ? `New space on ${r.machine}` : "New space";
         return h_flex()
           .id(r.kind === "new" ? "pk-new" : `pk-space-${r.machine ?? "here"}`)
-          .mx(4)
-          .when(r.kind === "new", (el) => el.mt(4))
           .px(10)
-          .h(32)
+          .h(28)
           .items_center()
           .rounded(7)
           .gap(8)
           .text_color(t.muted)
           .cursor_pointer()
-          .when(on, (el) => el.bg(t.hover))
+          .when(on, (el) => el.bg(t.picked))
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.go(r))
           .child(div().w(12).child("+"))
@@ -215,14 +212,13 @@ export default class Picker extends View {
       const here = r.w.active && r.ctx.active;
       return h_flex()
         .id(`pk-${r.ctx.id}`)
-        .mx(4)
         .px(10)
-.h(32)
+.h(28)
         .rounded(7)
         .gap(10)
         .items_center()
         .cursor_pointer()
-        .when(on, (el) => el.bg(t.hover))
+        .when(on, (el) => el.bg(t.picked))
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.go(r))
         .child(this.glyph(t, r.ctx.status))
@@ -237,8 +233,8 @@ export default class Picker extends View {
       .track_focus(this.handle)
       .w_full()
       .min_h(0)
-      .p(18)
-      .gap(10)
+      .p(5)
+      .gap(4)
       .bg(t.popover)
       .text_size(13)
       .on_key_down((e, cx) => {
@@ -255,9 +251,8 @@ export default class Picker extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Go to…")).child(div().id("picker-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
       .child(
-        h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
+        h_flex().h(32).flex_none().px(10).gap(8).items_center().rounded(7).bg(t.hover)
           .child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.dim))
           .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
       )
@@ -270,13 +265,12 @@ export default class Picker extends View {
           })
           .h(Math.min(320, total))
           .min_h(0)
-          .mb(6)
           .when(fixed, (el) =>
             el.overflow_hidden().on_scroll_wheel((e, cx) => {
               this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, maxScroll));
               // The selection follows the wheel, so the next frame doesn't scroll back to it.
               while (this.at < pickable.length - 1 && tops[rows.indexOf(pickable[this.at])] < this.scroll) this.at++;
-              while (this.at > 0 && tops[rows.indexOf(pickable[this.at])] + (H[pickable[this.at].kind] ?? 32) > this.scroll + height) this.at--;
+              while (this.at > 0 && tops[rows.indexOf(pickable[this.at])] + (H[pickable[this.at].kind] ?? 28) > this.scroll + height) this.at--;
               cx.notify();
             }))
           .children(rows.map((r, i) => (visible(i) ? place(row(r), i) : null)).filter(Boolean)),

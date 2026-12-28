@@ -364,6 +364,7 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     for (k, v) in overrides {
         t.insert(k.clone(), v.clone());
     }
+    crate::brand::popup_colors(&mut t);
     t
 }
 

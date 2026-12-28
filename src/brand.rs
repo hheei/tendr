@@ -40,6 +40,19 @@ pub fn glass(root: &crate::layout::Node) -> bool {
     cfg!(target_os = "macos") && matches!(&root.background, Some(crate::layout::Background::Color(color)) if layout_color(color).is_some_and(|color| color.a < 1.))
 }
 
+/// Menus, dialogs and the palette have the corners of the panes.
+pub const POPUP_RADIUS: f32 = 11.;
+
+/// Two more colors of every theme, from its own: `picked`, the row of a popup that Enter or a click
+/// takes, and `popup_edge`, which shows on what is behind it in every theme.
+pub fn popup_colors(theme: &mut crate::settings::Theme) {
+    for (name, from, alpha) in [("picked", "accent", "66"), ("popup_edge", "foreground", "29")] {
+        if let Some(color) = theme.get(from).and_then(|color| color.get(..7)).map(|color| format!("{color}{alpha}")) {
+            theme.entry(name.into()).or_insert(color);
+        }
+    }
+}
+
 /// The shadow `"rim"`: a hairline on a pane's edge and a faint white line inside it, which reads
 /// as light on the edge in a dark theme. Drawn inside the pane, as every layout node clips.
 pub fn rim() -> Vec<gpui::BoxShadow> {

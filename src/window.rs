@@ -3663,7 +3663,7 @@ impl AppWindow {
             self.close_overlay("rename", window, cx);
             return;
         }
-        let spec = json!({ "mod": "prompt", "kind": "dialog", "width": 380,
+        let spec = json!({ "mod": "prompt", "kind": "popup", "at": "top", "offset": 60, "width": 440,
             "props": { "title": title, "value": current.as_deref().unwrap_or(""), "hint": hint, "command": { "name": name, "args": args } } });
         self.open_overlay("rename".into(), spec, window, cx);
     }
@@ -4206,7 +4206,7 @@ impl AppWindow {
                 if self.overlays.iter().any(|o| o.id == "palette") {
                     self.close_overlay("palette", window, cx);
                 } else {
-                    let spec = json!({ "mod": "frame-palette", "kind": "popup", "at": "top", "offset": 60, "width": 620, "height": 0.85 });
+                    let spec = json!({ "mod": "frame-palette", "kind": "popup", "at": "top", "offset": 60, "width": 440, "height": 0.85 });
                     self.open_overlay("palette".into(), spec, window, cx);
                 }
                 return;
@@ -5718,7 +5718,7 @@ impl AppWindow {
                 .when(o.layout.is_none() && o.kind.modal_keys(), |d| d.key_context("Overlay"))
                 .when(sized(o.size.width), |d| d.w(w))
                 .when(sized(o.size.height), |d| if o.fit { d.max_h(h) } else { d.h(h) })
-                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())
+                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("popup_edge")).rounded(settings::z(crate::brand::POPUP_RADIUS)).shadow_lg())
                 .overflow_hidden()
                 .when(o.kind == OverlayKind::Toast && !fit_toast, |d| d.flex_none())
                 .when(fit_toast, |d| {

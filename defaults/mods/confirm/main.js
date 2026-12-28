@@ -22,7 +22,7 @@ export default class Confirm extends View {
     const t = theme();
     const p = props() ?? {};
     const button = (id, label, bg, fg, onClick) =>
-      h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1().border_color(id === "no" ? t.input : bg).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
+      h_flex().id(id).h(28).px(12).items_center().rounded(7).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
     return v_flex()
       .id("confirm")
       .track_focus(this.handle)
@@ -34,20 +34,21 @@ export default class Confirm extends View {
       })
       .size_full()
       .min_h(0)
-      .p(18)
-      .gap(12)
-      .rounded(8)
+      .p(14)
+      .gap(8)
+      .rounded(11)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(p.title ?? "Are you sure?")).child(div().text_size(11).text_color(t.dim).child("Esc")))
+      .child(h_flex().items_center().child(div().flex_1().font_semibold().text_color(t.foreground).child(p.title ?? "Are you sure?")))
       .child(div().flex_1().min_h(0).overflow_y_scrollbar().text_color(t.muted).child(p.detail ?? ""))
       .child(
         h_flex()
+          .pt(8)
           .justify_end()
           .gap(8)
           .text_size(12)
           .child(button("no", "Cancel", t.raised, t.foreground, () => closeOverlay(props().overlay)))
-          .child(button("yes", "Confirm", t.solid, t.solid_foreground, () => this.yes())),
+          .child(button("yes", "Confirm", t.picked, t.foreground, () => this.yes())),
       );
   }
 }

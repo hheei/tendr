@@ -16,7 +16,7 @@ import { appHome, commands, layouts, keys, run, theme, themes, settings, props, 
 // 10 rows: with the search line it fits the popup (at most 85% of the
 // window) down to ~580 px windows at zoom 1.3.
 const SHOWN = 10;
-const ROW_H = 32;
+const ROW_H = 28;
 const HEAD_H = 26;
 const LIST_H = SHOWN * ROW_H;
 const GROUPS = ["Recent", "Tab", "Pane", "Space", "Layout", "Terminal", "Agent", "Window", "Mod", "App"];
@@ -306,7 +306,7 @@ export default class Palette extends View {
     localStorage.setItem("recent", JSON.stringify(this.recent));
     this.close();
     if (e.name === "mod.clone" && !e.args.name) {
-      openOverlay({ mod: "prompt", kind: "dialog", width: 380, props: {
+      openOverlay({ mod: "prompt", kind: "popup", at: "top", offset: 60, width: 440, props: {
         title: "Duplicate mod", hint: "Mod to copy; creates <name>-copy",
         command: { name: "mod.clone", args: {} },
       } });
@@ -337,8 +337,8 @@ export default class Palette extends View {
       .sort((a, b) => b.score - a.score || (rank(a.e) < 0 ? 99 : rank(a.e)) - (rank(b.e) < 0 ? 99 : rank(b.e)));
   }
 
-  title(t, text, hits, on) {
-    if (!hits?.length) return div().text_color(on ? t.foreground : t.muted).child(text);
+  title(t, text, hits) {
+    if (!hits?.length) return div().text_color(t.foreground).child(text);
     const parts = [];
     let cur = "";
     let lit = false;
@@ -352,7 +352,7 @@ export default class Palette extends View {
       cur += ch;
     });
     if (cur) parts.push([cur, lit]);
-    return h_flex().children(parts.map(([s, h]) => div().text_color(h ? t.accent : on ? t.foreground : t.muted).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, "\u00a0"))));
+    return h_flex().children(parts.map(([s, h]) => div().text_color(h ? t.accent : t.foreground).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, "\u00a0"))));
   }
 
   render() {
@@ -393,26 +393,25 @@ export default class Palette extends View {
     const list = [];
     rows.forEach((r, i) => {
       const { head, title, row } = tops[i];
-      if (head && visible(title, row)) list.push(place(h_flex(), title, row).px(14).pb(4).items_end().text_size(11).font_semibold().text_color(t.dim).child(r.head));
+      if (head && visible(title, row)) list.push(place(h_flex(), title, row).px(10).pb(4).items_end().text_size(11).font_semibold().text_color(t.dim).child(r.head));
       if (!visible(row, row + ROW_H)) return;
       const on = i === this.at;
       const k = keyOf(r.e, bound);
       list.push(
         place(h_flex(), row, row + ROW_H)
           .id(`pl-${i}`)
-          .mx(6)
           .px(10)
           .gap(10)
           .items_center()
           .rounded(7)
           .cursor_pointer()
           .text_size(12.8)
-          .when(on, (el) => el.bg(t.selected))
-          .hover((s) => s.bg(t.hover))
+          .when(on, (el) => el.bg(t.picked))
+          .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
           .on_click(() => this.go(r.e))
-          .child(div().flex_1().min_w(0).child(this.title(t, r.e.title, r.hits, on)))
-          .when(Boolean(this.query), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(r.e.group)))
-          .when(Boolean(k), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(formatShortcut(k, mac)))),
+          .child(div().flex_1().min_w(0).child(this.title(t, r.e.title, r.hits)))
+          .when(Boolean(this.query), (el) => el.child(div().text_size(11.5).text_color(on ? t.foreground : t.dim).child(r.e.group)))
+          .when(Boolean(k), (el) => el.child(div().flex_none().text_size(11).text_color(on ? t.foreground : t.dim).child(formatShortcut(k, mac)))),
       );
     });
     return v_flex()
@@ -420,8 +419,8 @@ export default class Palette extends View {
       .track_focus(this.handle)
       .w_full()
       .min_h(0)
-      .p(18)
-      .gap(10)
+      .p(5)
+      .gap(4)
       .bg(t.popover)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -437,25 +436,21 @@ export default class Palette extends View {
       })
       .child(
         h_flex()
-          .h(36)
+          .h(32)
           .flex_none()
           .px(10)
           .gap(10)
           .items_center()
-          .rounded(9)
-          .border_1()
-          .border_color(t.accent)
-          .bg(t.background)
+          .rounded(7)
+          .bg(t.hover)
           .child(svg(win()?.platform === "macos" ? "frame/palette/command.svg" : "mods/workspace-chrome/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
-          .child(div().text_size(11).text_color(t.dim).child("Esc")),
+          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
       )
       .child(
         rows.length
           ? div()
               .id("palette-rows")
               .relative()
-              .mb(6)
               .when(fixed, (el) => el.h(LIST_H).overflow_hidden())
               .on_scroll_wheel((e, cx) => {
                 // The event bridge converts both wheel and touchpad deltas to pixels.

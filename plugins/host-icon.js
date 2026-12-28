@@ -12,7 +12,7 @@ const ICON_TABS = /** @type {const} */ ([["icon", "Icons"], ["emoji", "Emoji"], 
 /** @type {(`#${string}` | null)[]} */
 const ICON_COLORS = [null, "#c9403a", "#cf5f1f", "#b07a1a", "#3a8550", "#2c6fd1", "#7a55c1", "#c04676", "#657080"];
 
-const EMOJI = 18; // as large as the icons beside them
+const EMOJI = 16; // as large as the icons beside them
 
 /** Changes what is chosen for a computer; null goes back to its system's icon. */
 export function chooseHostIcon(key, change) {
@@ -30,7 +30,7 @@ export function renderHostMenu({ key, at, overlay }) {
   const t = /** @type {any} */ (theme());
   return menu(t, "tendr-host-menu", [menuRow(t, "host-change-icon", "Change icon", () => {
     closeOverlay(overlay);
-    openPointerPopup({ mod: "tendr", width: 292, height: 340, props: { view: "host-icon", key } }, { position: at });
+    openPointerPopup({ mod: "tendr", width: 260, height: 292, props: { view: "host-icon", key } }, { position: at });
   }, { icon: "mods/tendr/icons/host/palette.svg" })]);
 }
 
@@ -63,17 +63,17 @@ export function renderHostIcon(view, { key }) {
   const found = (list) => list.filter(([name, words]) => `${name} ${words}`.toLowerCase().includes(query));
   const cell = (kind, value, child) => iconButton(t, `host-icon-${value}`, child, null, () => chooseHostIcon(key, { kind, value }), {
     on: now.kind === kind && now.value === value, color: t.foreground,
-  }).size(38);
+  });
   const cells = view.tab === "icon"
-    ? found(HOST_ICONS).map(([name]) => cell("icon", name, svg(`mods/tendr/icons/host/${name}.svg`).size(17).text_color(now.color ?? t.foreground)))
+    ? found(HOST_ICONS).map(([name]) => cell("icon", name, svg(`mods/tendr/icons/host/${name}.svg`).size(15).text_color(now.color ?? t.foreground)))
     : found(HOST_EMOJI).map(([emoji]) => cell("emoji", emoji, div().text_size(EMOJI).child(emoji)));
   // Any other emoji can be typed or pasted.
   if (view.tab === "emoji" && !cells.length && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(query)) {
     cells.push(cell("emoji", query, div().text_size(EMOJI).child(query)));
   }
 
-  return v_flex().id("tendr-host-icon").w_full().h(340).bg(t.popover).text_size(TEXT.body).text_color(t.foreground)
-    .child(h_flex().h(44).flex_none().px(9).items_center().justify_between().border_b(1).border_color(t.border)
+  return v_flex().id("tendr-host-icon").w_full().h(292).bg(t.popover).text_size(TEXT.body).text_color(t.foreground)
+    .child(h_flex().h(38).flex_none().px(6).items_center().justify_between().border_b(1).border_color(t.border)
       .child(segments(t, "host-icon-tab", ICON_TABS, view.tab, (id, cx) => { view.tab = id; cx.notify(); }))
       .child(button(t, "host-icon-reset", "Reset", () => chooseHostIcon(key, null), { kind: "quiet", icon: "mods/tendr/icons/refresh.svg" })))
     .when(view.tab === "image", (el) => el.child(
@@ -82,15 +82,15 @@ export function renderHostIcon(view, { key }) {
         .child(button(t, "host-icon-pick", "Choose picture…", (cx) => { cx.spawn(() => pickImage(key)); })),
     ))
     .when(view.tab !== "image", (el) => el
-      .child(field(t, "host-icon-search", view.search, { icon: "mods/workspace-chrome/search.svg" }).mx(9).mt(8).mb(4).flex_none())
+      .child(field(t, "host-icon-search", view.search, { icon: "mods/workspace-chrome/search.svg" }).mx(6).mt(6).mb(4).flex_none())
       .child(div().id(`host-icon-list-${view.tab}`).flex_1().min_h(0).overflow_y_scroll()
-        .child(h_flex().px(9).pb(6).flex_wrap().children(cells))))
+        .child(h_flex().px(8).pb(6).gap(2).flex_wrap().children(cells))))
     .when(view.tab === "icon", (el) => el.child(
-      h_flex().h(42).flex_none().px(12).items_center().justify_between().border_t(1).border_color(t.border)
+      h_flex().h(34).flex_none().px(8).items_center().justify_between().border_t(1).border_color(t.border)
         .children(ICON_COLORS.map((color) => (
-          div().id(`host-icon-color-${color ?? "none"}`).size(24).flex().items_center().justify_center().rounded_full().cursor_pointer()
+          div().id(`host-icon-color-${color ?? "none"}`).size(20).flex().items_center().justify_center().rounded_full().cursor_pointer()
             .border_2().border_color((now.color ?? null) === color ? t.dim : CLEAR)
             .on_click(() => chooseHostIcon(key, { color }))
-            .child(div().size(16).rounded_full().bg(color ?? CLEAR).when(!color, (dot) => dot.border_2().border_color(t.muted)))))),
+            .child(div().size(13).rounded_full().bg(color ?? CLEAR).when(!color, (dot) => dot.border_2().border_color(t.muted)))))),
     ));
 }

@@ -33,7 +33,7 @@ flowchart TD
 | `plugins/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
 | `plugins/preview/` | 顯示一個檔案，見[下一節](#預覽) |
 | `plugins/sidebar.js` | 側欄的框架：搜尋、分頁、底下的按鈕。三個分頁是它建立的物件，只在顯示時才讀取 |
-| `plugins/spaces.js` | Spaces 分頁：主機 → space（小色塊），裡面多於一個終端才列在下面；只有名字和狀態。主機資料、摺疊、重新連接和選單繼承 Herdr 的 Spaces，畫面自己畫；主機和 space 可拖動排序，快捷鍵跟著順序 |
+| `plugins/spaces.js` | Spaces 分頁：主機 → space 的名字（小字）→ 每個分頁一行：圖標、程式、路徑（agent 則是它在做的事）；主機之間只留空，不畫線。主機資料、摺疊、重新連接和選單繼承 Herdr 的 Spaces，畫面自己畫；主機和 space 可拖動排序，快捷鍵跟著順序 |
 | `plugins/files.js` | Files 分頁 |
 | `plugins/host-icon.js` | 主機圖標：右鍵 › Change icon 的小框（圖標、emoji、圖片、顏色）。選擇存在 `tendr.hostIcons`，圖片複製到設定資料夾的 `host-icons/`；畫圖標的 `hostIcon`（Spaces 和 SFTP 共用）和可選的圖標在 `lib/host-icons.js`，檔案在 `icons/host/`（Lucide） |
 | `plugins/changes.js` | Changes：`ChangesList`（分頁）和 `Diff`（右側），都繼承 Herdr 的 Changes，只重畫。`build.rs` 把 Herdr 的 `changes` 和 `spaces` 複製成 `herdr-changes.js`、`herdr-spaces.js` |
@@ -179,6 +179,8 @@ GPUI 只有平面圖形，圖片還會對齊到整個像素。所以 `vendor/` �
 | 輸入 | `field`、`checkbox` |
 | 狀態 | `dot`、`spinner`、`statusMark`、`tag` |
 | 浮動視窗 | `windowFrame`、`windowBar`；小框用 `floating` |
+
+彈出的都是同一種樣子（選單、指令面板、Go to、改名、確認）：圓角和窗格相同，邊線 `popup_edge`，選中那行 `picked`，搜尋和改名是一格填色、沒有邊框的輸入欄。兩個顏色由 `src/brand.rs` 的 `popup_colors` 從主題算出；Herdr 自己的彈窗只改了樣式值。
 
 顏色一律來自 `theme()`，半透明用 `tint`。`tests/plugins/all.sh` 的 `look` 會擋下寫死的圓角、字級和另造的輸入框。Settings 例外：它繼承 Herdr 的視窗，沿用 Herdr 的元件。
 

@@ -27,7 +27,7 @@ let closed = 0;
 const values: Record<string, any> = {
   View: class {}, div: element, svg: element, v_flex: element, h_flex: element,
   Input: { new: element }, InputState: { new: () => ({ handlers: {} as Record<string, any>, on(name: string, handler: any) { this.handlers[name] = handler; }, focus() {} }) },
-  agents: () => [], spaces: () => testSpaces, terminals: () => [], theme: () => ({ hover: "hover" }),
+  agents: () => [], spaces: () => testSpaces, terminals: () => [], theme: () => ({ hover: "hover", picked: "picked" }),
   settings: () => ({ zoom: 1.2 }), props: () => ({}), shared: () => ({}),
   setShared() {}, closeOverlay() { closed++; }, openOverlay() {}, run(...args: unknown[]) { commands.push(args); }, hc() {},
 };
@@ -63,7 +63,7 @@ test("picker reveals keyboard selection in its measured, constrained list", () =
     tree.calls.on_key_down[0]({ key: "up" }, cx);
     tree = view.render();
     const selected = find(tree, machines ? `pk-space-machine-${machines - 1}` : "pk-space-here");
-    expect(selected.calls.top[0]).toBe(height - 32);
+    expect(selected.calls.top[0]).toBe(height - 28);
     expect(selected.calls.bottom[0]).toBe(0);
     const list = find(tree, "pk-list");
     expect(list.calls.h[0]).toBeLessThanOrEqual(320);
@@ -98,22 +98,22 @@ test("picker arrows reach earlier and Enter unfolds without closing or losing se
   expect(view.at).toBe(0);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["picked"]);
   view.input.handlers.submit({}, cx);
   tree = view.render();
   expect(view.showEarlier).toBe(true);
   expect(closed).toBe(0);
   expect(commands).toEqual([]);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["picked"]);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["picked"]);
   tree.calls.on_key_down[0]({ key: "up" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   tree = view.render();
   expect(view.showEarlier).toBe(false);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["picked"]);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
@@ -129,11 +129,11 @@ test("picker clicking earlier keeps selection on the toggle when rows shift", ()
   find(view.render(), "pk-earlier").calls.on_click[0]({}, cx);
   let tree = view.render();
   expect(view.showEarlier).toBe(true);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["picked"]);
   expect(closed).toBe(0);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["picked"]);
 });
 
 test("picker search selects the first matching tab before earlier", () => {
@@ -149,7 +149,7 @@ test("picker search selects the first matching tab before earlier", () => {
     view.input.handlers.change({}, cx);
     const tree = view.render();
     const id = busyMatches ? "busy-tab" : "quiet-tab";
-    expect(find(tree, `pk-${id}`).calls.bg).toEqual(["hover"]);
+    expect(find(tree, `pk-${id}`).calls.bg).toEqual(["picked"]);
     view.input.handlers.submit({}, cx);
     expect(commands).toEqual([["tab.select", { id }]]);
     expect(closed).toBe(1);
@@ -163,14 +163,14 @@ test("picker search still lets arrows select and unfold earlier", () => {
   view.input.value = () => "quiet tab";
   view.input.handlers.change({}, cx);
   let tree = view.render();
-  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["picked"]);
   tree.calls.on_key_down[0]({ key: "up" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["picked"]);
   view.input.handlers.submit({}, cx);
   tree = view.render();
   expect(view.showEarlier).toBe(true);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["picked"]);
   expect(closed).toBe(0);
   expect(commands).toEqual([]);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
