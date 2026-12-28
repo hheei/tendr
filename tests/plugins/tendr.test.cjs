@@ -175,7 +175,7 @@ const box = {
   fonts: () => ["Geist"],
   telemetry: () => null,
   unavailableLayoutOptions: () => ({}),
-  ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {} }) },
+  ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }) }) },
   updates: () => ({ app: {}, core: {}, mode: "auto" }),
   themes: () => [
     { name: "abyssal-trench", light: false, colors: { background: "#06101a", foreground: "#dce6ee", terminal_foreground: "#b8cdd9", accent: "#4a90c9", ansi1: "#e26a6a", ansi2: "#52c79a", ansi3: "#d4b25e", ansi5: "#9179c9" } },
@@ -301,6 +301,7 @@ const bundle = [
   "sftp/transfer.js",
   "sftp/icons.js",
   "sftp/overlays.js",
+  "sftp/pointer.js",
   "sftp/index.js",
   "chat/config.js",
   "chat/backend.js",
@@ -857,16 +858,16 @@ async function main() {
 
   preferences["tendr.sftp.show-hidden"] = { a: true };
   // macOS-style multi-select on full row: plain click, Cmd+click toggle, Shift+click range from anchor
-  findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ click_count: 1 }, cx);
+  findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 1 }, cx);
   assert.deepEqual([...sftpMod.selection.names], ["docs"]);
-  findById(sftpMod.render(cx), "sftp-a-notes.txt").handlers["on_mouse_down:left"]({ click_count: 1, modifiers: { shift: true } }, cx);
+  findById(sftpMod.render(cx), "sftp-a-notes.txt").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 1, modifiers: { shift: true } }, cx);
   assert.deepEqual([...sftpMod.selection.names], ["docs", ".env", "notes.txt"], "Shift+click selects contiguous range from anchor");
-  findById(sftpMod.render(cx), "sftp-a-.env").handlers["on_mouse_down:left"]({ click_count: 1, modifiers: { platform: true } }, cx);
+  findById(sftpMod.render(cx), "sftp-a-.env").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 1, modifiers: { platform: true } }, cx);
   assert.deepEqual([...sftpMod.selection.names], ["docs", "notes.txt"], "Cmd+click toggles individual item out");
   assert.equal(sftpMod.panes.a.root, "/home/chlo", "single/modifier clicks do not enter folder");
 
   // Double click anywhere on row enters folder
-  findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ click_count: 2 }, cx);
+  findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 2 }, cx);
   await drain();
   assert.equal(sftpMod.panes.a.root, "/home/chlo/docs", "double clicking row enters folder");
 
@@ -1023,13 +1024,70 @@ async function main() {
   const barText = () => collectText(findById(sftpMod.render(cx), "sftp-copy-status")).join(" | ");
   const press = (id) => findById(sftpMod.render(cx), id).handlers.on_click({}, cx);
 
-  // Quick click does NOT immediately enter drag state (uses pendingDrag delay); dragging into Host B promotes and copies
-  calls.length = 0;
-  const dualTree2 = sftpMod.render(cx);
-  findById(dualTree2, "sftp-a-notes.txt").handlers["on_mouse_down:left"]({ click_count: 1 }, cx);
-  assert.equal(sftpMod.drag, null, "mouse down starts pendingDrag, not immediate visual drag");
-  assert.ok(sftpMod.pendingDrag, "pendingDrag recorded");
-  findById(dualTree2, "sftp-drop-b").handlers["on_mouse_up:left"](null, cx);
+  // Choosing and dragging, as in Finder. Rows are 28 high.
+  {
+    const names = plain(sftpMod.panes.a.entries.map((x) => x.name));
+    const chosen = () => [...sftpMod.selection.names];
+    const down = (name, { x = 100, y = 10, ...e } = {}) => {
+      const el = findById(sftpMod.render(cx), name === null ? "sftp-drop-a" : `sftp-a-${name}`);
+      el.handlers["on_mouse_down:left"]({ click_count: 1, position: { x, y }, local_position: { x, y: 10 }, ...e }, cx);
+    };
+    const moveTo = (x, y, pressed_button = "left") =>
+      sftpMod.render(cx).handlers.on_window_mouse_move({ position: { x, y }, local_position: { x, y }, pressed_button }, cx);
+    const up = (id) => findById(sftpMod.render(cx), id).handlers["on_mouse_up:left"](null, cx);
+    const key = (key, modifiers = {}) => sftpMod.render(cx).handlers.on_key_down({ key, modifiers }, cx);
+    const [first, second] = names;
+    assert.ok(second, "the list has two files to choose from");
+
+    down(null, { y: 10 + 28 * names.length });
+    moveTo(100, 10);
+    assert.deepEqual(chosen(), names, "from below the list upwards, everything passed is chosen");
+    moveTo(100, 10, null);
+    assert.equal(sftpMod.press, null, "a button let go outside the window ends it");
+    down(second);
+    up(`sftp-a-${second}`);
+    assert.deepEqual(chosen(), [second], "a click on one of several leaves that one");
+
+    key("escape");
+    down(first);
+    moveTo(102, 12);
+    assert.equal(sftpMod.drag ?? sftpMod.press.marquee, false, "a shaking hand is still a click");
+    moveTo(100, 38);
+    assert.deepEqual([sftpMod.drag, chosen()], [null, [first, second]], "down from the empty part of a row chooses");
+    moveTo(100, 10);
+    assert.deepEqual(chosen(), [first], "and back gives them up again");
+    up("sftp-drop-a");
+
+    key("escape");
+    findById(sftpMod.render(cx), `sftp-item-a-${first}`).handlers["on_mouse_down:left"](null, cx);
+    down(first);
+    moveTo(100, 38);
+    assert.deepEqual(plain(sftpMod.drag.names), [first], "from a name, every direction drags");
+    assert.deepEqual(Array.from(collectText(findById(sftpMod.render(cx), "sftp-dragged"))), [first]);
+    key("escape");
+    assert.equal(sftpMod.drag, null, "Escape gives up a drag");
+
+    key("a", { platform: true });
+    assert.deepEqual(chosen(), names);
+    key("escape");
+    key("down");
+    key("down", { shift: true });
+    assert.deepEqual(chosen(), [first, second]);
+    key("up");
+    assert.deepEqual(chosen(), [first]);
+    key("enter");
+    assert.equal(sftpMod.renaming.name, first, "Enter renames");
+    key("a", { platform: true });
+    assert.deepEqual(chosen(), [first], "an input keeps its keys");
+    key("escape");
+    key("escape");
+
+    // Dragging into Host B copies.
+    calls.length = 0;
+    down("notes.txt");
+    moveTo(300, 10);
+    up("sftp-drop-b");
+  }
   await settle();
   assert.equal(copies.length, 1, "dropping on Host B starts one copy");
   let { job, changed, resolve } = copies[0];

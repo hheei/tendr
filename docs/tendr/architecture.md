@@ -40,7 +40,7 @@ flowchart TD
 | `plugins/viewer.js` | 右側面板：顯示側欄選的檔案或 diff |
 | `plugins/lib/opened.js` | 每個 Space 開著什麼；側欄寫、`viewer.js` 讀，`tabs.js` 按它顯示或隱藏 `panel` |
 | `plugins/lib/folder.js` | 目前終端所在的資料夾 |
-| `plugins/sftp/` | `index` 面板、`ops` 主機清單與檔案操作、`transfer` 複製引擎、`overlays` 選單、`icons` 檔名顏色與大小。右邊上次的主機和資料夾記在 `tendr.sftpRight` |
+| `plugins/sftp/` | `index` 面板、`pointer` 選取與拖動（按下的位置和方向決定是框選還是拖動，見 `press`）、`ops` 主機清單與檔案操作、`transfer` 複製引擎、`overlays` 選單、`icons` 檔名顏色與大小。右邊上次的主機和資料夾記在 `tendr.sftpRight` |
 | `plugins/chat/` | `index` 畫面、`session` 連線與生命週期、`actions` 輸入與指令、`backend` moshi-hook 介面、`model` 純狀態運算、`cards` / `minimap` / `overlays` 元件、`config` 設定 |
 | `plugins/skillshare/` | `index` 視窗、`model` 純運算與腳本、`loader` 讀取、`operations` 動作、`jobs` 長時間工作、`channel` 視窗間溝通 |
 | `plugins/{tabs,pane,footer}.js` | 分頁列、pane 頂條、底部列 |

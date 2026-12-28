@@ -275,6 +275,7 @@ function renderFilesRows(view, prefix, depth, out, t) {
     out.push(
       row(t, `file-${path}`, !entry.dir && isOpened(item))
         .w_full().pl(8 + depth * 14)
+        .drag_paths([absPath], { on: view.on ?? null }) // a terminal takes them as text
         .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : toggleOpened(item)))
         .on_mouse_down("right", (e, cx) => {
           cx.stop_propagation();

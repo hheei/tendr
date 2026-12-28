@@ -3,7 +3,7 @@
 // Host A is fixed to the active Space's host (clicking its badge toggles following focused terminal cwd).
 // Host B can switch to any known SSH host, and opens where it was last.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Popup, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, InputState, Popup, ScrollHandle, Scrollbar } from "gpui-base";
 import {
   spaces, panes, focused, theme, closeOverlay, shared, setShared, props, notify, pickFolder, home,
 } from "herdr";
@@ -15,6 +15,7 @@ import {
   archiveItem, discoverHosts, hostKey, listDirectory, orderHosts,
   pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
 } from "./ops.js";
+import { ROW, cancel, clearSelection, isSelected, move, press, release, selectAll, step, visibleEntries } from "./pointer.js";
 import { cancelCopy, followCopy, runCopy } from "./transfer.js";
 import { formatFileSize, lsColorForEntry } from "./icons.js";
 import { getTendrPrefs } from "../lib/prefs.js";
@@ -27,7 +28,6 @@ import {
   CLEAR, RADIUS, TEXT, button, dot, field, floating, iconButton, menuHeight, menuRow, row, stop, tint, windowFrame,
 } from "../lib/ui.js";
 
-const DRAG_DELAY_MS = 180;
 const MAX_HISTORY = 30;
 export const SFTP_OVERLAY_KEY = "tendr.sftpOverlay";
 // The running copy, so that a panel opened again finds it: { src, dst, names, kept, work }.
@@ -60,6 +60,7 @@ function makePaneState(slot, host, root) {
     error: null,
     editingPath: false,
     pathHovered: false,
+    scroll: ScrollHandle.new(),
     pathInput: InputState.new({ placeholder: "Enter path (supports ~, $VAR)…" }),
     seq: 0,
   };
@@ -71,76 +72,11 @@ function pushHistory(p, prev) {
   if (p.history.length > MAX_HISTORY) p.history.shift();
 }
 
-function clearSelection(view, slot) {
-  if (!slot || view.selection.slot === slot) {
-    view.selection = { slot: null, names: new Set(), anchor: null };
-  }
-}
-
-function isSelected(view, slot, name) {
-  return view.selection.slot === slot && view.selection.names.has(name);
-}
-
-function visibleEntries(p) {
-  return showHiddenFor(p.slot) ? p.entries : p.entries.filter((e) => !e.name.startsWith("."));
-}
-
-/** macOS-style selection: plain click, Cmd/Ctrl toggle, Shift contiguous range from anchor. */
-function updateSelection(view, slot, entryName, modifiers) {
-  const shift = Boolean(modifiers?.shift);
-  const toggle = Boolean(modifiers?.platform || modifiers?.control);
-  const sel = view.selection;
-  const shown = visibleEntries(view.panes[slot]);
-
-  if (shift && sel.slot === slot && sel.anchor) {
-    const aIdx = shown.findIndex((e) => e.name === sel.anchor);
-    const bIdx = shown.findIndex((e) => e.name === entryName);
-    if (aIdx >= 0 && bIdx >= 0) {
-      const lo = Math.min(aIdx, bIdx);
-      const hi = Math.max(aIdx, bIdx);
-      const next = toggle ? new Set(sel.names) : new Set();
-      for (let i = lo; i <= hi; i++) next.add(shown[i].name);
-      view.selection = { slot, names: next, anchor: sel.anchor };
-      return;
-    }
-  }
-  if (toggle && sel.slot === slot) {
-    const next = new Set(sel.names);
-    if (next.has(entryName)) {
-      next.delete(entryName);
-      view.selection = { slot: next.size ? slot : null, names: next, anchor: sel.anchor === entryName ? null : sel.anchor };
-    } else {
-      next.add(entryName);
-      view.selection = { slot, names: next, anchor: entryName };
-    }
-    return;
-  }
-  view.selection = { slot, names: new Set([entryName]), anchor: entryName };
-}
-
-function resetDrag(view) {
-  const drag = view.drag ?? view.pendingDrag;
-  const wasDragging = Boolean(view.drag);
-  view.pendingDrag = null;
-  view.drag = null;
-  view.dropTarget = null;
-  return { drag, wasDragging };
-}
-
+/** The button came up over `targetDir` in a list: what was dragged there from the other one is copied. */
 function finishDrag(view, slot, targetDir, cx) {
-  const { drag, wasDragging } = resetDrag(view);
-  if (drag && drag.from !== slot) {
-    runTransfer(view, drag.host, drag.paths, view.panes[slot].host, targetDir, slot, cx);
-    return;
-  }
-  if (wasDragging) cx.notify();
-}
-
-function promoteDragIfCrossPane(view, targetSlot) {
-  if (view.pendingDrag && view.pendingDrag.from !== targetSlot) {
-    view.drag = view.pendingDrag;
-    view.pendingDrag = null;
-  }
+  const drag = release(view);
+  if (drag && drag.from !== slot) runTransfer(view, drag.host, drag.paths, view.panes[slot].host, targetDir, slot, cx);
+  else cx.notify();
 }
 
 export function initSftp(view, cx) {
@@ -166,10 +102,11 @@ export function initSftp(view, cx) {
   view.pressedHost = null;
   view.dragOverHost = null;
   view.hoveredRow = null;
-  view.selection = { slot: null, names: new Set(), anchor: null };
+  view.selection = { slot: null, names: new Set(), anchor: null, lead: null };
+  view.active = "a"; // the list the keyboard is in
   view.renaming = null;
   view.renameInput = InputState.new({ placeholder: "New name" });
-  view.pendingDrag = null;
+  view.press = null;
   view.drag = null;
   view.dropTarget = null;
   /** The copy in the floating bar: running, asking or failed. */
@@ -179,16 +116,6 @@ export function initSftp(view, cx) {
   // Baseline seq counter to any persisted shared() value so reloading the mod
   // never replays a stale item-action command from shared.json.
   view.lastItemActionSeq = Number(/** @type {any} */ (shared(ITEM_ACTION_KEY))?.seq) || 0;
-
-  // Promote pendingDrag -> drag after a short hold delay so normal clicks never flicker.
-  cx.timer.every(60, (context) => {
-    if (!view.pendingDrag || view.drag) return;
-    if (Date.now() - view.pendingDrag.at >= DRAG_DELAY_MS) {
-      view.drag = view.pendingDrag;
-      view.pendingDrag = null;
-      context.notify();
-    }
-  });
 
   view.renameInput.on("submit", (_e, context) => {
     const target = view.renaming;
@@ -530,6 +457,12 @@ function openItemMenu(view, slot, entry, event) {
   }, event);
 }
 
+function startRename(view, slot, name) {
+  view.renaming = { slot, name };
+  view.renameInput.set_value(name);
+  view.renameInput.focus();
+}
+
 function syncItemAction(view, cx) {
   const act = /** @type {{ slot?: string, name?: string, names?: string[], dir?: boolean, action?: string, seq?: number } | undefined} */ (shared(ITEM_ACTION_KEY));
   if (!act || !act.seq || act.seq <= view.lastItemActionSeq) return;
@@ -542,9 +475,7 @@ function syncItemAction(view, cx) {
   if (act.action === "open") {
     openEntry(view, slot, entry, cx, { notifyNow: false });
   } else if (act.action === "rename") {
-    view.renaming = { slot, name: entry.name };
-    view.renameInput.set_value(entry.name);
-    view.renameInput.focus();
+    startRename(view, slot, entry.name);
   } else if (act.action === "copy") {
     const to = slot === "a" ? "b" : "a", dst = view.panes[to];
     const paths = names.map((n) => joinPath(p.root, n));
@@ -597,6 +528,7 @@ export function closeSftp(view) {
   if (view?.overlayId && shared(SFTP_OVERLAY_KEY) === view.overlayId) {
     setShared(SFTP_OVERLAY_KEY, null);
   }
+  for (const p of Object.values(view.panes ?? {})) p.scroll.release();
 }
 
 function showEntries(view, p, entries) {
@@ -622,8 +554,6 @@ function renderRows(view, slot, t) {
   const p = view.panes[slot];
   const prefs = getTendrPrefs();
   const list = visibleEntries(p);
-  const dragBg = tint(t.accent, "28");
-  const dropBg = tint(t.accent, "18");
 
   return list.map((entry, idx) => {
     const abs = joinPath(p.root, entry.name);
@@ -635,12 +565,11 @@ function renderRows(view, slot, t) {
     const topRadius = selected && prevSelected ? 0 : RADIUS.control;
     const bottomRadius = selected && nextSelected ? 0 : RADIUS.control;
     const isRenaming = Boolean(view.renaming?.slot === slot && view.renaming?.name === entry.name);
-    const isDraggingSelf = Boolean(view.drag && view.drag.from === slot && view.drag.names.includes(entry.name));
     const isDropHere = Boolean(
       view.drag && view.drag.from !== slot && entry.dir
       && view.dropTarget?.slot === slot && view.dropTarget?.dir === abs
     );
-    const showHoverActions = isHovered && !isRenaming && !view.drag;
+    const showHoverActions = isHovered && !isRenaming && !view.drag && !view.press?.marquee;
 
     const itemCore = isRenaming
       ? field(t, `sftp-rename-input-${slot}-${entry.name}`, view.renameInput, { small: true, on: true })
@@ -656,31 +585,26 @@ function renderRows(view, slot, t) {
       : h_flex()
         .id(`sftp-item-${slot}-${entry.name}`)
         .h_full().gap(7).min_w(0).items_center()
+        .on_mouse_down("left", () => { view.onText = true; }) // the row's own comes next
         .on_mouse_down("right", (e, context) => {
           context.stop_propagation();
           openItemMenu(view, slot, entry, e);
         })
         .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().min_w(0).truncate().text_color(isDraggingSelf ? t.accent : prefs.sftpColorNames ? lsColorForEntry(entry, t) : t.foreground).child(entry.name))
-        .when(isDraggingSelf, (el) => el.child(div().text_size(TEXT.tiny).text_color(t.accent)
-          .child(view.drag.names.length > 1 ? `↗${view.drag.names.length}` : "↗")));
+        .child(div().min_w(0).truncate().text_color(prefs.sftpColorNames ? lsColorForEntry(entry, t) : t.foreground).child(entry.name));
 
     return h_flex()
       .id(`sftp-${slot}-${entry.name}`)
-      // Always reserve 1px border so toggling selection/drag/drop never shifts text by 1px.
-      .h(28).flex_none().px(8).gap(4)
+      .h(ROW).flex_none().px(8).gap(4)
       .items_center().rounded_t(topRadius).rounded_b(bottomRadius).cursor_pointer()
-      .border_1().border_color(isDraggingSelf || isDropHere ? t.accent : CLEAR)
-      .when(selected && !isDraggingSelf && !isDropHere, (el) => el.bg(t.selected))
-      .when(isDraggingSelf, (el) => el.bg(dragBg).text_color(t.accent).opacity(0.75))
-      .when(isDropHere, (el) => el.bg(dropBg))
-      .hover((s) => s.bg(t.hover))
+      .when(selected, (el) => el.bg(t.selected))
+      .when(isDropHere, (el) => el.bg(tint(t.accent, "38")))
+      .when(!selected && !view.drag && !view.press?.marquee, (el) => el.hover((s) => s.bg(t.hover)))
       .on_hover((hovered, context) => {
         if (hovered) view.hoveredRow = { slot, name: entry.name };
         else if (view.hoveredRow?.slot === slot && view.hoveredRow?.name === entry.name) {
           view.hoveredRow = null;
         }
-        promoteDragIfCrossPane(view, slot);
         if (view.drag && view.drag.from !== slot) {
           const dir = entry.dir ? abs : p.root;
           if (hovered) view.dropTarget = { slot, dir };
@@ -692,28 +616,16 @@ function renderRows(view, slot, t) {
       })
       .on_mouse_down("left", (e, context) => {
         context.stop_propagation();
+        const onText = view.onText;
+        view.onText = false;
         if (isRenaming) return;
-        if ((e?.click_count ?? 1) >= 2) {
-          resetDrag(view);
+        view.handle.focus();
+        if (e.click_count >= 2) {
+          cancel(view);
           openEntry(view, slot, entry, context);
           return;
         }
-        const mods = e?.modifiers;
-        const plain = !mods?.shift && !mods?.platform && !mods?.control;
-        const keepMulti = plain && isSelected(view, slot, entry.name) && view.selection.names.size > 1;
-        if (!keepMulti) updateSelection(view, slot, entry.name, mods);
-        if (plain) {
-          const dragNames = isSelected(view, slot, entry.name) && view.selection.names.size > 0
-            ? [...view.selection.names]
-            : [entry.name];
-          view.pendingDrag = {
-            from: slot,
-            names: dragNames,
-            paths: dragNames.map((n) => joinPath(p.root, n)),
-            host: p.host,
-            at: Date.now(),
-          };
-        }
+        press(view, slot, entry.name, e, { onText, scrolled: p.scroll.offset().y });
         context.notify();
       })
       .on_mouse_up("left", (_e, context) => {
@@ -734,7 +646,8 @@ function renderRows(view, slot, t) {
       .when(!showHoverActions && !isRenaming, (el) => {
         const meta = yaziLinemode(view, slot, entry, prefs);
         return meta
-          ? el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(meta))
+          ? el.child(div().id(`sftp-meta-${slot}-${entry.name}`).flex_none().text_size(TEXT.tiny).text_color(t.dim)
+            .on_mouse_down("left", () => { view.onText = true; }).child(meta))
           : el;
       })
       .when(showHoverActions, (el) => el.children([
@@ -810,7 +723,7 @@ function closeHostDropdown(view) {
 function renderHostPane(view, slot, t, actions = []) {
   const p = view.panes[slot];
   const scrollId = `sftp-tree-${slot}`;
-  const isDropPane = Boolean(view.drag && view.drag.from !== slot && view.dropTarget?.slot === slot);
+  const isDropPane = Boolean(view.drag && view.drag.from !== slot && view.dropTarget?.slot === slot && view.dropTarget.dir === p.root);
   const shownEntries = visibleEntries(p);
 
   const crumbStrip = h_flex()
@@ -1007,21 +920,19 @@ function renderHostDropdown(view, t) {
   const body = div()
     .id(`sftp-drop-${slot}`)
     .flex_1().min_h(0).relative()
-    .border_1().border_color(isDropPane ? t.done : CLEAR)
+    .border_1().border_color(isDropPane ? tint(t.accent, "70") : CLEAR)
     .on_hover((hovered, context) => {
-      promoteDragIfCrossPane(view, slot);
       if (!view.drag || view.drag.from === slot) return;
       if (hovered && view.dropTarget?.slot !== slot) {
         view.dropTarget = { slot, dir: p.root };
         context.notify();
       }
     })
-    .on_mouse_down("left", (_e, context) => {
+    .on_mouse_down("left", (e, context) => {
       context.stop_propagation();
-      if (view.selection.slot === slot) {
-        clearSelection(view, slot);
-        context.notify();
-      }
+      view.handle.focus();
+      press(view, slot, null, e, { scrolled: p.scroll.offset().y });
+      context.notify();
     })
     .on_mouse_down("right", (e, context) => {
       context.stop_propagation();
@@ -1034,7 +945,7 @@ function renderHostDropdown(view, t) {
       if (!e?.paths?.length) return;
       runTransfer(view, null, e.paths, p.host, p.root, slot, context);
     })
-    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().px(6).pb(view.copy ? 56 : 10)
+    .child(v_flex().id(scrollId).track_scroll(p.scroll).absolute().inset_0().overflow_y_scroll().px(6).pb(view.copy ? 56 : 10)
       .children(renderRows(view, slot, t))
       .when(Boolean(p.error) || !shownEntries.length, (el) =>
         el.child(div().p(8).text_size(TEXT.small).text_color(t.dim)
@@ -1046,6 +957,37 @@ function renderHostDropdown(view, t) {
     .flex_1().h_full().min_w(0).min_h(0)
     .child(paneHeader)
     .child(body);
+}
+
+/** The keys of Finder. An input that has the keyboard keeps them. */
+function pressKey(view, e, cx) {
+  if (view.hostMenuOpen || view.renaming || view.panes.a.editingPath || view.panes.b.editingPath) return;
+  const slot = view.selection.slot ?? view.active, p = view.panes[slot];
+  const { shift, platform, control } = e.modifiers, command = platform || control;
+  const only = view.selection.names.size === 1 ? visibleEntries(p).find((entry) => isSelected(view, slot, entry.name)) : null;
+  if (command && e.key === "a") selectAll(view, slot);
+  else if (command && e.key === "up") navigatePane(view, slot, parentPath(p.root), cx);
+  else if (command && e.key === "down") { if (only) openEntry(view, slot, only, cx); }
+  else if (command) return;
+  else if (e.key === "up" || e.key === "down") {
+    const row = step(view, slot, e.key === "up" ? -1 : 1, shift);
+    if (row !== null) p.scroll.scroll_to_item(row);
+  } else if (e.key === "enter") { if (only) startRename(view, slot, only.name); }
+  else if (e.key === "space") { if (only && !only.dir) openEntry(view, slot, only, cx); }
+  else return;
+  cx.stop_propagation();
+  cx.notify();
+}
+
+/** What is being dragged, beside the pointer: the first few by name, and how many when there are more than one. */
+function renderDragged({ from, names, at }, t, view) {
+  const folders = new Set(view.panes[from].entries.filter((e) => e.dir).map((e) => e.name));
+  return v_flex().id("sftp-dragged").absolute().left(at.x + 22).top(at.y + 10).gap(3)
+    .children(names.slice(0, 5).map((name) => h_flex().gap(5).items_center()
+      .child(svg(`mods/files/${folders.has(name) ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
+      .child(div().max_w(220).px(7).py(1).rounded_full().truncate().bg(t.accent).text_color(t.background).text_size(TEXT.small).child(name))))
+    .when(names.length > 1, (el) => el.child(h_flex().absolute().left(-9).top(-9).h(16).min_w(16).px(4)
+      .items_center().justify_center().rounded_full().bg(t.blocked).text_color(t.background).text_size(TEXT.tiny).child(String(names.length))));
 }
 
 export function renderSftp(view, cx) {
@@ -1069,9 +1011,12 @@ export function renderSftp(view, cx) {
 
   return windowFrame(t, "sftp")
     .track_focus(view.handle)
+    .on_window_mouse_move((e, context) => {
+      if (move(view, e, e.local_position, view.panes[view.press?.slot ?? "a"].scroll.offset().y)) context.notify();
+    })
     .on_key_down((e, context) => {
-      if (e.key !== "escape") return;
-      let changed = false;
+      if (e.key !== "escape") { pressKey(view, e, context); return; }
+      let changed = cancel(view);
       if (view.hostMenuOpen) {
         closeHostDropdown(view);
         changed = true;
@@ -1101,7 +1046,7 @@ export function renderSftp(view, cx) {
       }
     })
     .on_mouse_up("left", (_e, context) => {
-      if (resetDrag(view).wasDragging) context.notify();
+      if (cancel(view)) context.notify();
     })
     .child(div()
       .id("sftp-panes")
@@ -1109,5 +1054,6 @@ export function renderSftp(view, cx) {
       .child(renderHostPane(view, "a", t))
       .child(div().w(1).h_full().flex_none().bg(t.border))
       .child(renderHostPane(view, "b", t, actions)))
-    .when(Boolean(view.copy), (el) => el.child(renderActionBar(view, t)));
+    .when(Boolean(view.copy), (el) => el.child(renderActionBar(view, t)))
+    .when(Boolean(view.drag), (el) => el.child(renderDragged(view.drag, t, view)));
 }
