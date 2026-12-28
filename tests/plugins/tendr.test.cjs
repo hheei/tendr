@@ -364,7 +364,7 @@ async function main() {
   assert.equal(findLayout(layoutTree, "skillshare-panel"), null, "Skillshare runs as a floating overlay like SFTP, not a fixed layout column");
   assert.deepEqual(findLayout(layoutTree, "files").content, { mod: "tendr", props: { view: "files", bare: true } }, "Files panel routes through tendr mod with bare:true");
   assert.equal(findLayout(layoutTree, "changes").content.props?.bare, true, "Changes mod uses bare:true inside rounded panel card (no double border)");
-  assert.deepEqual([panel.radius, panel.border.color], [11, "edge"], "panel has the panes' corners and edge");
+  assert.deepEqual([panel.radius, panel.border.color], [11, "input"], "panel has the panes' corners and edge");
   assert.deepEqual(mainSurface.children.map((c) => c.id), ["main", "chat-surface"]);
   assert.deepEqual(findLayout(layoutTree, "chat-surface").content, { mod: "tendr", props: { view: "chat" } });
 

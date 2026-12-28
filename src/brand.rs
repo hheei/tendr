@@ -27,19 +27,11 @@ pub fn install_themes() {
     }
 }
 
-/// The colors a layout can use beside the theme's own: one of those with an opacity, `"canvas@60"`,
-/// to tint the glass behind the window, and `"edge"`, the line around a pane, light in a dark theme.
+/// A theme color with an opacity, `"canvas@60"`: a layout tints the glass behind the window with it.
 pub fn layout_color(name: &str) -> Option<gpui::Hsla> {
-    if name == "edge" {
-        return Some(crate::settings::color("foreground").opacity(if dark() { 0.22 } else { 0.12 }));
-    }
     let (name, percent) = name.split_once('@')?;
     let percent: f32 = percent.parse().ok().filter(|p| (0. ..=100.).contains(p))?;
     Some(crate::settings::try_color(name)?.opacity(percent / 100.))
-}
-
-fn dark() -> bool {
-    crate::settings::color("background").l < 0.5
 }
 
 /// Whether the window lets the system's glass through: its layout tints it with an opacity.
@@ -51,7 +43,7 @@ pub fn glass(root: &crate::layout::Node) -> bool {
 /// The shadow `"rim"`: a hairline on a pane's edge and a faint white line inside it, which reads
 /// as light on the edge in a dark theme. Drawn inside the pane, as every layout node clips.
 pub fn rim() -> Vec<gpui::BoxShadow> {
-    let hairline = if dark() { 0.85 } else { 0.12 };
+    let hairline = if crate::settings::color("background").l < 0.5 { 0.85 } else { 0.12 };
     let ring = |color: gpui::Hsla, alpha, width| {
         gpui::BoxShadow::new(gpui::px(0.), gpui::px(0.), color.opacity(alpha)).spread_radius(gpui::px(width)).inset()
     };
@@ -91,7 +83,6 @@ fn text_names_this_app_and_keeps_repository_links() {
 fn layout_colors_add_an_opacity_to_the_themes_own() {
     assert_eq!(layout_color("#ff0000@60"), Some(gpui::red().opacity(0.6)));
     assert_eq!(crate::settings::try_color("background@60").map(|color| color.a), Some(0.6));
-    assert!(crate::settings::try_color("edge").is_some_and(|color| color.a < 1.));
     for wrong in ["background", "no-such-color@60", "background@", "background@101"] {
         assert_eq!(layout_color(wrong), None, "{wrong}");
     }

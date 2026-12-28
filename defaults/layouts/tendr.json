@@ -177,7 +177,7 @@
                           "veil": 0.25,
                           "border": {
                             "width": 1,
-                            "color": "edge"
+                            "color": "input"
                           },
                           "corners": {
                             "radii": [
@@ -210,7 +210,7 @@
                       "radius": 11,
                       "border": {
                         "width": 1,
-                        "color": "edge"
+                        "color": "input"
                       },
                       "content": {
                         "mod": "tendr",
@@ -229,7 +229,7 @@
                   "radius": 11,
                   "border": {
                     "width": 1,
-                    "color": "edge"
+                    "color": "input"
                   },
                   "size": {
                     "px": 368
