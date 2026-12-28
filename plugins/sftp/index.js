@@ -16,7 +16,7 @@ import {
   pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
 } from "./ops.js";
 import {
-  PAD, ROW, cancel, chooseInBox, clearSelection, isSelected, marqueeBox, move, press, release, rowPastEdge, select, selectAll, step, visibleEntries,
+  PAD, ROW, cancel, chooseInBox, clearSelection, dropTarget, isSelected, marqueeBox, move, press, release, rowPastEdge, select, selectAll, step, visibleEntries,
 } from "./pointer.js";
 import { cancelCopy, followCopy, runCopy } from "./transfer.js";
 import { formatFileSize, lsColorForEntry } from "./icons.js";
@@ -110,7 +110,7 @@ export function initSftp(view, cx) {
   view.renameInput = InputState.new({ placeholder: "New name" });
   view.press = null;
   view.drag = null;
-  view.dropTarget = null;
+  view.overPane = null;
   /** The copy in the floating bar: running, asking or failed. */
   view.copy = null;
   /** @type {Map<string, { total: number, nonHidden: number }>} */
@@ -562,6 +562,7 @@ function renderRows(view, slot, t) {
   const p = view.panes[slot];
   const prefs = getTendrPrefs();
   const list = visibleEntries(p);
+  const target = dropTarget(view);
 
   return list.map((entry, idx) => {
     const abs = joinPath(p.root, entry.name);
@@ -573,10 +574,7 @@ function renderRows(view, slot, t) {
     const topRadius = selected && prevSelected ? 0 : RADIUS.control;
     const bottomRadius = selected && nextSelected ? 0 : RADIUS.control;
     const isRenaming = Boolean(view.renaming?.slot === slot && view.renaming?.name === entry.name);
-    const isDropHere = Boolean(
-      view.drag && view.drag.from !== slot && entry.dir
-      && view.dropTarget?.slot === slot && view.dropTarget?.dir === abs
-    );
+    const isDropHere = target?.slot === slot && target.dir === abs;
     const showHoverActions = isHovered && !isRenaming && !view.drag && !view.press?.marquee;
 
     const itemCore = isRenaming
@@ -612,13 +610,6 @@ function renderRows(view, slot, t) {
         if (hovered) view.hoveredRow = { slot, name: entry.name };
         else if (view.hoveredRow?.slot === slot && view.hoveredRow?.name === entry.name) {
           view.hoveredRow = null;
-        }
-        if (view.drag && view.drag.from !== slot) {
-          const dir = entry.dir ? abs : p.root;
-          if (hovered) view.dropTarget = { slot, dir };
-          else if (view.dropTarget?.slot === slot && view.dropTarget?.dir === dir) {
-            view.dropTarget = null;
-          }
         }
         context.notify();
       })
@@ -731,7 +722,8 @@ function closeHostDropdown(view) {
 function renderHostPane(view, slot, t, actions = []) {
   const p = view.panes[slot];
   const scrollId = `sftp-tree-${slot}`;
-  const isDropPane = Boolean(view.drag && view.drag.from !== slot && view.dropTarget?.slot === slot && view.dropTarget.dir === p.root);
+  const target = dropTarget(view);
+  const isDropPane = target?.slot === slot && target.dir === p.root;
   const shownEntries = visibleEntries(p);
 
   const crumbStrip = h_flex()
@@ -933,11 +925,9 @@ function renderHostDropdown(view, t) {
     .flex_1().min_h(0).relative().overflow_hidden()
     .border_1().border_color(isDropPane ? tint(t.accent, "70") : CLEAR)
     .on_hover((hovered, context) => {
-      if (!view.drag || view.drag.from === slot) return;
-      if (hovered && view.dropTarget?.slot !== slot) {
-        view.dropTarget = { slot, dir: p.root };
-        context.notify();
-      }
+      if (hovered) view.overPane = slot;
+      else if (view.overPane === slot) view.overPane = null;
+      if (view.drag) context.notify();
     })
     .on_mouse_down("left", (e, context) => {
       context.stop_propagation();

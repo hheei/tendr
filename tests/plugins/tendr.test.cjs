@@ -1117,6 +1117,21 @@ async function main() {
     findById(sftpMod.render(cx), "sftp-item-a-notes.txt").handlers["on_mouse_down:left"](null, cx);
     down("notes.txt");
     moveTo(300, 10);
+    const over = (id, hovered) => findById(sftpMod.render(cx), id).handlers.on_hover(hovered, cx);
+    const into = () => box.dropTarget(sftpMod)?.dir;
+    const { entries } = sftpMod.panes.b;
+    sftpMod.panes.b.entries = [{ name: "sub", dir: true, size: 0 }, { name: "file", dir: false, size: 1 }];
+    over("sftp-drop-b", true);
+    over("sftp-b-sub", true);
+    assert.equal(into(), "/Users/me/sub", "over a folder, into it");
+    over("sftp-b-sub", false);
+    assert.equal(into(), "/Users/me", "off it again, into the folder shown");
+    over("sftp-b-file", true);
+    over("sftp-b-file", false);
+    assert.equal(into(), "/Users/me", "also from a file to the blank below");
+    over("sftp-drop-b", false);
+    assert.equal(into(), undefined, "and nowhere once outside");
+    sftpMod.panes.b.entries = entries;
     up("sftp-drop-b");
   }
   await settle();

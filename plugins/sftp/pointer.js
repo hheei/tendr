@@ -131,6 +131,15 @@ export function move(view, event) {
   return true;
 }
 
+/** The folder the dragged files would go into: the one under the pointer, or the one the other side shows. */
+export function dropTarget(view) {
+  const slot = view.overPane;
+  if (!view.drag || !slot || slot === view.drag.from) return null;
+  const { root, entries } = view.panes[slot], over = view.hoveredRow;
+  const folder = over?.slot === slot && entries.some((e) => e.dir && e.name === over.name);
+  return { slot, dir: folder ? joinPath(root, over.name) : root };
+}
+
 /** The button came up. Gives what was being dragged. */
 export function release(view) {
   const { press: p, drag } = view;
@@ -143,7 +152,7 @@ export function release(view) {
 /** Ends a drag or a marquee without doing anything. True when there was one. */
 export function cancel(view) {
   const busy = Boolean(view.drag || view.press?.marquee);
-  view.press = view.drag = view.dropTarget = null;
+  view.press = view.drag = null;
   return busy;
 }
 
