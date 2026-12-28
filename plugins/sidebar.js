@@ -20,7 +20,7 @@ const EXPANDED_MIN_WIDTH = 160;
 const SEARCH = "mods/workspace-chrome/search.svg";
 
 const TABS = [
-  { id: "spaces", label: "Spaces", icon: "mods/workspace-chrome/server.svg" },
+  { id: "spaces", label: "Spaces", icon: "mods/tendr/icons/spaces.svg" },
   { id: "files", label: "Files", icon: "mods/workspace-chrome/folder.svg" },
   { id: "changes", label: "Changes", icon: "mods/workspace-chrome/git-compare.svg" },
 ];

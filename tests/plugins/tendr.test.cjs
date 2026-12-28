@@ -2268,7 +2268,7 @@ async function main() {
   await chatApi.closeChat(demoCheck);
 
   // 7. Owned SVG assets have explicit dimensions and currentColor
-  for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "layout", "plugin-settings", "home", "pencil", "trash"]) {
+  for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "spaces", "plugin-settings", "home", "pencil", "trash"]) {
     const file = path.join(modDir, "icons", `${name}.svg`);
     const svg = fs.readFileSync(file, "utf8");
     assert.match(svg, /width="\d+"/);
