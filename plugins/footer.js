@@ -53,7 +53,7 @@ export function renderFooter() {
 
   return h_flex()
     .id("tendr-footer")
-    .size_full().px(6).gap(14).items_center().bg(t.canvas)
+    .size_full().px(6).gap(14).items_center()
     .text_size(11.8).text_color(t.muted)
     .child(
       h_flex()

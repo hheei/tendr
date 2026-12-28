@@ -3,6 +3,20 @@
   "type": "column",
   "title": "Tendr",
   "options": {
+    "glass": {
+      "kind": "switch",
+      "label": "Glass",
+      "description": "The desktop shows softly through the window around the panes. macOS only.",
+      "default": false,
+      "set": {
+        "on": {
+          "root": { "background": "canvas@60", "terminal_opacity": 0 },
+          "sidebar": { "background": null },
+          "main": { "background": null, "content": { "pane": { "radius": 11 } } },
+          "panel": { "radius": 11 }
+        }
+      }
+    },
     "pane_veil": {
       "kind": "choice",
       "label": "Inactive pane dimming",

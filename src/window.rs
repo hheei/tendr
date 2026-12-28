@@ -6483,6 +6483,7 @@ impl Render for AppWindow {
         self.tick_floats(window);
         self.apply_titlebar(window);
         self.apply_blur(window);
+        crate::brand::match_glass(self.person.appearance, cx);
         if mods::publish_window(self.window_json(window)) {
             self.refresh_snapshot_mods(cx);
         }
@@ -6496,7 +6497,7 @@ impl Render for AppWindow {
         }
         let focused = self.focused_path(window, cx);
         let mut rendered_dividers = HashSet::new();
-        let background = c("background");
+        let background = if crate::brand::glass(self.shown_chrome()) { gpui::transparent_black() } else { c("background") };
         let scope = corners::Scope::root(self.chrome.window_blur, background);
         let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut rendered_dividers, cx);
         let tree = self.window_frame(tree, window, cx);

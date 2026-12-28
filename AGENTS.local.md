@@ -27,6 +27,8 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `assets/tendr/`, `defaults/frame/welcome/herdr.png` | the icon; `scripts/tendr-icons [1024px.png]` redraws every size |
 | `defaults/frame/welcome`, `palette` | the few strings that name the app or its folder |
 | `defaults/frame/settings/main.js` | three lines: the Tendr page (`plugins/settings.js`, copied in by `build.rs`) |
+| `src/brand.rs`, `settings.rs`, `window.rs`, `window/titlebar.rs` | glass: a root `background` such as `canvas@60` tints the system material behind the window (macOS) |
+| `vendor/gpui-pre-macos/src/window.rs` (`set_background_appearance`) | that material: `NSVisualEffectView` Sidebar on macOS 26+, in place of the plain window-server blur |
 | `plugins/` | the Tendr mod, one file or folder per feature; `build.rs` installs it as `mods/tendr` |
 | `defaults/layouts/tendr.json`, `themes/` | the layout a new home opens with, and the color themes |
 | `scripts/tendr-install` | installs a package for this person, with the version before kept and put back on failure |
@@ -51,4 +53,4 @@ cargo test --locked -p herdr-app -p herdr-shell
 sh tests/plugins/all.sh
 ```
 
-Needs Rust 1.95.0 and Zig 0.16.0. Push `tendr`, wait for the workflow, then tag `tendr-v<version>-<n>` to publish.
+Needs Rust 1.95.0 and Zig 0.16.0. Push `tendr`, wait for the workflow to pass, then tag that commit `tendr-v<version>-<n>`: the tag publishes the packages already built.

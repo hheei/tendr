@@ -27,6 +27,34 @@ pub fn install_themes() {
     }
 }
 
+/// A theme color with an opacity, `"canvas@60"`, so a layout can tint the glass behind the window
+/// in any theme. Only macOS has glass: elsewhere the color stays solid.
+pub fn see_through(color: &str) -> Option<gpui::Hsla> {
+    let (name, percent) = color.split_once('@')?;
+    let percent: f32 = percent.parse().ok().filter(|p| (0. ..=100.).contains(p))?;
+    let color = crate::settings::try_color(name)?;
+    Some(if cfg!(target_os = "macos") { color.opacity(percent / 100.) } else { color })
+}
+
+/// Whether the window lets the system's glass through: its layout tints it with a `see_through` color.
+pub fn glass(root: &crate::layout::Node) -> bool {
+    matches!(&root.background, Some(crate::layout::Background::Color(color)) if see_through(color).is_some_and(|color| color.a < 1.))
+}
+
+/// Glass is light or dark with the system, so a person who always wants one gets that glass too.
+pub fn match_glass(appearance: crate::settings::Appearance, cx: &mut gpui::App) {
+    use crate::settings::Appearance;
+    thread_local!(static APPLIED: std::cell::Cell<Appearance> = const { std::cell::Cell::new(Appearance::System) });
+    if APPLIED.replace(appearance) != appearance {
+        // Later: AppKit answers by asking the window, which is drawing now.
+        cx.defer(move |cx| cx.set_window_appearance(match appearance {
+            Appearance::System => None,
+            Appearance::Light => Some(gpui::WindowAppearance::Light),
+            Appearance::Dark => Some(gpui::WindowAppearance::Dark),
+        }));
+    }
+}
+
 /// Herdr's own texts (the help, the skill, the agents' guide) with this app's command and folder.
 /// Links to Herdr's repository stay.
 pub fn text(upstream: &str) -> String {
@@ -40,6 +68,16 @@ fn text_names_this_app_and_keeps_repository_links() {
         text("`herdr-app do` in ~/.config/herdr-app, see github.com/herdrdev/herdr-app/issues"),
         "`tendr do` in ~/.config/tendr, see github.com/herdrdev/herdr-app/issues"
     );
+}
+
+#[test]
+fn a_see_through_color_is_the_themes_own_and_solid_without_glass() {
+    let alpha = if cfg!(target_os = "macos") { 0.6 } else { 1. };
+    assert_eq!(see_through("#ff0000@60"), Some(gpui::red().opacity(alpha)));
+    assert_eq!(crate::settings::try_color("background@60").map(|color| color.a), Some(alpha));
+    for wrong in ["background", "no-such-color@60", "background@", "background@101"] {
+        assert_eq!(see_through(wrong), None, "{wrong}");
+    }
 }
 
 /// A merge can bring a new place that names the app to the system: it must use this file.

@@ -181,7 +181,7 @@ export function renderTabs(view, cx) {
     .on_mouse_down("left", stop)
     .on_click(toggleSidebar)
     .child(svg("mods/workspace-chrome/sidebar.svg").size(14));
-  return h_flex().size_full().min_w(0).pl(lightsPadding).gap(4).items_center().bg(t.canvas)
+  return h_flex().size_full().min_w(0).pl(lightsPadding).gap(4).items_center()
     .on_mouse_up("left", () => { view.pressed = null; })
     .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
     .child(sidebarToggleBtn)
