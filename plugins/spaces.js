@@ -174,6 +174,15 @@ async function syncTendrSpaceKeybindings() {
   }
 }
 
+const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+
+/** The color given in its menu, else one that stays the same for this space. */
+function spaceColor(t, id) {
+  const own = [...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % PALETTE.length;
+  const color = shared("space.colors")?.[id] ?? PALETTE[own];
+  return t[color] ?? color;
+}
+
 function osIcon(os) {
   return os === "Darwin" || os === "macos" ? "mods/tendr/icons/apple.svg"
     : os === "Linux" || os === "linux" ? "mods/tendr/icons/linux.svg"
@@ -299,12 +308,17 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     });
   }
 
-  spaceRow(space, index, t) {
+  /** With one terminal in it the row stands for that too; more are listed below it. */
+  spaceRow(space, tabs, index, t) {
+    const on = space.active && tabs.length < 2;
+    const state = tabs.length === 1 ? tabState(t, tabs[0]) : null;
     const row = h_flex().id(`space-${space.id}`).h(30).flex_none().px(8).gap(9).items_center().rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("right", () => this.menu(space))
-      .child(svg("mods/workspace-chrome/folder.svg").size(15).flex_none().text_color(t.ansi5))
-      .child(div().flex_1().min_w(0).truncate().child(space.name));
+      .child(div().size(9).mx(3).flex_none().rounded(3).bg(spaceColor(t, space.id)))
+      .child(div().flex_1().min_w(0).truncate().child(space.name))
+      .when(Boolean(state), (el) => el.child(state));
     return this.grip(row, t, {
       kind: `space:${machineKey(space.machine)}`, key: space.id, index,
       click: () => run("space.select", { id: space.id }),
@@ -346,9 +360,10 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
           rows.push(this.compact({ w: space, i }, t));
           return;
         }
-        rows.push(this.spaceRow(space, i, t));
-        for (const tab of space.tabs) {
-          if (tab.settled && !tab.active) continue;
+        const tabs = space.tabs.filter((tab) => tab.active || !tab.settled);
+        rows.push(this.spaceRow(space, tabs, i, t));
+        if (tabs.length < 2) return;
+        for (const tab of tabs) {
           if (space.active && tab.active) at = rows.length;
           rows.push(this.tabRow(space, tab, t));
         }

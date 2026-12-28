@@ -554,6 +554,7 @@ async function main() {
   const prevPanes = state.panes;
   state.spaces[2].tabs = [{ id: "j1", name: "1", active: true }, { id: "j2", name: "build", named: true }];
   state.panes = [{ pane: "p9", tab: "j1", title: "\u2733 Fix the relaxation", program: { name: "Claude Code", agent: true, icon: "icons/claude.svg" } }];
+  state.spaces[1].tabs = [{ id: "i1", name: "1", active: true }]; // alone: not listed
   sidebarMod.spaces.machines = [{ name: "judy", state: "connected" }, { name: "sccpu", state: "needs_login" }];
   const spacesTree = findById(sidebarMod.render(cx), "tendr-spaces");
   assert.deepEqual(Array.from(collectText(spacesTree)),

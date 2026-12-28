@@ -32,7 +32,7 @@ flowchart TD
 | `plugins/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
 | `plugins/preview/` | 顯示一個檔案，見[下一節](#預覽) |
 | `plugins/sidebar.js` | 側欄的框架：搜尋、分頁、底下的按鈕。三個分頁是它建立的物件，只在顯示時才讀取 |
-| `plugins/spaces.js` | Spaces 分頁：主機 → space → 裡面的終端，只有圖標、名字和狀態。主機資料、摺疊、重新連接和選單繼承 Herdr 的 Spaces，畫面自己畫；主機和 space 可拖動排序，快捷鍵跟著順序 |
+| `plugins/spaces.js` | Spaces 分頁：主機 → space（小色塊），裡面多於一個終端才列在下面；只有名字和狀態。主機資料、摺疊、重新連接和選單繼承 Herdr 的 Spaces，畫面自己畫；主機和 space 可拖動排序，快捷鍵跟著順序 |
 | `plugins/files.js` | Files 分頁 |
 | `plugins/changes.js` | Changes：`ChangesList`（分頁）和 `Diff`（右側），都繼承 Herdr 的 Changes，只重畫。`build.rs` 把 Herdr 的 `changes` 和 `spaces` 複製成 `herdr-changes.js`、`herdr-spaces.js` |
 | `plugins/viewer.js` | 右側面板：顯示側欄選的檔案或 diff |
