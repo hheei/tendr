@@ -2,7 +2,7 @@
 // The Spaces tab: computers, their spaces, and what runs in each. Computers and spaces are put in order by
 // dragging, and the shortcuts follow that order. What it knows of the computers comes from Herdr's Spaces.
 import { div, image, svg } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import {
   appHome, checking, exec, nextCommand, panes, readTextFile, run, setShared, shared, spaces, theme, window, writeTextFile,
 } from "herdr";
@@ -178,23 +178,17 @@ async function syncTendrSpaceKeybindings() {
   }
 }
 
-const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-
-/** The color given in its menu, else one that stays the same for this space. */
-function spaceColor(t, id) {
-  const own = [...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % PALETTE.length;
-  const color = shared("space.colors")?.[id] ?? PALETTE[own];
-  return t[color] ?? color;
-}
-
-/** What runs in a tab, and its name: the one it was given, else what its agent is on, a shell's folder, or the program. */
+/** What runs in a tab: the name it was given, else the program; and what its agent is on, or its folder. */
 function tabInfo(tab) {
   const inside = panes().filter((p) => p.tab === tab.id);
   const pane = inside.find((p) => p.program?.agent) ?? inside[0];
   const program = pane?.program;
-  // Agents put a mark or a spinner before their title.
-  const title = program?.agent ? pane.title?.replace(/^\p{S}+\s+/u, "") : program?.shell ? shortPath(pane.cwd) : "";
-  return { program, name: tab.named ? tab.name : title || program?.name || "Terminal" };
+  return {
+    program,
+    name: tab.named ? tab.name : program?.name || "Terminal",
+    // Agents put a mark or a spinner before their title.
+    note: program?.agent ? pane.title?.replace(/^\p{S}+\s+/u, "") : shortPath(pane?.cwd),
+  };
 }
 
 function ago(at) {
@@ -299,14 +293,11 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     });
   }
 
-  /** With one terminal in it the row stands for that too; more are listed below it. */
-  spaceRow(space, tabs, index, t) {
-    const on = space.active && tabs.length < 2;
-    const line = row(t, `space-${space.id}`, on)
+  /** The name above what runs in it. */
+  spaceRow(space, index, t) {
+    const line = h_flex().id(`space-${space.id}`).h(24).flex_none().px(8).items_center().cursor_pointer()
       .on_mouse_down("right", () => this.menu(space))
-      .child(div().size(9).mx(3).flex_none().rounded(RADIUS.mark - 1).bg(spaceColor(t, space.id)))
-      .child(div().flex_1().min_w(0).truncate().child(space.name))
-      .children(tabs.length === 1 ? tabState(t, tabs[0]) : []);
+      .child(div().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(space.name));
     return this.grip(line, t, {
       kind: `space:${machineKey(space.machine)}`, key: space.id, index,
       click: () => run("space.select", { id: space.id }),
@@ -315,14 +306,15 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
   }
 
   tabRow(space, tab, t) {
-    const on = space.active && tab.active;
-    const { program, name } = tabInfo(tab);
+    const { program, name, note } = tabInfo(tab);
     const icon = program?.icon ?? "mods/workspace-chrome/terminal.svg";
-    return row(t, `space-tab-${tab.id}`, on).pl(31)
+    return row(t, `space-tab-${tab.id}`, space.active && tab.active)
       .on_click(() => run("tab.select", { id: tab.id }))
       .on_mouse_down("right", (e) => openPointerPopup({ mod: "menu", width: 200, props: { tab: "tab", target: { id: tab.id, space: space.id } } }, e))
-      .child(program?.icon && !program.tint ? image(icon).size(14).flex_none() : svg(icon).size(14).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).truncate().child(name))
+      .child(div().w(22).h(18).flex_none().flex().items_center().justify_center().rounded(RADIUS.mark).border_1().border_color(t.input).bg(t.background)
+        .child(program?.icon && !program.tint ? image(icon).size(12) : svg(icon).size(12).text_color(t.muted)))
+      .child(div().flex_none().max_w(120).truncate().child(name))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(note ?? ""))
       .children(tabState(t, tab));
   }
 
@@ -335,7 +327,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     machineKeys.forEach((key, n) => {
       const machine = key === LOCAL_MACHINE_KEY ? null : key;
       if (folded && !list.some((s) => machineKey(s.machine) === key)) return;
-      if (rows.length > 0) rows.push(div().h(1).my(6).flex_none().bg(t.border));
+      if (rows.length > 0) rows.push(div().h(12).flex_none());
       if (!folded) rows.push(this.machineRow(machine, n, machineKeys, t, cx));
       if (!folded && this.folded.has(machine)) return;
       list.forEach((space, i) => {
@@ -346,8 +338,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
           return;
         }
         const tabs = space.tabs.filter((tab) => tab.active || !tab.settled);
-        rows.push(this.spaceRow(space, tabs, i, t));
-        if (tabs.length < 2) return;
+        rows.push(this.spaceRow(space, i, t));
         for (const tab of tabs) {
           if (space.active && tab.active) at = rows.length;
           rows.push(this.tabRow(space, tab, t));

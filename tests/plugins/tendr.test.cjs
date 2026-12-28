@@ -558,12 +558,12 @@ async function main() {
   state.spaces[2].tabs = [{ id: "j1", name: "1", active: true }, { id: "j2", name: "build", named: true }];
   state.panes = [{ pane: "p9", tab: "j1", title: "\u2733 Fix the relaxation", program: { name: "Claude Code", agent: true, icon: "icons/claude.svg" } },
     { pane: "p10", tab: "j3", title: "zsh", cwd: "/home/chlo/work", program: { name: "zsh", shell: true } }];
-  state.spaces[1].tabs = [{ id: "i1", name: "1", active: true }]; // alone: not listed
+  state.spaces[1].tabs = [{ id: "i1", name: "1", active: true }]; 
   state.spaces[2].tabs.push({ id: "j3", name: "3" }); // a shell: its folder
   sidebarMod.spaces.machines = [{ name: "judy", state: "connected" }, { name: "sccpu", state: "needs_login" }];
   const spacesTree = findById(sidebarMod.render(cx), "tendr-spaces");
   assert.deepEqual(Array.from(collectText(spacesTree)),
-    ["judy", "pkuepe", "Fix the relaxation", "build", "~/work", "Local", "Downloads", "ileqm", "00_zero_field", "sccpu"]);
+    ["judy", "pkuepe", "Claude Code", "Fix the relaxation", "build", "", "zsh", "~/work", "Local", "Downloads", "ileqm", "00_zero_field", "Terminal", "", "sccpu"]);
   findById(spacesTree, "space-tab-j2").handlers.on_click(null, cx);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["run", "tab.select", { id: "j2" }]);
   sidebarMod.spaces.machines = [];
