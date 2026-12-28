@@ -152,7 +152,7 @@ const box = {
     }
     return { code: 0, stdout: "{}", stderr: "" };
   },
-  window: () => ({ platform: state.platform, titlebar: "none", fullscreen: false }),
+  window: Object.assign(() => ({ platform: state.platform, titlebar: "none", fullscreen: false }), { viewport_size: () => ({ width: 1100, height: 750 }) }),
   home: () => "/home/user",
   appHome: () => "/home/user/.config/herdr-app",
   focused: () => state.focused,
@@ -161,10 +161,14 @@ const box = {
   panes: () => state.panes,
   agents: () => [],
   checking: () => state.checking ?? true,
-  nextCommand: async () => null,
+  nextCommand: () => new Promise(() => {}),
   setAgentOrder: () => {},
   keys: () => [{ section: "global", action: "app.palette", keys: "secondary-shift-p" }],
   layouts: () => ["main", "tendr"],
+  fonts: () => ["Geist"],
+  telemetry: () => null,
+  unavailableLayoutOptions: () => ({}),
+  ScrollHandle: { new: () => ({ release() {} }) },
   updates: () => ({ app: {}, core: {}, mode: "auto" }),
   themes: () => [
     { name: "abyssal-trench", light: false, colors: { background: "#06101a", foreground: "#dce6ee", terminal_foreground: "#b8cdd9", accent: "#4a90c9", ansi1: "#e26a6a", ansi2: "#52c79a", ansi3: "#d4b25e", ansi5: "#9179c9" } },
@@ -292,7 +296,8 @@ const bundle = [
   "chat/session.js",
   "chat/actions.js",
   "chat/index.js",
-  "settings.js",
+  "settings/pages.js",
+  "settings/window.js",
   "footer.js",
   "sidebar.js",
   "tabs.js",
@@ -304,12 +309,13 @@ const parsers = `const { conversionMatrix3, parsers } = (() => {
 ${fs.readFileSync(path.join(modDir, "vendor/3dmol-parsers.js"), "utf8").replace(/^export \{[\s\S]*?\};?\s*$/m, "return { conversionMatrix3, parsers };")}
 })();\n`;
 
-// The page runs on the Settings window's own parts, so a change upstream makes to them shows here.
-const settingsUi = `const settingsUi = (() => {
-${stripImportsExports(path.join(__dirname, "../../defaults/frame/settings/ui.js"))}
-return ui; })();\n`;
+// Tendr's Settings runs on Herdr's, so a change upstream makes to that window shows here.
+const herdrSettings = `const HerdrSettings = (() => {
+${["ui", "store", "pages/look", "pages/keyboard", "pages/herd", "pages/alerts", "pages/updates", "pages/privacy", "main"]
+    .map((name) => stripImportsExports(path.join(root, `defaults/frame/settings/${name}.js`))).join("\n")}
+return Settings; })();\n`;
 
-vm.runInNewContext(parsers + settingsUi + bundle + "\nthis.settingsPage = { ...settingsUi, ...tendrPage };\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(parsers + herdrSettings + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -403,7 +409,12 @@ async function main() {
 
   // The app is chosen in Settings → Tendr and nowhere else
   assert.equal(button.handlers["on_mouse_down:right"], undefined, "no quick setting on the pane launcher");
-  const settingsTree = () => box.settingsPage.tendr(box.theme());
+  const settingsWindow = new box.Settings();
+  settingsWindow.init({}, cx);
+  const settingsTree = (section = "files") => {
+    settingsWindow.selectSection(section, cx);
+    return safeRender(settingsWindow);
+  };
   const chooseEditor = async (label) => {
     calls.length = 0;
     findById(settingsTree(), `tendr-open-in-${label}`).handlers.on_click(null, cx);
@@ -678,16 +689,38 @@ async function main() {
   state.spaces = prevSpaces;
 
   // Settings → Tendr: one of each kind of setting is saved and applied at once
-  const toggleSetting = (id) => findById(settingsTree(), id).handlers.on_click(null, cx);
+  const toggleSetting = (id, section) => findById(settingsTree(section), id).handlers.on_click(null, cx);
   toggleSetting("tendr-sftpFollowTerminal");
   assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, false);
   toggleSetting("tendr-sftpFollowTerminal");
   assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, true);
-  toggleSetting("tendr-chat-density-All");
+  toggleSetting("tendr-chat-density-All", "chat");
   await drain();
   assert.equal(preferences["tendr.chat.config"]?.toolDensity, "all", "an open chat hears of it through shared()");
-  toggleSetting("tendr-chat-density-Compact");
+  toggleSetting("tendr-chat-density-Compact", "chat");
   await drain();
+  // Herdr's own settings are saved in settings.json, and what else it holds stays
+  preferences.layout = "tendr";
+  state.settingsJson = JSON.stringify({ sounds: { enabled: true }, layouts: { tendr: { pane_gap: "4" } } });
+  toggleSetting("st-opt-pane_veil-Strong", "look");
+  await drain();
+  toggleSetting("st-ap-Light", "look");
+  await drain();
+  toggleSetting("st-font_weight-plus", "terminal");
+  await drain();
+  assert.deepEqual(JSON.parse(state.settingsJson), {
+    sounds: { enabled: true }, appearance: "light", font_weight: 600, layouts: { tendr: { pane_gap: "4", pane_veil: "strong" } },
+  });
+  state.settingsJson = undefined;
+  // Every page draws, a link to a page of Herdr's opens what took its place, and search finds pages by what is on them
+  for (const [asked, title] of Object.entries({
+    updates: "General", machines: "Machines", look: "Interface", themes: "Themes", terminal: "Terminal", files: "Files & SFTP",
+    chat: "Chat", alerts: "Notifications", keyboard: "Terminal", privacy: "General", unknown: "Interface",
+  })) assert.equal(collectText(findById(settingsTree(asked), "st-header"))[0], title, asked);
+  assert.deepEqual(box.pagesFor("line height").map((page) => page.id), ["terminal"]);
+  // Herdr's Look page is split over Tendr's: a setting upstream adds to it needs a place there too
+  const saved = (file) => [...new Set(fs.readFileSync(path.join(root, file), "utf8").match(/"(terminal_\w+|(ui_)?font(_\w+)?)"/g))].sort();
+  assert.deepEqual(saved("defaults/frame/settings/pages/look.js"), saved("plugins/settings/pages.js"), "every setting of Herdr's Look page");
 
   // Floating Sftp overlay renders close button and clears shared state on close
   calls.length = 0;

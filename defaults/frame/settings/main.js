@@ -9,7 +9,6 @@ import { herdEnabled, herdPage } from "./pages/herd.js";
 import { alertsPage } from "./pages/alerts.js";
 import { updatesPage } from "./pages/updates.js";
 import { privacyPage } from "./pages/privacy.js";
-import { tendrPage } from "./tendr/settings.js";
 
 const sections = () => [
   { id: "look", title: "Look", icon: "palette" },
@@ -18,7 +17,6 @@ const sections = () => [
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "updates", title: "Updates", icon: "refresh" },
   { id: "privacy", title: "Privacy", icon: "shield" },
-  { id: "tendr", title: "Tendr", icon: "tendr/settings" },
 ];
 
 export default class Settings extends View {
@@ -204,4 +202,4 @@ export default class Settings extends View {
   }
 }
 
-Object.assign(Settings.prototype, ui, store, lookPage, keyboardPage, herdPage, alertsPage, updatesPage, privacyPage, tendrPage);
+Object.assign(Settings.prototype, ui, store, lookPage, keyboardPage, herdPage, alertsPage, updatesPage, privacyPage);

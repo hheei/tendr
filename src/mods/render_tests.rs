@@ -194,6 +194,9 @@ impl Staged {
                 std::fs::write(path, bytes).unwrap();
             }
         }
+        // These tests are for Herdr's Settings; tests/plugins/ has those for Tendr's on top of it.
+        let settings = staged.0.join("frame/settings");
+        std::fs::rename(settings.join("herdr.js"), settings.join("main.js")).unwrap();
         staged
     }
     fn entries(&self) -> Vec<String> {
