@@ -5241,7 +5241,8 @@ impl AppWindow {
         let mut body = div().flex_1().min_h_0().flex().relative().child(inner);
         // No listeners, so no hitbox: clicks still reach the terminal below.
         // Use the terminal's opaque theme color even for transparent layouts.
-        let veil_layer = |v| div().absolute().inset_0().bg(crate::terminal::hsla(crate::vt::theme().bg).opacity(v));
+        let veil_layer = |v| div().absolute().inset_0().bg(crate::terminal::hsla(crate::vt::theme().bg).opacity(v))
+            .rounded_b(settings::z((f.radius.unwrap_or(0.) - line.map_or(0., |l| l.width)).max(0.)));
         if let Some(v) = veil {
             body = body.child(veil_layer(v));
         }
@@ -6444,6 +6445,7 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
         Some("sm") => el.shadow_sm(),
         Some("md") => el.shadow_md(),
         Some("lg") => el.shadow_lg(),
+        Some("rim") => el.shadow(crate::brand::rim()),
         _ => el,
     }
 }

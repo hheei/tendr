@@ -28,17 +28,27 @@ pub fn install_themes() {
 }
 
 /// A theme color with an opacity, `"canvas@60"`, so a layout can tint the glass behind the window
-/// in any theme. Only macOS has glass: elsewhere the color stays solid.
+/// or draw a faint line in any theme.
 pub fn see_through(color: &str) -> Option<gpui::Hsla> {
     let (name, percent) = color.split_once('@')?;
     let percent: f32 = percent.parse().ok().filter(|p| (0. ..=100.).contains(p))?;
-    let color = crate::settings::try_color(name)?;
-    Some(if cfg!(target_os = "macos") { color.opacity(percent / 100.) } else { color })
+    Some(crate::settings::try_color(name)?.opacity(percent / 100.))
 }
 
-/// Whether the window lets the system's glass through: its layout tints it with a `see_through` color.
+/// Whether the window lets the system's glass through: its layout tints it with a `see_through`
+/// color. Only macOS has glass.
 pub fn glass(root: &crate::layout::Node) -> bool {
-    matches!(&root.background, Some(crate::layout::Background::Color(color)) if see_through(color).is_some_and(|color| color.a < 1.))
+    cfg!(target_os = "macos") && matches!(&root.background, Some(crate::layout::Background::Color(color)) if see_through(color).is_some_and(|color| color.a < 1.))
+}
+
+/// The shadow `"rim"`: a hairline on a pane's edge and a faint white line inside it, which reads
+/// as light on the edge in a dark theme. Drawn inside the pane, as every layout node clips.
+pub fn rim() -> Vec<gpui::BoxShadow> {
+    let hairline = if crate::settings::color("background").l < 0.5 { 0.85 } else { 0.12 };
+    let ring = |color: gpui::Hsla, alpha, width| {
+        gpui::BoxShadow::new(gpui::px(0.), gpui::px(0.), color.opacity(alpha)).spread_radius(gpui::px(width)).inset()
+    };
+    vec![ring(gpui::white(), 0.08, 1.5), ring(gpui::black(), hairline, 0.5)]
 }
 
 /// Glass is light or dark with the system, so a person who always wants one gets that glass too.
@@ -71,10 +81,9 @@ fn text_names_this_app_and_keeps_repository_links() {
 }
 
 #[test]
-fn a_see_through_color_is_the_themes_own_and_solid_without_glass() {
-    let alpha = if cfg!(target_os = "macos") { 0.6 } else { 1. };
-    assert_eq!(see_through("#ff0000@60"), Some(gpui::red().opacity(alpha)));
-    assert_eq!(crate::settings::try_color("background@60").map(|color| color.a), Some(alpha));
+fn a_see_through_color_is_the_themes_own() {
+    assert_eq!(see_through("#ff0000@60"), Some(gpui::red().opacity(0.6)));
+    assert_eq!(crate::settings::try_color("background@60").map(|color| color.a), Some(0.6));
     for wrong in ["background", "no-such-color@60", "background@", "background@101"] {
         assert_eq!(see_through(wrong), None, "{wrong}");
     }

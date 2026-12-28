@@ -12,8 +12,9 @@
         "on": {
           "root": { "background": "canvas@60", "terminal_opacity": 0 },
           "sidebar": { "background": null },
-          "main": { "background": null, "content": { "pane": { "radius": 11 } } },
-          "panel": { "radius": 11 }
+          "main": { "background": null, "content": { "pane": { "radius": 11, "border": { "width": 1, "color": "#00000000" }, "shadow": "rim" } } },
+          "chat-surface": { "border": { "width": 1, "color": "#00000000" }, "shadow": "rim" },
+          "panel": { "radius": 11, "border": { "width": 1, "color": "#00000000" }, "shadow": "rim" }
         }
       }
     },
@@ -176,7 +177,7 @@
                           "veil": 0.25,
                           "border": {
                             "width": 1,
-                            "color": "border"
+                            "color": "foreground@16"
                           },
                           "corners": {
                             "radii": [
@@ -209,7 +210,7 @@
                       "radius": 11,
                       "border": {
                         "width": 1,
-                        "color": "border"
+                        "color": "foreground@16"
                       },
                       "content": {
                         "mod": "tendr",
