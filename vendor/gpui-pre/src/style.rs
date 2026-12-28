@@ -684,35 +684,6 @@ impl Style {
         }
     }
 
-    // HERDR: the box inside the border that children fill, and its radii, if it clips and is round.
-    fn rounded_clip(
-        &self,
-        bounds: Bounds<Pixels>,
-        radii: Corners<Pixels>,
-        rem_size: Pixels,
-    ) -> Option<(Bounds<Pixels>, Corners<Pixels>)> {
-        if self.overflow.x == Overflow::Visible
-            || self.overflow.y == Overflow::Visible
-            || radii == Corners::default()
-        {
-            return None;
-        }
-        let border = self.border_widths.to_pixels(rem_size);
-        let inside = |radius: Pixels, a: Pixels, b: Pixels| (radius - a.max(b)).max(Pixels::ZERO);
-        Some((
-            Bounds::from_corners(
-                bounds.origin + point(border.left, border.top),
-                bounds.bottom_right() - point(border.right, border.bottom),
-            ),
-            Corners {
-                top_left: inside(radii.top_left, border.left, border.top),
-                top_right: inside(radii.top_right, border.right, border.top),
-                bottom_right: inside(radii.bottom_right, border.right, border.bottom),
-                bottom_left: inside(radii.bottom_left, border.left, border.bottom),
-            },
-        ))
-    }
-
     /// Paints the background of an element styled with this style.
     pub fn paint(
         &self,
@@ -744,12 +715,21 @@ impl Style {
         }
 
         let rem_size = window.rem_size();
-        let corner_radii = self
-            .corner_radii
-            .to_pixels(rem_size);
-        let corner_radii = window
-            .follow_rounded_clips(bounds, corner_radii)
-            .clamp_radii_for_quad_size(bounds.size);
+        let mut corner_radii = self.corner_radii.to_pixels(rem_size);
+        // HERDR: content masks are rectangles, so what fills a rounded box that clips would paint
+        // square corners over what is behind it. A corner that lies in the box's takes its radius.
+        let (clip, round) = window.rounded_clip;
+        for (corner, clip, radius, round) in [
+            (bounds.origin, clip.origin, &mut corner_radii.top_left, round.top_left),
+            (bounds.top_right(), clip.top_right(), &mut corner_radii.top_right, round.top_right),
+            (bounds.bottom_right(), clip.bottom_right(), &mut corner_radii.bottom_right, round.bottom_right),
+            (bounds.bottom_left(), clip.bottom_left(), &mut corner_radii.bottom_left, round.bottom_left),
+        ] {
+            if (corner - clip).magnitude() < 0.5 {
+                *radius = (*radius).max(round);
+            }
+        }
+        let corner_radii = corner_radii.clamp_radii_for_quad_size(bounds.size);
 
         window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
 
@@ -794,9 +774,17 @@ impl Style {
 
         window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);
 
-        window.with_rounded_clip(self.rounded_clip(bounds, corner_radii, rem_size), |window| {
-            continuation(window, cx)
-        });
+        let outer_clip = window.rounded_clip;
+        if self.overflow.x != Overflow::Visible
+            && self.overflow.y != Overflow::Visible
+            && corner_radii != Corners::default()
+        {
+            let border = self.border_widths.top.to_pixels(rem_size);
+            let inside = corner_radii.map(|radius| (*radius - border).max(Pixels::ZERO));
+            window.rounded_clip = (bounds.inset(border), inside);
+        }
+        continuation(window, cx);
+        window.rounded_clip = outer_clip;
 
         if self.is_border_visible() {
             let border_widths = self.border_widths.to_pixels(rem_size);
