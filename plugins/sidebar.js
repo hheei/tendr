@@ -1,14 +1,18 @@
 // @ts-check
-// Unified Tendr sidebar: drag-reorderable machines & spaces (expanded + folded rail)
-// and naturally flowing agents section without fixed 50/50 split or mismatched expand buttons.
-import { div, image, svg } from "gpui-kit";
+// The sidebar: three tabs (hosts with their spaces, files, changes) and the buttons at its foot.
+// What is chosen here opens on the right: a space in the terminal, a file or a diff in viewer.js.
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  agents, appHome, checking, hc, layout, nextCommand, panes,
-  readTextFile, run, setAgentOrder, setShared, shared, spaces, theme, window,
+  appHome, checking, exec, hc, layout, nextCommand,
+  readTextFile, run, setShared, shared, spaces, theme, updates, window,
   writeTextFile,
 } from "herdr";
-import { openPointerPopup } from "./lib/popup.js";
+import { ChangesList } from "./changes.js";
+import { closeFiles, initFiles, renderFiles } from "./files.js";
+import { shortPath } from "./lib/folder.js";
+import { openPointerPopup, toggleWindow } from "./lib/popup.js";
+import { SKILLSHARE_OVERLAY_KEY } from "./skillshare/index.js";
 
 export const MACHINE_ORDER_KEY = "tendr.spaces.machineOrder";
 export const LOCAL_MACHINE_KEY = "__local__";
@@ -17,9 +21,11 @@ const DEFAULT_SIDEBAR_WIDTH = 268;
 const EXPANDED_MIN_WIDTH = 160;
 const SIDEBAR_TRANSPARENT = /** @type {import("gpui-kit").Color} */ ("#00000000");
 
-const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-const EMOJI_RE = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
-const AGENT_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+const TABS = [
+  { id: "hosts", label: "Hosts", icon: "mods/workspace-chrome/server.svg" },
+  { id: "files", label: "Files", icon: "mods/workspace-chrome/folder.svg" },
+  { id: "changes", label: "Changes", icon: "mods/workspace-chrome/git-compare.svg" },
+];
 
 function findSidebarNode(node, id) {
   if (node?.id === id) return node;
@@ -216,38 +222,10 @@ export function executeSpaceCommand(cmd, view) {
   return false;
 }
 
-/** Extract clean avatar glyph (leading emoji or uppercase alphanumeric initial) for folded rail badges. */
-export function spaceGlyph(name) {
-  const raw = String(name || "").trim();
-  if (!raw) return "?";
-  const emoji = EMOJI_RE.exec(raw)?.[0];
-  if (emoji) return emoji;
-  const stripped = raw.replace(/^[^a-zA-Z0-9\p{L}]+/u, "");
-  const chars = [...(stripped || raw)];
-  return (chars[0] || "?").toUpperCase();
-}
-
-/** Strip leading emoji from display label when emoji is already shown as the badge. */
-function spaceDisplayName(name) {
-  const raw = String(name || "");
-  const emoji = EMOJI_RE.exec(raw)?.[0];
-  if (!emoji) return raw;
-  const rest = raw.slice(emoji.length).trimStart();
-  return rest || raw;
-}
-
-/** @returns {import("gpui-kit").Color} */
-function resolveSpaceColor(t, id, colors, idx) {
-  const token = colors[id] ?? PALETTE[idx % PALETTE.length];
-  if (typeof token === "string" && /^#[0-9a-f]{6}$/i.test(token)) {
-    return /** @type {import("gpui-kit").Color} */ (token);
-  }
-  return /** @type {import("gpui-kit").Color} */ (String(t[token] ?? t.ansi6 ?? "#5c9ee6"));
-}
-
-function hexAlpha(hex, alphaHex) {
-  const base = String(hex || "#888888").slice(0, 7);
-  return /** @type {import("gpui-kit").Color} */ (`${base}${alphaHex}`);
+/** The color a space was given in its menu. @returns {import("gpui-kit").Color | null} */
+function spaceColor(t, id) {
+  const token = shared("space.colors")?.[id];
+  return token ? /** @type {import("gpui-kit").Color} */ (t[token] ?? token) : null;
 }
 
 function searchPaletteBox(t, mac) {
@@ -323,7 +301,33 @@ async function syncTendrSpaceKeybindings() {
   }
 }
 
+// Skillshare UI is built into tendr, but its CLI runs on the active space's machine.
+function hasSkillshare(view, cx) {
+  const space = spaces().find((s) => s.active);
+  const on = space?.machine;
+  // Recheck on entry, retaining the last result while the probe runs.
+  if (!space) view.skillshareCheck = null;
+  else if (view.skillshareCheck?.on !== on) {
+    const check = { on };
+    view.skillshareCheck = check;
+    cx.spawn(async (context) => {
+      const script = 'PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; command -v skillshare';
+      const result = await exec("sh", ["-c", script], { on, timeout: 5000 }).catch(() => null);
+      if (view.skillshareCheck !== check) return;
+      if (result?.code === 0) view.skillshareHosts.add(on);
+      else view.skillshareHosts.delete(on);
+      context.notify();
+    });
+  }
+  return view.skillshareHosts.has(on);
+}
+
 export function initSidebar(view, cx) {
+  view.tab = TABS.find((tab) => tab.id === localStorage.getItem("sidebar.tab"))?.id ?? "hosts";
+  view.files = initFiles(cx);
+  view.changes = new ChangesList();
+  view.skillshareHosts = new Set();
+  if (shared(SKILLSHARE_OVERLAY_KEY)) setShared(SKILLSHARE_OVERLAY_KEY, null);
   view.coreMachines = [];
   view.foldedMachines = new Set();
   view.dragMachine = null;
@@ -354,6 +358,10 @@ export function initSidebar(view, cx) {
       }
     });
   }
+}
+
+export function closeSidebar(view) {
+  closeFiles(view.files);
 }
 
 function saveFoldedMachines(view) {
@@ -392,117 +400,12 @@ function renderStatusBadge(t, status) {
   return null;
 }
 
-function renderAgentsSection(t, folded) {
-  const allAgents = agents() ?? [];
-  const grouped = shared("agents.sort") === "grouped";
-  const ordered = [...allAgents].sort((a, b) => {
-    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-    if (!grouped) {
-      const diff = (AGENT_RANK[b.status] ?? 0) - (AGENT_RANK[a.status] ?? 0);
-      if (diff !== 0) return diff;
-    }
-    return (b.seq ?? 0) - (a.seq ?? 0);
-  });
-  if (typeof setAgentOrder === "function") {
-    setAgentOrder(ordered.map((a) => a.address));
-  }
-
-  if (folded) {
-    if (ordered.length === 0) return null;
-    return v_flex()
-      .id("tendr-rail-agents")
-      .w_full().pt(6).mt(6).gap(4).items_center()
-      .child(div().w(20).h(1).mb(2).bg(t.border))
-      .children(ordered.map((a) => {
-        const pic = a.program?.icon
-          ? (a.program.tint
-            ? svg(a.program.icon).size(15).flex_none().text_color(a.focused ? t.foreground : t.muted)
-            : image(a.program.icon).size(15).flex_none())
-          : div().text_size(11).font_medium().text_color(a.focused ? t.foreground : t.muted).child("A");
-        const st = renderStatusBadge(t, a.status);
-        return h_flex()
-          .id(`agent-${a.address}`)
-          .size(28).items_center().justify_center()
-          .rounded(7).cursor_pointer()
-          .bg(a.focused ? t.selected : SIDEBAR_TRANSPARENT)
-          .hover((s) => s.bg(t.hover))
-          .tooltip(`${a.space_name ?? ""}${a.tab_name ? ` · ${a.tab_name}` : ""}`)
-          .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(
-            div().relative().flex().items_center().justify_center()
-              .child(pic)
-              .when(Boolean(st), (el) => el.child(div().absolute().top(-3).right(-4).child(st))),
-          );
-      }));
-  }
-
-  const needs = ordered.filter((a) => a.status === "blocked").length;
-  const sortBtn = div()
-    .id("tendr-agent-sort")
-    .size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-    .text_color(t.dim)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .tooltip(`Sort agents: ${grouped ? "Grouped by space" : "Priority"}`)
-    .on_click(() => openPointerPopup({ mod: "agents", width: 200, height: 140, props: { sortMenu: true } }))
-    .child(svg(`mods/workspace-chrome/${grouped ? "layers" : "clock"}.svg`).size(13));
-
-  return v_flex()
-    .id("tendr-agents-section")
-    .w_full().pt(8).mt(6).gap(2)
-    .border_t(1).border_color(t.border)
-    .child(
-      h_flex().h(26).px(8).gap(6).items_center().text_size(11.5).font_medium().text_color(t.dim)
-        .child("Agents")
-        .when(ordered.length > 0, (el) => el.child(div().text_color(t.dim).opacity(0.8).child(String(ordered.length))))
-        .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`${needs} needs you`)))
-        .child(div().flex_1())
-        .child(sortBtn),
-    )
-    .when(ordered.length === 0, (el) => el.child(
-      div().px(8).py(4).text_size(11.5).text_color(t.dim).opacity(0.75)
-        .child("No active agents"),
-    ))
-    .children(ordered.map((a) => {
-      const pic = a.program?.icon
-        ? (a.program.tint
-          ? svg(a.program.icon).size(14).flex_none().text_color(a.focused ? t.foreground : t.muted)
-          : image(a.program.icon).size(14).flex_none())
-        : null;
-      const st = renderStatusBadge(t, a.status);
-      return h_flex()
-        .id(`agent-${a.address}`)
-        .h(28).px(8).gap(7).items_center().rounded(7).cursor_pointer()
-        .bg(a.focused ? t.selected : SIDEBAR_TRANSPARENT)
-        .hover((s) => s.bg(t.hover))
-        .tooltip([a.space_name, a.tab_name].filter(Boolean).join(" · "))
-        .on_click(() => run("pane.focus", { pane: a.pane }))
-        .when(Boolean(pic), (el) => el.child(pic))
-        .child(
-          div().flex_1().min_w(0).truncate().text_size(12.5)
-            .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground)
-            .child(a.space_name || a.tab_name || a.program?.name || "agent"),
-        )
-        .when(a.status === "blocked", (el) => el.child(
-          div().px(5).h(17).flex().items_center().rounded(4)
-            .bg(hexAlpha(t.blocked, "26")).text_size(10).font_semibold().text_color(t.blocked)
-            .child("Needs you"),
-        ))
-        .when(a.status !== "blocked" && Boolean(st), (el) => el.child(st));
-    }));
-}
-
-export function renderSidebar(view, _cx) {
-  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-  const w = window();
-  const mac = w?.platform === "macos";
-  const folded = isSidebarFolded();
+/** The hosts and their spaces; in the folded rail the spaces' numbers. */
+function renderHosts(view, t, folded) {
   const sp = spaces() ?? [];
-  const allPanes = panes() ?? [];
-  const colors = /** @type {Record<string, string>} */ (shared("space.colors") ?? {});
 
   const savedOrder = /** @type {string[] | null} */ (shared(MACHINE_ORDER_KEY) ?? null);
   const { machineKeys } = orderedSpaces(sp, view.coreMachines ?? [], savedOrder);
-  const multiMachine = machineKeys.length > 1;
   const dragMachineFromIdx = view.dragMachine ? machineKeys.indexOf(view.dragMachine) : -1;
   const dragSpaceFromIdx = view.dragSpace ? sp.findIndex((s) => s.id === view.dragSpace) : -1;
   const dragSpaceSource = view.dragSpace ? sp.find((s) => s.id === view.dragSpace) : null;
@@ -521,15 +424,10 @@ export function renderSidebar(view, _cx) {
   };
 
   const renderSpaceItem = (s, idx, railNum) => {
-    const fill = resolveSpaceColor(t, s.id, colors, idx);
-    const glyph = spaceGlyph(s.name);
-    const isEmoji = EMOJI_RE.test(glyph);
-    const displayName = spaceDisplayName(s.name);
     const isDragging = view.dragSpace === s.id && view.dragOverSpace !== s.id;
     const isDropTarget = Boolean(view.dragSpace && view.dragSpace !== s.id && view.dragOverSpace === s.id);
     const dropAfter = dragSpaceFromIdx >= 0 && dragSpaceFromIdx < idx;
-    const activeTabPane = allPanes.find((p) => (s.tabs ?? []).some((tab) => tab.id === p.tab));
-    const branch = s.branch || activeTabPane?.branch || null;
+    const color = spaceColor(t, s.id);
     const st = renderStatusBadge(t, s.status);
 
     const onDown = (_e, context) => {
@@ -569,7 +467,7 @@ export function renderSidebar(view, _cx) {
             .when(dropAfter, (line) => line.bottom(-3))
             .when(!dropAfter, (line) => line.top(-3)),
         ))
-        .tooltip([s.name, s.machine ?? "local", branch].filter(Boolean).join(" · "))
+        .tooltip([s.name, s.machine ?? "local", s.branch].filter(Boolean).join(" · "))
         .on_mouse_down("left", onDown)
         .on_hover(onHover)
         .on_mouse_up("left", onUp)
@@ -581,7 +479,7 @@ export function renderSidebar(view, _cx) {
     return h_flex()
       .id(`space-${s.id}`)
       .relative()
-      .w_full().h(30).px(8).gap(8).flex_none().items_center()
+      .w_full().h(28).pl(26).pr(8).gap(7).flex_none().items_center()
       .rounded(7).cursor_pointer()
       .bg(s.active ? t.selected : SIDEBAR_TRANSPARENT)
       .when(!s.active, (el) => el.hover((stStyle) => stStyle.bg(t.hover)))
@@ -595,23 +493,16 @@ export function renderSidebar(view, _cx) {
       .on_hover(onHover)
       .on_mouse_up("left", onUp)
       .on_mouse_down("right", (e, context) => { context.stop_propagation(); openSpaceMenu(s.id, e); })
-      .child(
-        h_flex().w(16).flex_none().items_center().justify_center()
-          .child(isEmoji ? div().text_size(13).child(glyph) : div().size(9).rounded(3).bg(fill)),
-      )
-      .child(
-        div().flex_1().min_w(0).truncate().text_size(13)
-          .text_color(s.active ? t.foreground : t.muted)
-          .child(displayName),
-      )
-      .when(Boolean(branch && branch !== "main" && branch !== "master"), (el) => el.child(
-        div().max_w(86).truncate().text_size(11).text_color(t.dim).child(branch),
-      ))
-      .when(Boolean(st), (el) => el.child(st));
+      .tooltip([s.folder, s.branch].filter(Boolean).join(" · "))
+      .when(Boolean(color), (el) => el.child(div().size(7).flex_none().rounded(2).bg(color)))
+      .child(div().min_w(0).truncate().text_size(13).text_color(s.active ? t.foreground : t.muted).child(s.name))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(shortPath(s.folder)))
+      .when(Boolean(st), (el) => el.child(st))
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(String(s.tabs?.length ?? 0)));
   };
 
   let railCounter = 0;
-  const spaceGroups = machineKeys.flatMap((mKey, mIdx) => {
+  const groups = machineKeys.flatMap((mKey, mIdx) => {
     const isLocal = mKey === LOCAL_MACHINE_KEY;
     const machineName = isLocal ? null : mKey;
     const mine = sp.map((s, idx) => ({ s, idx })).filter(({ s }) => machineKey(s.machine) === mKey);
@@ -665,14 +556,12 @@ export function renderSidebar(view, _cx) {
     };
 
     const rows = groupFolded ? [] : mine.map(({ s, idx }) => renderSpaceItem(s, idx, 0));
-    if (!multiMachine) return rows;
-
     const header = h_flex()
       .id(`machine-${mKey}`)
       .relative()
-      .w_full().h(26).mt(mIdx > 0 ? 4 : 0).px(8).gap(6)
+      .w_full().h(28).mt(mIdx > 0 ? 6 : 0).px(8).gap(7)
       .flex_none().items_center().rounded(6).cursor_pointer()
-      .text_size(11.5).text_color(t.dim)
+      .text_size(12.5).font_medium().text_color(connected ? t.muted : t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .when(isDragging, (el) => el.opacity(0.45))
       .when(isDropTarget, (el) => el.child(
@@ -683,8 +572,9 @@ export function renderSidebar(view, _cx) {
       .on_mouse_down("left", onMachineDown)
       .on_hover(onMachineHover)
       .on_mouse_up("left", onMachineUp)
-      .child(svg(`mods/workspace-chrome/${isLocal ? "monitor" : "server"}.svg`).size(12.5).flex_none())
+      .child(svg(`mods/workspace-chrome/${isLocal ? "monitor" : "server"}.svg`).size(13).flex_none())
       .child(div().flex_1().min_w(0).truncate().child(isLocal ? "This computer" : mKey))
+      .when(groupFolded && mine.length > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(String(mine.length))))
       .when(connected, (el) => el.child(
         div()
           .id(`machine-add-${mKey}`)
@@ -704,63 +594,92 @@ export function renderSidebar(view, _cx) {
           .id(`machine-status-${mKey}`)
           .w(14).h(20).flex_none().flex().items_center().justify_center()
           .tooltip(machineTooltip)
-          .child(div().size(6).rounded_full().flex_none().bg(connected ? t.ansi2 : t.dim)),
-      )
-      .child(svg(`mods/workspace-chrome/chevron-${groupFolded ? "right" : "down"}.svg`).size(11).flex_none());
+          .child(div().size(6).rounded_full().flex_none()
+            .when(connected, (dot) => dot.bg(t.ansi2))
+            .when(!connected, (dot) => dot.border_1().border_color(t.dim))),
+      );
 
-    const emptyRow = !groupFolded && mine.length === 0 && connected
-      ? h_flex()
-        .id(`machine-new-${mKey}`)
-        .w_full().h(26).px(8).gap(7).flex_none().items_center()
-        .rounded(7).cursor_pointer().text_size(12).text_color(t.dim)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run("space.new", { machine: machineName ?? "" }))
-        .child(svg("mods/workspace-chrome/plus.svg").size(12))
-        .child("New space there")
-      : null;
-
-    return [header, ...rows, ...(emptyRow ? [emptyRow] : [])];
+    return [header, ...rows];
   });
 
-  const showMacSearch = mac && !folded && !w?.fullscreen;
-  const newSpaceBtn = div()
-    .id("tendr-new-space")
-    .size(folded ? 28 : 22).flex_none().flex().items_center().justify_center()
-    .rounded(6).cursor_pointer().text_color(t.dim)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .tooltip("New space")
-    .on_click(() => run("space.new"))
-    .child(svg("mods/workspace-chrome/plus.svg").size(folded ? 14 : 13));
-
-  const agentsSection = renderAgentsSection(t, folded);
-
   return v_flex()
-    .id("tendr-sidebar")
-    .size_full().min_h(0)
+    .id("tendr-hosts")
+    .flex_1().min_h(0).w_full()
+    .gap(folded ? 4 : 1)
+    .when(folded, (el) => el.items_center())
+    .overflow_y_scrollbar().mode("hover")
     .on_window_mouse_move((e, context) => {
       if (e.pressed_button !== "left" && clearSidebarDrag(view)) context.notify();
     })
     .on_mouse_up("left", (_e, context) => {
       if (clearSidebarDrag(view)) context.notify();
     })
-    .when(showMacSearch, (el) => el.child(
+    .children(groups);
+}
+
+function iconButton(t, { id, icon, tip, on = false, click }) {
+  return div()
+    .id(id).relative()
+    .size(28).flex_none().flex().items_center().justify_center().rounded(7).cursor_pointer()
+    .bg(on ? t.selected : SIDEBAR_TRANSPARENT).text_color(on ? t.foreground : t.muted)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .tooltip(tip)
+    .on_click(click)
+    .child(svg(icon).size(15));
+}
+
+function renderTabButtons(view, t, folded) {
+  return TABS.map(({ id, label, icon }) => iconButton(t, {
+    id: `sidebar-tab-${id}`, icon, tip: label, on: !folded && view.tab === id,
+    click: (_e, context) => {
+      view.tab = id;
+      localStorage.setItem("sidebar.tab", id);
+      if (folded) toggleSidebar();
+      context.notify();
+    },
+  }));
+}
+
+function renderFoot(view, t, folded, cx) {
+  const { app, mode } = updates();
+  const hasUpdate = Boolean(app?.ready || (app?.available && !(mode === "auto" && app?.downloading)));
+  const skillsOpen = shared(SKILLSHARE_OVERLAY_KEY);
+  return (folded ? v_flex().gap(4).pt(4) : h_flex().h(36).gap(2)).flex_none().items_center()
+    .border_t(1).border_color(t.border)
+    .child(iconButton(t, {
+      id: "sidebar-add-host", icon: "mods/workspace-chrome/plus.svg", tip: "Add host",
+      click: () => run("mod.open", { name: "machine-add" }),
+    }))
+    .when(hasSkillshare(view, cx), (el) => el.child(iconButton(t, {
+      id: "sidebar-skills", icon: "mods/tendr/icons/skillshare/mark.svg", tip: "Skills", on: Boolean(skillsOpen),
+      click: () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580),
+    })))
+    .when(!folded, (el) => el.child(div().flex_1()))
+    .child(iconButton(t, {
+      id: "sidebar-settings", icon: "mods/workspace-chrome/settings.svg", tip: "Settings", click: () => run("app.settings"),
+    }).when(hasUpdate, (el) => el.child(div().absolute().top(4).right(4).size(5).rounded_full().bg(t.accent))));
+}
+
+export function renderSidebar(view, cx) {
+  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+  const w = window();
+  const mac = w?.platform === "macos";
+  const folded = isSidebarFolded();
+  view.files.shown = !folded && view.tab === "files";
+  view.changes.shown = !folded && view.tab === "changes";
+  const tabs = renderTabButtons(view, t, folded);
+  return v_flex()
+    .id("tendr-sidebar")
+    .size_full().min_h(0).text_size(13).text_color(t.foreground)
+    // On macOS the strip above has the traffic lights in place of the search box.
+    .when(mac && !folded && !w?.fullscreen, (el) => el.child(
       h_flex().flex_none().pb(6).child(searchPaletteBox(t, mac)),
     ))
-    .when(!folded, (el) => el.child(
-      h_flex()
-        .h(26).flex_none().px(8).items_center().justify_between()
-        .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Spaces"))
-        .child(newSpaceBtn),
-    ))
-    .child(
-      v_flex()
-        .id("tendr-sidebar-scroll")
-        .flex_1().min_h(0).w_full()
-        .pb(8).gap(folded ? 4 : 1)
-        .when(folded, (el) => el.items_center())
-        .overflow_y_scrollbar().mode("hover")
-        .children(spaceGroups)
-        .when(folded, (el) => el.child(div().pt(2).child(newSpaceBtn)))
-        .when(Boolean(agentsSection), (el) => el.child(agentsSection)),
-    );
+    .child(folded
+      ? v_flex().flex_none().gap(4).pb(6).mb(6).items_center().border_b(1).border_color(t.border).children(tabs)
+      : h_flex().flex_none().gap(2).pb(6).items_center().children(tabs))
+    .child(view.files.shown ? renderFiles(view.files, t, cx)
+      : view.changes.shown ? view.changes.renderList(t, cx)
+      : renderHosts(view, t, folded))
+    .child(renderFoot(view, t, folded, cx));
 }

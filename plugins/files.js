@@ -1,11 +1,11 @@
 // @ts-check
-// Herdr's built-in files panel mod, cloned into tendr for the "Open in <editor>" menu and the shared previewers.
+// The Files tab of the sidebar: Herdr's built-in files mod, cloned for the "Open in <editor>" menu. A click opens the file on the right.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, settings, window, props } from "herdr";
-import { baseName } from "./lib/hosts.js";
-import { openEditorMenu, openFileButton } from "./lib/launcher.js";
-import { closePreview, openPreview, renderPreview } from "./preview/index.js";
+import { exec, watchFolder, settings, window } from "herdr";
+import { folderLine, terminalFolder } from "./lib/folder.js";
+import { openEditorMenu } from "./lib/launcher.js";
+import { isOpened, toggleOpened } from "./lib/opened.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const FILES_SCANS = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -57,17 +57,7 @@ async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactiv
   return null;
 }
 
-function filesLocation() {
-  const space = spaces().find((s) => s.active);
-  const f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  const on = f?.pane === null
-    ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null)
-    : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
-}
-
-const filesKey = () => JSON.stringify(filesLocation());
+const filesKey = () => JSON.stringify(terminalFolder());
 const filesUnder = (root, relPath) => `${root.endsWith("/") ? root : root + "/"}${relPath}`;
 const FILES_PER_FOLDER = 500;
 const FILES_TOTAL = 5000;
@@ -145,21 +135,13 @@ async function loadFilesFolder(view, path, context) {
   if (entries.length > FILES_PER_FOLDER || used + entries.length > FILES_TOTAL) view.limited = true;
 }
 
-function showFilesPreview(view, path, cx) {
-  closePreview(view.preview);
-  view.preview = null;
-  view.file = path;
-  if (!path || !cx) return;
-  view.preview = openPreview({ host: view.on ?? null, path: filesUnder(view.root, path), name: baseName(path) }, {}, cx);
-}
-
 function refreshFiles(view, cx) {
-  const { cwd, on } = filesLocation();
+  const { cwd, on } = terminalFolder();
   const next = filesKey();
   const visiting = next !== view.context?.key;
   if (visiting) {
     if (view.context) {
-      view.saved.set(view.context.key, { folders: view.folders, file: view.file });
+      view.saved.set(view.context.key, view.folders);
       view.context.watch?.pending?.cancel();
     }
     const saved = view.saved.get(next);
@@ -167,14 +149,12 @@ function refreshFiles(view, cx) {
     view.root = cwd;
     view.on = on;
     view.entries = new Map();
-    view.folders = new Set(saved?.folders);
+    view.folders = new Set(saved);
     view.pending = new Set();
     view.marks = {};
-    showFilesPreview(view, null, null);
     view.error = null;
     view.limited = false;
     view.loading = false;
-    if (saved?.file) showFilesPreview(view, saved.file, cx);
   }
   const context = view.context;
   const now = Date.now();
@@ -247,7 +227,7 @@ function refreshFilesIfDue(view, cx) {
   view.windowActive = active;
   if (!context) return;
   if (refocused && (context.dirtyAt || !context.watch)) context.catchUp = true;
-  if (!active || view.loading) return;
+  if (!active || !view.shown || view.loading) return;
   const now = Date.now();
   if (context.catchUp || (context.dirtyAt && now >= context.watchAt) || now >= context.pollAt) {
     refreshFiles(view, cx);
@@ -290,12 +270,14 @@ function renderFilesRows(view, prefix, depth, out, t) {
     const absPath = filesUnder(view.root, path);
     const open = view.folders.has(path);
     const mark = view.marks[absPath];
+    const item = /** @type {const} */ ({ kind: "file", host: view.on ?? null, path: absPath });
     out.push(
       h_flex()
         .id(`file-${path}`)
-        .h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer()
+        .w_full().h(28).flex_none().pl(8 + depth * 14).pr(8).gap(7).items_center().rounded(7).cursor_pointer()
+        .when(!entry.dir && isOpened(item), (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : showFilesPreview(view, path, cx)))
+        .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : toggleOpened(item)))
         .on_mouse_down("right", (e, cx) => {
           cx.stop_propagation();
           openEditorMenu({ path: absPath, machine: view.on ?? null, isDir: entry.dir }, e);
@@ -306,7 +288,7 @@ function renderFilesRows(view, prefix, depth, out, t) {
         .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
         .when(Boolean(mark), (el) => el.child(
-          div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark),
+          div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.ansi3).child(mark),
         )),
     );
     if (entry.dir && open) renderFilesRows(view, path, depth + 1, out, t);
@@ -314,61 +296,35 @@ function renderFilesRows(view, prefix, depth, out, t) {
   return out;
 }
 
-export function initFiles(view, cx) {
-  view.saved = new Map();
-  view.entries = new Map();
-  view.folders = new Set();
-  view.pending = new Set();
-  view.marks = {};
-  refreshFiles(view, cx);
+/** The tab is an object of the sidebar's; it reads only while `shown`. */
+export function initFiles(cx) {
+  const view = { shown: false, saved: new Map(), entries: new Map(), folders: new Set(), pending: new Set(), marks: {} };
   cx.timer.every(500, (timerCx) => refreshFilesIfDue(view, timerCx));
+  return view;
 }
 
 export function closeFiles(view) {
   view.context?.watch?.pending?.cancel();
-  closePreview(view.preview);
-  view.preview = null;
 }
 
-export function renderFiles(view, cx) {
+export function renderFiles(view, t, cx) {
   if (filesKey() !== view.context?.key) refreshFiles(view, cx);
   else refreshFilesIfDue(view, cx);
-  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-  const bare = props()?.bare === true;
   return v_flex()
     .id("files")
-    .size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
-    .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
+    .flex_1().min_h(0).w_full()
+    .child(folderLine(t))
     .child(
-      h_flex()
-        .h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center()
-        .when(bare, (el) => el.text_size(12.5))
-        .when(!bare, (el) => el.border_b(1).border_color(t.border))
-        .when(Boolean(view.file), (el) => el.child(
-          div()
-            .id("files-back").w(20).cursor_pointer().text_color(t.muted)
-            .on_click((_e, clickCx) => { showFilesPreview(view, null, null); clickCx.notify(); })
-            .child("←"),
-        ))
-        .child((bare ? div().font_medium() : div().font_semibold()).child("Files"))
-        .child(
-          div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim)
-            .child(view.file ?? view.root?.split(/[\\/]/).pop() ?? ""),
-        )
-        .when(Boolean(view.preview), (el) => el.child(openFileButton(t, view.preview.file))),
-    )
-    .when(!view.file, (el) => el.child(
       v_flex()
-        .id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6)
+        .id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
         .children(renderFilesRows(view, "", 0, [], t))
         .when(Boolean(view.error) || !view.entries.get("")?.length, (emptyEl) => emptyEl.child(
-          div().p(8).text_size(12).text_color(t.dim)
+          div().px(8).py(4).text_size(12).text_color(t.dim)
             .child(view.error || (view.loading ? "Loading files…" : view.root ? "No files" : "No folder")),
         ))
         .when(Boolean(view.limited), (limEl) => limEl.child(
           div().p(8).text_size(11).text_color(t.dim)
             .child("File list limited to 500 entries per folder and 5,000 total"),
         )),
-    ))
-    .when(Boolean(view.preview), (el) => el.child(renderPreview(view.preview, cx)));
+    );
 }

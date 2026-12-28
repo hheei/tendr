@@ -65,8 +65,14 @@ const cx = {
   write_to_clipboard(text) { calls.push(["clipboard", text]); },
   focus_handle() { return { focus() { calls.push(["focus"]); } }; },
   timer: { every() {} },
-  sleep: async () => {},
-  spawn(cb) { calls.push(cb(cx)); },
+  sleep: () => new Promise((resolve) => setImmediate(resolve)),
+  spawn(cb) {
+    let done = false;
+    const running = cb(cx);
+    calls.push(running);
+    Promise.resolve(running).finally(() => { done = true; });
+    return { is_done: () => done };
+  },
 };
 function safeRender(view) {
   inRender = true;
@@ -76,7 +82,6 @@ function safeRender(view) {
 const layoutTree = JSON.parse(fs.readFileSync(path.join(root, "defaults/layouts/tendr.json"), "utf8"));
 const findLayout = (n, id) => n?.id === id ? n : (n?.children || []).map((c) => findLayout(c, id)).find(Boolean) || null;
 const panel = findLayout(layoutTree, "panel");
-const panelBody = findLayout(layoutTree, "panel-body");
 const mainSurface = findLayout(layoutTree, "main-surface");
 
 const state = {
@@ -106,10 +111,12 @@ const state = {
 const editors = [];
 const box = {
   View: class {},
+  newViewCx: cx,
   div: () => node("div"), h_flex: () => node("h_flex"), v_flex: () => node("v_flex"),
   image: (src) => { const n = node("image"); n.src = src; return n; },
   svg: (icon) => { const n = node(); n.icon = icon; return n; },
   Scrollbar: { vertical: () => node() },
+  v_virtual_list: () => node(),
   Popup: {
     new: (id, trigger) => {
       const n = node("Popup");
@@ -199,8 +206,7 @@ const box = {
       target.hidden = !target.hidden;
     }
     if (action === "layout.select") {
-      if (args.stack === "main-surface") mainSurface.active = args.child;
-      else panelBody.active = args.child;
+      mainSurface.active = args.child;
     }
     if (action === "layout.show" || action === "layout.hide") {
       findLayout(layoutTree, args.id).hidden = action === "layout.hide";
@@ -223,6 +229,10 @@ const box = {
     if (args[0] === "sh" && args[1]?.[2] === "files") {
       return { code: 0, stdout: "d\x00src\x00f\x00README.md\x00", stderr: "" };
     }
+    if (args[0] === "git" && state.git) {
+      const answer = Object.keys(state.git).find((word) => args[1].some((arg) => arg.includes(word) && !arg.includes("=")));
+      return { code: 0, stdout: state.git[answer] ?? "", stderr: "" };
+    }
     if (args[0] === "git" && args[1]?.[0] === "rev-parse") {
       return { code: 1, stdout: "", stderr: "" };
     }
@@ -243,7 +253,7 @@ const box = {
     if (args[0] === "ssh" || args[1]?.[2] === "sftp-save" || ["bring", "to-file"].includes(args[1]?.[2])) return { code: 0, stdout: "", stderr: "@exit 0\n" };
     return { code: 0, stdout: "", stderr: "" };
   },
-  shared: (k) => k === "workspace.panels" ? ["files", "changes"] : preferences[k],
+  shared: (k) => preferences[k],
   setShared: (k, v) => { preferences[k] = v; },
   notify: (n) => { calls.push(["notify", n]); },
   openOverlay: (spec) => { calls.push(["overlay", spec]); return "overlay-1"; },
@@ -280,7 +290,11 @@ const bundle = [
   "preview/text.js",
   "preview/index.js",
   "preview/dialog.js",
+  "lib/folder.js",
+  "lib/opened.js",
   "files.js",
+  "changes.js",
+  "viewer.js",
   "pane.js",
   "sftp/ops.js",
   "sftp/transfer.js",
@@ -315,7 +329,13 @@ ${["ui", "store", "pages/look", "pages/keyboard", "pages/herd", "pages/alerts", 
     .map((name) => stripImportsExports(path.join(root, `defaults/frame/settings/${name}.js`))).join("\n")}
 return Settings; })();\n`;
 
-vm.runInNewContext(parsers + herdrSettings + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, spaceGlyph, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+// The same for Changes. The app's View runs init() when a mod makes one with `new`.
+const herdrChanges = `const Herdr = (() => {
+const View = class { constructor(props) { this.init(props, newViewCx); } };
+${stripImportsExports(path.join(root, "defaults/mods/changes/main.js"))}
+return Changes; })();\n`;
+
+vm.runInNewContext(parsers + herdrSettings + herdrChanges + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, chatAlpha, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -339,8 +359,10 @@ function collectText(rootNode, out = []) {
   return out;
 }
 
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
 async function main() {
-  // 1. Static layout points tabs, pane header, and sftp panel at tendr; keeps status/files/changes native.
+  // 1. Static layout points tabs, pane header, and sftp panel at tendr; and the panel on the right at the viewer.
   assert.deepEqual(findLayout(layoutTree, "tabs").content, { mod: "tendr", props: { view: "tabs" } });
   assert.deepEqual(findLayout(layoutTree, "main").content.pane.header.content, { mod: "tendr", props: { view: "pane" } });
   assert.equal(findLayout(layoutTree, "main").content.pane.veil, 0.25, "unfocused panes use veil dimming");
@@ -365,11 +387,8 @@ async function main() {
   }
   assert.deepEqual(findLayout(layoutTree, "footer").content, { mod: "tendr", props: { view: "footer" } });
   assert.deepEqual(findLayout(layoutTree, "sidebar-body").content, { mod: "tendr", props: { view: "sidebar" } });
-  assert.equal(findLayout(layoutTree, "sidebar-body").background, undefined, "Sidebar body sits directly on sidebar canvas without card box");
-  assert.deepEqual(panelBody.children.map((c) => c.id), ["files", "changes"]);
-  assert.equal(findLayout(layoutTree, "skillshare-panel"), null, "Skillshare runs as a floating overlay like SFTP, not a fixed layout column");
-  assert.deepEqual(findLayout(layoutTree, "files").content, { mod: "tendr", props: { view: "files", bare: true } }, "Files panel routes through tendr mod with bare:true");
-  assert.equal(findLayout(layoutTree, "changes").content.props?.bare, true, "Changes mod uses bare:true inside rounded panel card (no double border)");
+  assert.deepEqual(panel.content, { mod: "tendr", props: { view: "viewer" } });
+  assert.equal(panel.hidden, true, "nothing is open at first");
   assert.deepEqual([panel.radius, panel.border.color], [11, "input"], "panel has the panes' corners and edge");
   assert.deepEqual(mainSurface.children.map((c) => c.id), ["main", "chat-surface"]);
   assert.deepEqual(findLayout(layoutTree, "chat-surface").content, { mod: "tendr", props: { view: "chat" } });
@@ -462,78 +481,21 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code"
     && x[1][0] === "--remote" && x[1][1] === "ssh-remote+gpu-server"));
 
-  // 3. Tabs view + Files/Changes right panel + Sftp & Skillshare floating window toggles
+  // 3. Tab bar: only Sftp on the right, as a floating window
   calls.length = 0;
   state.props = { view: "tabs" };
   state.spaces = [{ id: "local", machine: null, active: true, tabs: [] }];
-  state.skillshareHosts = [null, "new-workstation"];
-  state.skillshareProbes = [];
   const tabsMod = new box.Tendr();
   tabsMod.init(state.props, cx);
-  await drain();
-  safeRender(tabsMod);
-  await drain();
-  const tabsTree = tabsMod.render(cx);
-  assert.ok(findById(tabsTree, "panel-files"));
-  assert.ok(findById(tabsTree, "panel-changes"));
+  const tabsTree = safeRender(tabsMod);
   const tabScrollIdx = tabsTree.kids.findIndex((k) => k?.nodeId === "tab-scroll");
-  const tabNewIdx = tabsTree.kids.findIndex((k) => k?.nodeId === "tab-new");
-  const filesBtnIdx = tabsTree.kids.findIndex((k) => k?.nodeId === "panel-files");
-  assert.ok(tabScrollIdx >= 0 && tabNewIdx === tabScrollIdx + 1, "+ button sits directly right of tab-scroll");
-  assert.ok(filesBtnIdx > tabNewIdx + 1, "flex spacer separates + button from right-side panel toggles");
-  const sftpBtn = findById(tabsTree, "panel-sftp");
-  assert.ok(sftpBtn, "Sftp floating window button renders beside Files and Changes");
-  const skillsBtn = findById(tabsTree, "panel-skills");
-  assert.equal(tabsTree.kids.indexOf(skillsBtn), tabsTree.kids.indexOf(sftpBtn) + 1);
-  assert.equal(skillsBtn.kids[0].icon, "mods/tendr/icons/skillshare/mark.svg");
-  skillsBtn.handlers.on_click(null, cx);
-  assert.equal(panel.hidden, true, "opening floating Skillshare window does not open right panel");
-  const skillsOverlayCall = calls.find((c) => c[0] === "overlay" && c[1]?.props?.view === "skillshare");
-  assert.ok(skillsOverlayCall, "clicking Skills opens a floating window overlay");
-  assert.equal(skillsOverlayCall[1].mod, "tendr");
-  assert.equal(skillsOverlayCall[1].kind, "window");
-  assert.equal(skillsOverlayCall[1].frame, "none", "Skillshare window uses frame:none matching SFTP");
-  assert.equal(skillsOverlayCall[1].key, "tendr-skillshare");
-  assert.equal(skillsOverlayCall[1].width, 860);
-  assert.equal(skillsOverlayCall[1].height, 580);
-  assert.equal(preferences["tendr.skillshareOverlay"], "overlay-1");
-  const activeSkillsBtn = findById(safeRender(tabsMod), "panel-skills");
-  assert.equal(activeSkillsBtn.bgColor, box.theme().background, "active Skillshare button highlights like SFTP");
-  activeSkillsBtn.handlers.on_click(null, cx);
-  assert.ok(calls.some((c) => c[0] === "close" && c[1] === "overlay-1"), "second click closes floating Skillshare window");
-  assert.equal(preferences["tendr.skillshareOverlay"], null);
-
-  const originalSpaces = state.spaces;
-  state.spaces = [{ id: "cluster", active: true, machine: "ileqm", tabs: [] }];
-  assert.equal(findById(safeRender(tabsMod), "panel-skills"), null);
-  await drain();
-  assert.equal(findById(safeRender(tabsMod), "panel-skills"), null);
-  assert.deepEqual(state.skillshareProbes, [null, "ileqm"], "probe once per host change, not on render");
-  state.spaces = [{ id: "other", active: true, machine: "new-workstation", tabs: [] }];
-  assert.equal(findById(safeRender(tabsMod), "panel-skills"), null, "wait for the remote CLI check");
-  await drain();
-  assert.ok(findById(safeRender(tabsMod), "panel-skills"), "show Skills button on any host with Skillshare CLI");
-  assert.deepEqual(state.skillshareProbes, [null, "ileqm", "new-workstation"]);
-  state.spaces = [{ id: "no-cli", active: true, machine: "mac", tabs: [] }];
-  safeRender(tabsMod);
-  await drain();
-  assert.equal(findById(safeRender(tabsMod), "panel-skills"), null, "the machine name does not imply a CLI");
-  state.spaces = originalSpaces;
-  safeRender(tabsMod);
-  await drain();
-  assert.ok(findById(safeRender(tabsMod), "panel-skills"));
-  calls.length = 0;
-  sftpBtn.handlers.on_click(null, cx);
-  assert.equal(panel.hidden, true, "opening floating Sftp window does not open right panel");
-  const sftpOverlayCall = calls.find((c) => c[0] === "overlay" && c[1]?.props?.view === "sftp");
-  assert.ok(sftpOverlayCall, "clicking Sftp opens a floating window overlay");
-  assert.equal(sftpOverlayCall[1].kind, "window");
-  assert.equal(sftpOverlayCall[1].frame, "none", "SFTP window uses frame:none so only one clean rounded border renders");
-  assert.equal(sftpOverlayCall[1].key, "tendr-sftp");
-  assert.equal(sftpOverlayCall[1].width, 860);
-  assert.equal(sftpOverlayCall[1].height, 560);
+  assert.ok(tabScrollIdx >= 0 && tabsTree.kids[tabScrollIdx + 1].nodeId === "tab-new", "+ button sits directly right of tab-scroll");
+  assert.deepEqual(tabsTree.kids.map((k) => k?.nodeId).filter((id) => id?.startsWith("panel-")), ["panel-sftp"]);
+  findById(tabsTree, "panel-sftp").handlers.on_click(null, cx);
+  const sftpWindow = calls.find((c) => c[0] === "overlay")[1];
+  assert.deepEqual(plain(sftpWindow), { mod: "tendr", kind: "window", key: "tendr-sftp", frame: "none", width: 860, height: 560, props: { view: "sftp" } });
   assert.equal(preferences["tendr.sftpOverlay"], "overlay-1");
-  findById(tabsMod.render(cx), "panel-sftp").handlers.on_click(null, cx);
+  findById(safeRender(tabsMod), "panel-sftp").handlers.on_click(null, cx);
   assert.ok(calls.some((c) => c[0] === "close" && c[1] === "overlay-1"), "second click closes floating Sftp window");
   assert.equal(preferences["tendr.sftpOverlay"], null);
 
@@ -547,22 +509,15 @@ async function main() {
   })(layoutTree);
   const origSidebarSize = sidebarNode.size;
 
-  // Unified full-width footer always preserves host switcher + Settings + palette
-  calls.length = 0;
+  // Footer: host, folder and branch of the terminal, and the palette
   state.props = { view: "footer" };
-  const footerMod = new box.Tendr();
-  footerMod.init({ view: "footer" }, cx);
-  sidebarNode.size = { px: 76 };
-  const footerTree = footerMod.render(cx);
-  assert.equal(footerTree.nodeId, "tendr-footer");
-  assert.ok(findById(footerTree, "sheet-machines"), "full-width footer keeps host switcher even when sidebar is folded");
-  assert.ok(findById(footerTree, "sheet-settings"), "full-width footer keeps native Settings even when sidebar is folded");
-  assert.ok(findById(footerTree, "palette"), "full-width footer includes command palette hint");
+  state.spaces = [{ id: "far", machine: "judy", branch: "main", folder: "/home/chlo/work/runs/d3", active: true, tabs: [] }];
+  state.focused = null;
+  const footerTree = new box.Tendr().render(cx);
+  assert.deepEqual(collectText(footerTree).slice(0, 3), ["judy", "…/runs/d3", "main"]);
+  assert.ok(findById(footerTree, "sheet-machines") && findById(footerTree, "palette"));
 
-  // Unified sidebar: custom machine ordering + drag-reorder in folded rail + readable space glyphs
-  assert.equal(box.sidebarApi.spaceGlyph("pkuepe"), "P");
-  assert.equal(box.sidebarApi.spaceGlyph("00_zero_field"), "0");
-  assert.equal(box.sidebarApi.spaceGlyph("🚀 launch"), "🚀");
+  // Sidebar: custom machine ordering, drag-reorder, folded rail
   assert.deepEqual(
     Array.from(box.sidebarApi.orderMachineKeys(["judy", "__local__", "ileqm"], ["judy"])),
     ["judy", "__local__", "ileqm"],
@@ -582,7 +537,6 @@ async function main() {
   sidebarMod.init({ view: "sidebar" }, cx);
   sidebarNode.size = { px: 76 };
   const railTree = sidebarMod.render(cx);
-  assert.equal(findById(railTree, "sheet-agents-expand"), null, "no mismatched » expand button in folded rail");
   assert.deepEqual(collectText(findById(railTree, "space-s-local")), ["1"], "folded rail renders clean 1, 2, 3 numbering");
   assert.deepEqual(collectText(findById(railTree, "space-s-ileqm")), ["2"], "folded rail renders clean 1, 2, 3 numbering");
   assert.deepEqual(collectText(findById(railTree, "space-s-judy")), ["3"], "folded rail renders clean 1, 2, 3 numbering");
@@ -594,7 +548,7 @@ async function main() {
   findById(expandedSidebarTree, "machine-__local__").handlers["on_mouse_up:left"](null, cx);
   assert.deepEqual(Array.from(preferences[box.sidebarApi.MACHINE_ORDER_KEY]), ["judy", "__local__", "ileqm"], "dragging machine header persists custom order");
 
-  // Machine status dot shows connection status on hover; machine header itself has no tooltip; disconnected hides "New space there"
+  // Machine status dot shows connection status on hover; machine header itself has no tooltip
   sidebarMod.coreMachines = [
     { name: "judy", state: "connected" },
     { name: "sccpu", state: "unreachable", why: "connection timed out" },
@@ -606,7 +560,7 @@ async function main() {
   assert.equal(findById(disconnectedTree, "machine-status-__local__").tip, "connected");
   assert.equal(findById(disconnectedTree, "machine-status-judy").tip, "connected");
   assert.equal(findById(disconnectedTree, "machine-status-sccpu").tip, "unreachable: connection timed out");
-  assert.equal(findById(disconnectedTree, "machine-new-sccpu"), null, "disconnected machine does not show New space there");
+  assert.equal(findById(disconnectedTree, "machine-add-sccpu"), null, "no new space on a machine that is not connected");
 
   sidebarMod.coreMachines = [
     { name: "judy", state: "connected" },
@@ -614,7 +568,6 @@ async function main() {
   ];
   const needsLoginTree = sidebarMod.render(cx);
   assert.equal(findById(needsLoginTree, "machine-status-sccpu").tip, "needs login");
-  assert.equal(findById(needsLoginTree, "machine-new-sccpu"), null, "needs_login machine does not show New space there");
 
   sidebarMod.coreMachines = [
     { name: "judy", state: "connected" },
@@ -622,7 +575,7 @@ async function main() {
   ];
   const connectedEmptyTree = sidebarMod.render(cx);
   assert.equal(findById(connectedEmptyTree, "machine-status-sccpu").tip, "connected");
-  assert.ok(findById(connectedEmptyTree, "machine-new-sccpu"), "connected empty machine still shows New space there");
+  assert.ok(findById(connectedEmptyTree, "machine-add-sccpu"), "a connected machine offers a new space");
   sidebarMod.coreMachines = [];
 
   // GUI-ordered space shortcuts (space.select:<N>, space.next, space.prev) follow MACHINE_ORDER_KEY
@@ -644,6 +597,31 @@ async function main() {
   callMark = calls.length;
   assert.equal(box.sidebarApi.executeSpaceCommand("space.prev", sidebarMod), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(callMark).find((c) => c[0] === "run" && c[1] === "space.select"))), ["run", "space.select", { id: "s-local" }], "space.prev steps back from judy to __local__ in GUI order");
+
+  // Foot: Skills shows only where the active space's host has the CLI
+  state.skillshareHosts = [null, "new-workstation"];
+  state.skillshareProbes = [];
+  const guiSpaces = state.spaces;
+  // Not returned by the async function: await would take the fake element, which has every method, for a promise.
+  const skillsButton = () => findById(safeRender(sidebarMod), "sidebar-skills");
+  const onMachine = async (machine) => {
+    state.spaces = [{ id: `on-${machine}`, active: true, machine, tabs: [] }];
+    safeRender(sidebarMod);
+    await drain();
+  };
+  await onMachine("ileqm");
+  assert.equal(skillsButton(), null);
+  await onMachine("new-workstation");
+  skillsButton().handlers.on_click(null, cx);
+  assert.deepEqual(state.skillshareProbes, ["ileqm", "new-workstation"], "probe once per host change, not on render");
+  assert.equal(calls.findLast((c) => c[0] === "overlay")[1].props.view, "skillshare");
+  skillsButton().handlers.on_click(null, cx);
+  assert.equal(preferences["tendr.skillshareOverlay"], null, "a second click closes it");
+  for (const [id, action] of [["sidebar-add-host", "mod.open"], ["sidebar-settings", "app.settings"]]) {
+    findById(safeRender(sidebarMod), id).handlers.on_click(null, cx);
+    assert.equal(calls.at(-1)[1], action);
+  }
+  state.spaces = guiSpaces;
 
   // syncLayoutTendrKeys mirrors default + custom global bindings into layout:tendr without hardcoding keys
   const customKeysRaw = JSON.stringify({
@@ -1059,7 +1037,6 @@ async function main() {
   assert.ok(sftpMod.pendingDrag, "pendingDrag recorded");
   findById(dualTree2, "sftp-drop-b").handlers["on_mouse_up:left"](null, cx);
   await settle();
-  const plain = (v) => JSON.parse(JSON.stringify(v));
   assert.equal(copies.length, 1, "dropping on Host B starts one copy");
   let { job, changed, resolve } = copies[0];
   assert.deepEqual(plain([job.src, job.names, job.dst]),
@@ -1186,14 +1163,16 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "ssh://judy/srv/app.js"),
     "left-clicking switched editor button opens remote file in Zed");
 
-  // 5b. Files panel view: right-clicking a file or folder opens the shared launcher-menu and launches directly
+  // 5b. Files tab: right-clicking a file or folder opens the shared launcher-menu and launches directly
   state.spaces = [{ id: "s1", folder: "/home/user/project", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "t1", terminal: "term-1", cwd: "/home/user/project", focused: true }];
   state.focused = { space: "s1", pane: "p1", cwd: "/home/user/project", terminal: "term-1" };
-  state.props = { view: "files", bare: true };
+  state.props = { view: "sidebar" };
+  stored.set("sidebar.tab", "files");
   preferences["tendr.launcher.last-action"] = "zed";
   const filesMod = new box.Tendr();
   filesMod.init(state.props, cx);
+  safeRender(filesMod);
   await drain();
   const filesTree = filesMod.render(cx);
   const readmeRow = findById(filesTree, "file-README.md");
@@ -1256,38 +1235,79 @@ async function main() {
         return body;
       },
     });
-    state.props = { view: "files", bare: true };
-    const entries = filesMod.entries.get("");
-    entries.push({ name: "a.fake", dir: false }, { name: "slow.fake", dir: false }, { name: "notes.txt", dir: false });
-    const click = (id) => findById(filesMod.render(cx), id).handlers.on_click(null, cx);
-    click("file-a.fake");
-    await drain();
-    assert.ok(findById(filesMod.render(cx), "fake-body"), "Files shows what the matching previewer renders");
+    const at = (view, mod) => { state.props = { view }; return safeRender(mod); };
+    const viewer = new box.Tendr();
+    viewer.init({ view: "viewer" }, cx);
+    const entries = filesMod.files.entries.get("");
+    entries.push(...["a.fake", "slow.fake", "notes.txt", "w.xyz"].map((name) => ({ name, dir: false })));
+    const pick = async (id) => {
+      findById(at("sidebar", filesMod), id).handlers.on_click(null, cx);
+      at("tabs", tabsMod);
+      at("viewer", viewer);
+      await drain();
+    };
+    await pick("file-a.fake");
+    assert.ok(findById(at("viewer", viewer), "fake-body"), "a click on a file shows it on the right");
+    assert.equal(panel.hidden, false);
+    assert.equal(findById(at("sidebar", filesMod), "file-a.fake").bgColor, box.theme().selected);
     assert.deepEqual(plain(made[0].file), { host: null, path: "/home/user/project/a.fake", name: "a.fake" });
     assert.ok(!made[0].options.editable, "Files only reads");
-    click("files-back");
-    assert.equal(made[0].released, 1, "going back releases the preview");
-    assert.ok(findById(filesMod.render(cx), "file-README.md"), "and shows the tree again");
-    assert.equal(findById(filesMod.render(cx), "preview-open-editor"), null);
-    entries.push({ name: "w.xyz", dir: false });
-    click("file-w.xyz");
+    const home = state.spaces;
+    state.spaces = [{ ...home[0], active: false }, { id: "s2", folder: "/srv", machine: null, active: true, tabs: [] }];
+    at("tabs", tabsMod);
+    assert.equal(panel.hidden, true, "another space has its own choice");
+    state.spaces = home;
+    at("tabs", tabsMod);
+    assert.equal(panel.hidden, false, "and this one is back with it");
+    findById(at("viewer", viewer), "viewer-close").handlers.on_click(null, cx);
+    at("tabs", tabsMod);
+    at("viewer", viewer);
+    assert.deepEqual([panel.hidden, made[0].released], [true, 1], "× closes the panel and releases the preview");
+    await pick("file-w.xyz");
     calls.length = 0;
-    click("preview-open-editor");
+    findById(at("viewer", viewer), "preview-open-editor").handlers.on_click(null, cx);
     await drain();
     assert.ok(calls.some((x) => JSON.stringify(x).includes("ovito") && JSON.stringify(x).includes("/home/user/project/w.xyz")), "Files opens a structure in OVITO too");
-    click("files-back");
-    click("file-slow.fake");
-    await drain();
-    click("files-back");
+    await pick("file-slow.fake");
+    await pick("file-notes.txt");
     assert.equal(made[1].released, 1, "a preview left while loading is released at once");
     finish();
     await drain();
-    assert.equal(findById(filesMod.render(cx), "fake-body"), null, "and does not show up later");
-    click("file-notes.txt");
-    await drain();
+    assert.equal(findById(at("viewer", viewer), "fake-body"), null, "and does not show up later");
     assert.equal(editors.at(-1).opts.readonly, true, "text falls through to the text previewer, read-only in Files");
-    filesMod.close();
-    assert.equal(editors.at(-1).released, true, "closing the panel releases the editor");
+
+    // Changes: Herdr's class reads git; the list is in the sidebar and the diff on the right
+    state.git = {
+      "rev-parse": "/home/user/project\n",
+      status: " M src/a.js\0?? new.txt\0",
+      numstat: "2\t1\tsrc/a.js\0",
+      diff: "diff --git a/src/a.js b/src/a.js\n@@ -1,2 +1,3 @@\n one\n-two\n+2\n+3\n",
+    };
+    findById(at("sidebar", filesMod), "sidebar-tab-changes").handlers.on_click(null, cx);
+    at("sidebar", filesMod);
+    await drain();
+    assert.ok(findById(at("sidebar", filesMod), "change-new.txt"));
+    assert.ok(!calls.some((x) => x[0] === "git" && x[1].includes("--no-ext-diff")), "no diff is read before a file is chosen");
+    await pick("change-src/a.js");
+    const diff = at("viewer", viewer);
+    assert.equal(editors.at(-1).released, true, "the diff takes the place of the file");
+    assert.ok(findById(diff, "diff-x") && ["a.js", "src", "+2", "−1"].every((text) => collectText(diff).includes(text)));
+    assert.deepEqual(plain(viewer.diff.rows.map((row) => row.kind + row.text)), ["@@@ -1,2 +1,3 @@", " one", "-two", "+2", "+3"]);
+    const { changes } = filesMod;
+    changes.message = "fix";
+    calls.length = 0;
+    findById(at("sidebar", filesMod), "commit").handlers.on_click(null, cx);
+    await drain();
+    assert.deepEqual(plain(calls.filter((x) => x[0] === "git" && ["add", "commit"].includes(x[1][0])).map((x) => x[1])), [["add", "-A"], ["commit", "-m", "fix"]]);
+    at("tabs", tabsMod);
+    assert.equal(panel.hidden, true, "a commit closes the diff it took");
+    for (const hidden of [false, true]) {
+      findById(at("sidebar", filesMod), "change-src/a.js").handlers.on_click(null, cx);
+      at("tabs", tabsMod);
+      assert.equal(panel.hidden, hidden, "a click on a row opens it, a second one closes it");
+    }
+    state.git = null;
+    viewer.close();
 
     state.props = { view: "preview", host: "judy", path: "/srv/b.fake", name: "b.fake", overlay: "ov-fake" };
     const dialog = new box.Tendr();
@@ -1444,14 +1464,14 @@ async function main() {
     state.props = { ...state.props, path: "/tmp/a.md" };
     assert.equal(findById(menu.render(cx), "launcher-ovito"), null);
     state.platform = "linux";
-    state.props = { view: "files", bare: true };
   }
 
   // Remote files panel right-click uses Remote SSH for VS Code/Zed and warns on File Manager
   state.spaces = [{ id: "s2", folder: "/srv/app", machine: "gpu-server", active: true, tabs: [{ id: "t2", name: "tb2", active: true }] }];
   state.panes = [{ pane: "p2", tab: "t2", terminal: "gpu-server/t2", cwd: "/srv/app", focused: true }];
   state.focused = { space: "s2", pane: "p2", cwd: "/srv/app", terminal: "gpu-server/t2" };
-  state.props = { view: "files", bare: true };
+  state.props = { view: "sidebar" };
+  findById(safeRender(filesMod), "sidebar-tab-files").handlers.on_click(null, cx);
   filesMod.render(cx);
   await drain();
   const remoteFilesTree = filesMod.render(cx);

@@ -1,5 +1,5 @@
 // @ts-check
-// "Open in <editor>" for the pane header, Files panel and SFTP. The app is chosen only in Settings → Tendr;
+// "Open in <editor>" for the pane header, Files and SFTP. The app is chosen only in Settings → Tendr;
 // files with atoms open in OVITO, with the chosen app as the other choice.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";

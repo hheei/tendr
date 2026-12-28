@@ -6,14 +6,14 @@ import { props } from "herdr";
 import { initTabs, renderTabs } from "./tabs.js";
 import { initPane, renderPane } from "./pane.js";
 import { renderLauncherMenu } from "./lib/launcher.js";
-import { initFiles, renderFiles, closeFiles } from "./files.js";
+import { closeViewer, initViewer, renderViewer } from "./viewer.js";
 import { initSftp, renderSftp, closeSftp } from "./sftp/index.js";
 import {
   initSkillshare, renderSkillshare, closeSkillshare,
   initSkillshareDialog, renderSkillshareDialog, closeSkillshareDialog,
 } from "./skillshare/index.js";
 import { renderFooter } from "./footer.js";
-import { initSidebar, renderSidebar, renderSidebarTop } from "./sidebar.js";
+import { closeSidebar, initSidebar, renderSidebar, renderSidebarTop } from "./sidebar.js";
 import { initChat, renderChat, closeChat, closeChatDetector } from "./chat/index.js";
 import {
   initChatModelOverlay,
@@ -34,7 +34,7 @@ export default class Tendr extends View {
     this.view = view;
     if (view === "tabs") initTabs(this, cx);
     else if (view === "pane") initPane(this);
-    else if (view === "files") initFiles(this, cx);
+    else if (view === "viewer") initViewer(this);
     else if (view === "sftp") initSftp(this, cx);
     else if (view === "skillshare") initSkillshare(this, cx);
     else if (view === "skillshare-dialog") initSkillshareDialog(this, cx);
@@ -47,7 +47,8 @@ export default class Tendr extends View {
   async close() {
     if (this.view === "chat") await closeChat(this);
     if (this.view === "tabs") await closeChatDetector(this);
-    if (this.view === "files") closeFiles(this);
+    if (this.view === "viewer") closeViewer(this);
+    if (this.view === "sidebar") closeSidebar(this);
     if (this.view === "sftp") closeSftp(this);
     if (this.view === "skillshare") closeSkillshare(this);
     if (this.view === "skillshare-dialog") closeSkillshareDialog(this);
@@ -61,7 +62,7 @@ export default class Tendr extends View {
     if (view === "tabs") return renderTabs(this, cx);
     if (view === "launcher-menu") return renderLauncherMenu(p);
     if (view === "structure-menu") return renderStructureMenu(p);
-    if (view === "files") return renderFiles(this, cx);
+    if (view === "viewer") return renderViewer(this, cx);
     if (view === "sftp") return renderSftp(this, cx);
     if (view === "skillshare") return renderSkillshare(this, cx);
     if (view === "skillshare-dialog") return renderSkillshareDialog(this, cx);

@@ -2,12 +2,12 @@
 // Herdr's built-in tabs mod (Apache-2.0), cloned as the tab bar view.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, spaces, panes, run, openOverlay, closeOverlay, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, run, theme, window, shared, setShared, layout, settings } from "herdr";
 import { initChatDetector, syncChatDetector } from "./chat/index.js";
 import { SFTP_OVERLAY_KEY } from "./sftp/index.js";
-import { SKILLSHARE_OVERLAY_KEY } from "./skillshare/index.js";
 import { isSidebarFolded, toggleSidebar } from "./sidebar.js";
-import { openPointerPopup } from "./lib/popup.js";
+import { openPointerPopup, toggleWindow } from "./lib/popup.js";
+import { opened } from "./lib/opened.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -20,59 +20,8 @@ function find(node, id) {
 
 export function initTabs(view, cx) {
   view.pressed = null;
-  view.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
   if (shared(SFTP_OVERLAY_KEY)) setShared(SFTP_OVERLAY_KEY, null);
-  if (shared(SKILLSHARE_OVERLAY_KEY)) setShared(SKILLSHARE_OVERLAY_KEY, null);
   initChatDetector(view, cx);
-  view.skillshareHosts = new Set();
-}
-
-// Skillshare UI is built into tendr, but its CLI runs on the active space's machine.
-function syncSkillshare(view, space, cx) {
-  const on = space?.machine;
-  // Recheck on entry, retaining the last result while the probe runs.
-  if (!space) view.skillshareCheck = null;
-  else if (view.skillshareCheck?.on !== on) {
-    const check = { on };
-    view.skillshareCheck = check;
-    cx.spawn(async (context) => {
-      const script = 'PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; command -v skillshare';
-      const result = await exec("sh", ["-c", script], { on, timeout: 5000 }).catch(() => null);
-      if (view.skillshareCheck !== check) return;
-      if (result?.code === 0) view.skillshareHosts.add(on);
-      else view.skillshareHosts.delete(on);
-      context.notify();
-    });
-  }
-  return view.skillshareHosts.has(on);
-}
-
-// The side panel is remembered per space: switching shows that space's choice
-// (closed if it never had one), and opening or closing it records it.
-function syncPanel(view, space, panel, body, enabled) {
-  if (!space || !panel) return;
-  const now = panel.hidden ? null : body?.active ?? null;
-  if (space.id !== view.space) {
-    const first = view.space === undefined;
-    view.space = space.id; view.pending = null;
-    if (!(first && !(space.id in view.panels))) {
-      const stored = view.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
-      if (want !== now) {
-        view.pending = { want, until: Date.now() + 1000 };
-        if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
-        else run("layout.hide", { id: "panel" });
-        return;
-      }
-    }
-  }
-  // Until the restore lands (or something else won), the old state isn't a choice.
-  if (view.pending) {
-    if (view.pending.want !== now && Date.now() < view.pending.until) return;
-    view.pending = null;
-  }
-  if (view.panels[space.id] === now) return;
-  view.panels[space.id] = now;
-  localStorage.setItem("panels", JSON.stringify(view.panels));
 }
 
 const TAB_TRANSPARENT = /** @type {import("gpui-kit").Color} */ ("#00000000");
@@ -115,61 +64,16 @@ export function renderTabs(view, cx) {
   const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
     ? Math.max(0, (root.traffic_lights[0] + 64) / Number(settings().zoom) - sidebarOccupied)
     : 0;
-  const panel = find(root, "panel"), body = find(root, "panel-body");
-  const panels = /** @type {string[] | undefined} */ (shared("workspace.panels"));
-  const enabled = [...(panels ?? ["files", "changes"])];
-  syncPanel(view, space, panel, body, enabled);
-  const toolButton = (id, label, icon, on, action) =>
-    h_flex().id(`panel-${id}`).h(28).px(9).gap(5).flex_none().items_center().rounded(7).cursor_pointer()
-      .text_size(12).bg(on ? t.background : TAB_TRANSPARENT).text_color(on ? t.foreground : t.muted)
-      .when(on, el => el.font_medium())
-      .when(!on, el => el.hover(s => s.bg(t.hover).text_color(t.foreground)))
-      .on_mouse_down("left", stop)
-      .on_click(action).child(svg(icon).size(14)).child(label);
-  const panelButton = (id, label, icon) => {
-    const on = panel && !panel.hidden && body?.active === id;
-    return toolButton(id, label, icon, on, () => {
-      if (on) run("layout.hide", { id: "panel" });
-      else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-    });
-  };
-  const showSkills = syncSkillshare(view, space, cx);
-  const skillsOverlayId = /** @type {string | null} */ (shared(SKILLSHARE_OVERLAY_KEY) ?? null);
-  const skillsButton = toolButton("skills", "Skills", "mods/tendr/icons/skillshare/mark.svg", Boolean(skillsOverlayId), () => {
-    if (skillsOverlayId) {
-      closeOverlay(skillsOverlayId);
-      setShared(SKILLSHARE_OVERLAY_KEY, null);
-    } else {
-      const id = openOverlay({
-        mod: "tendr",
-        kind: "window",
-        key: "tendr-skillshare",
-        frame: "none",
-        width: 860,
-        height: 580,
-        props: { view: "skillshare" },
-      });
-      setShared(SKILLSHARE_OVERLAY_KEY, id);
-    }
-  });
-  const sftpOverlayId = /** @type {string | null} */ (shared(SFTP_OVERLAY_KEY) ?? null);
-  const sftpButton = toolButton("sftp", "Sftp", "mods/tendr/icons/sftp.svg", Boolean(sftpOverlayId), () => {
-    if (sftpOverlayId) {
-      closeOverlay(sftpOverlayId);
-      setShared(SFTP_OVERLAY_KEY, null);
-    } else {
-      const id = openOverlay({
-        mod: "tendr",
-        kind: "window",
-        key: "tendr-sftp",
-        frame: "none",
-        width: 860,
-        height: 560,
-        props: { view: "sftp" },
-      });
-      setShared(SFTP_OVERLAY_KEY, id);
-    }
-  });
+  const panel = find(root, "panel"), wanted = Boolean(opened());
+  if (panel && Boolean(panel.hidden) === wanted) run(wanted ? "layout.show" : "layout.hide", { id: "panel" });
+  const sftpOpen = shared(SFTP_OVERLAY_KEY);
+  const sftpButton = h_flex().id("panel-sftp").h(28).px(9).gap(5).flex_none().items_center().rounded(7).cursor_pointer()
+    .text_size(12).bg(sftpOpen ? t.background : TAB_TRANSPARENT).text_color(sftpOpen ? t.foreground : t.muted)
+    .when(Boolean(sftpOpen), el => el.font_medium())
+    .when(!sftpOpen, el => el.hover(s => s.bg(t.hover).text_color(t.foreground)))
+    .on_mouse_down("left", stop)
+    .on_click(() => toggleWindow("sftp", SFTP_OVERLAY_KEY, sftpOpen, 560))
+    .child(svg("mods/tendr/icons/sftp.svg").size(14)).child("Sftp");
   const sidebarFolded = isSidebarFolded();
   const sidebarToggleBtn = div()
     .id("tendr-sidebar-toggle")
@@ -188,10 +92,7 @@ export function renderTabs(view, cx) {
     .child(h_flex().id("tab-scroll").flex_initial().min_w(0).h_full().items_center().gap(4).overflow_x_scroll().children(shown.map(item)))
     .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(14), () => openPointerPopup({ mod: "new-menu", width: 250, height: 512 })))
     .child(div().flex_1())
-    .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-    .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
     .child(sftpButton)
-    .when(showSkills, el => el.child(skillsButton))
     .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
       .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
       .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

@@ -223,7 +223,7 @@
                 },
                 {
                   "id": "panel",
-                  "type": "column",
+                  "type": "block",
                   "hidden": true,
                   "background": "background",
                   "radius": 11,
@@ -232,40 +232,16 @@
                     "color": "input"
                   },
                   "size": {
-                    "px": 368
+                    "px": 480
                   },
                   "min": 280,
                   "max": 900,
-                  "children": [
-                    {
-                      "id": "panel-body",
-                      "type": "stack",
-                      "active": "files",
-                      "children": [
-                        {
-                          "id": "files",
-                          "type": "block",
-                          "content": {
-                            "mod": "tendr",
-                            "props": {
-                              "view": "files",
-                              "bare": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "changes",
-                          "type": "block",
-                          "content": {
-                            "mod": "changes",
-                            "props": {
-                              "bare": true
-                            }
-                          }
-                        }
-                      ]
+                  "content": {
+                    "mod": "tendr",
+                    "props": {
+                      "view": "viewer"
                     }
-                  ]
+                  }
                 }
               ]
             }

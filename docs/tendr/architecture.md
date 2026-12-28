@@ -31,11 +31,16 @@ flowchart TD
 | `plugins/lib/prefs.js` | Settings → Tendr 的值 |
 | `plugins/lib/ovito.js` | 「Open in OVITO」：哪些檔名、怎樣開。遠端檔案給它 `sftp://` 網址，由 OVITO 自己讀 |
 | `plugins/preview/` | 顯示一個檔案，見[下一節](#預覽) |
-| `plugins/files.js` | 右側 Files 面板 |
+| `plugins/sidebar.js` | 側欄：分頁、Hosts、底下的按鈕。Files 和 Changes 是它建立的物件，只在顯示時才讀取（`shown`） |
+| `plugins/files.js` | Files 分頁 |
+| `plugins/changes.js` | Changes：`ChangesList`（分頁）和 `Diff`（右側），都繼承 Herdr 的 Changes，只重畫。`build.rs` 把 `defaults/mods/changes/main.js` 複製成 `herdr-changes.js` |
+| `plugins/viewer.js` | 右側面板：顯示側欄選的檔案或 diff |
+| `plugins/lib/opened.js` | 每個 Space 開著什麼；側欄寫、`viewer.js` 讀，`tabs.js` 按它顯示或隱藏 `panel` |
+| `plugins/lib/folder.js` | 目前終端所在的資料夾 |
 | `plugins/sftp/` | `index` 面板、`ops` 主機清單與檔案操作、`transfer` 複製引擎、`overlays` 選單、`icons` 圖示與大小 |
 | `plugins/chat/` | `index` 畫面、`session` 連線與生命週期、`actions` 輸入與指令、`backend` moshi-hook 介面、`model` 純狀態運算、`cards` / `minimap` / `overlays` 元件、`config` 設定 |
 | `plugins/skillshare/` | `index` 視窗、`model` 純運算與腳本、`loader` 讀取、`operations` 動作、`jobs` 長時間工作、`channel` 視窗間溝通 |
-| `plugins/{tabs,pane,sidebar,footer}.js` | 分頁列、pane 頂條、側欄、底部列 |
+| `plugins/{tabs,pane,footer}.js` | 分頁列、pane 頂條、底部列 |
 | `plugins/settings/` | Settings 視窗：`window.js` 繼承 Herdr 的 Settings（外觀、分頁、搜尋），`pages.js` 是各頁內容。`build.rs` 把 Herdr 的 `main.js` 改名 `herdr.js`，連同這個資料夾、`lib/prefs.js`、`chat/config.js` 放進 `frame/settings/`，所以只能再 import 這兩個檔 |
 
 `plugins/icons/`、`themes/` 是素材（`themes/` 的每個檔都會內置）；`plugins/vendor/` 是別人的程式碼，由 `scripts/tendr-3dmol` 產生，不要手改。
@@ -62,7 +67,7 @@ closePreview(view.preview);    // 換檔案或關面板時；讀到一半也安�
 | `dialog.js` | 獨立視窗（`view: "preview"`）：標題列、Cmd/Ctrl+S、Open in。SFTP 用它；別的面板呼叫 `openPreviewDialog(file)` 就有 |
 | `error.js` | `PreviewError`：丟出它，使用者會看到裡面的文字 |
 
-Files 直接在面板裡顯示，唯讀；SFTP 開視窗，可編輯。
+Files 在右側面板顯示，唯讀；SFTP 開視窗，可編輯。
 
 ### 加一種檔案類型
 

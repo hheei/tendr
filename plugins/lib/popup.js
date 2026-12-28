@@ -8,7 +8,7 @@
 // at whatever was last clicked on the main window (e.g. the top-right Sftp button).
 // Passing explicit `at: { x, y }` from GPUI's `MouseButtonEvent.position` bypasses
 // `self.pointer` completely so popups always follow the actual cursor.
-import { openOverlay } from "herdr";
+import { closeOverlay, openOverlay, setShared } from "herdr";
 
 /**
  * Extract window-relative popup coordinates from a GPUI pointer event.
@@ -37,4 +37,20 @@ export function openPointerPopup(spec, event) {
     kind: "popup",
     at: pointerAt(event),
   });
+}
+
+/**
+ * Opens a floating window of Tendr's, or closes the open one.
+ * @param {"sftp" | "skillshare"} view
+ * @param {string} key the shared() key that has its overlay id while it is open
+ * @param {unknown} open that id
+ * @param {number} height
+ */
+export function toggleWindow(view, key, open, height) {
+  if (open) {
+    closeOverlay(String(open));
+    setShared(key, null);
+  } else {
+    setShared(key, openOverlay({ mod: "tendr", kind: "window", key: `tendr-${view}`, frame: "none", width: 860, height, props: { view } }));
+  }
 }
