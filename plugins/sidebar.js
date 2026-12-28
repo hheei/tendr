@@ -34,12 +34,6 @@ function findSidebarNode(node, id) {
   return null;
 }
 
-export function sidebarWidth() {
-  const node = findSidebarNode(/** @type {any} */ (layout()), SIDEBAR_ID);
-  if (!node || node.hidden) return 0;
-  return typeof node.size?.px === "number" ? node.size.px : DEFAULT_SIDEBAR_WIDTH;
-}
-
 export function isSidebarFolded() {
   const node = findSidebarNode(/** @type {any} */ (layout()), SIDEBAR_ID);
   if (!node) return false;

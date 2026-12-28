@@ -205,7 +205,6 @@ export function renderChatFeedItem(view, t, item, ctx) {
 
   if (item.kind === "user-text") {
     const body = String(item.displayText ?? item.text ?? "");
-    const isShellCmd = body.startsWith("!") && body.length > 1;
     const rewindOpen = st.rewindPromptId === item.id;
     const isSending = Boolean(item.localEcho && item.sendState !== "sent");
     const timeLabel = formatShortTime(item.createdAt);

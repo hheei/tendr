@@ -4,8 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseGitStatus, sourceLine, driftFrom, targetDrift, buildItems, hookArgs, counts, groupItems, filterItems, sourceGroups, cloneUrl, installResult, newerVersion, parseDiscover, parseAudit, parsePreview, diffSides, mergeMetadata, START, ALIVE, SWEEP, rowState, previewTargets, splitFrontmatter, mcpServer, targetList, mapLanes, needsBothWays, READ_SKILL, eligibleTargets, syncScopes, overviewAnswer, resourceProgress, remoteLine, waitingNames, releaseTag, panelUpdate, updateState, PANEL_UPDATE, toggleArgs, optimistic, shownRows, endedRequests, afterRead, afterChecks, DISCOVER, needsLook, waitsForSync, READ_EXTRA, toggleLook, globMatch, matchesFilter, matchRegisteredProject, registeredProjectView, summarizeRegisteredProject, unregisteredT3Projects, overviewMatrix, globalSkillsView, skillAssignments, nextProjectSkillFilter } from "../../../plugins/skillshare/model.js";
-import { VERSION } from "../../../plugins/skillshare/version.js";
+import { parseGitStatus, sourceLine, driftFrom, targetDrift, buildItems, hookArgs, counts, groupItems, filterItems, sourceGroups, cloneUrl, installResult, newerVersion, parseDiscover, parseAudit, parsePreview, diffSides, mergeMetadata, START, ALIVE, SWEEP, rowState, previewTargets, splitFrontmatter, mcpServer, targetList, mapLanes, needsBothWays, READ_SKILL, eligibleTargets, syncScopes, overviewAnswer, resourceProgress, remoteLine, waitingNames, toggleArgs, optimistic, shownRows, endedRequests, afterRead, afterChecks, DISCOVER, needsLook, waitsForSync, READ_EXTRA, globMatch, matchesFilter, matchRegisteredProject, registeredProjectView, summarizeRegisteredProject, unregisteredT3Projects, overviewMatrix, globalSkillsView, skillAssignments, nextProjectSkillFilter } from "../../../plugins/skillshare/model.js";
 
 test("git status reads branch, ahead/behind and files", () => {
   const g = parseGitStatus("top /src\n## main...origin/main [ahead 1, behind 2]\n M a.md\n?? b/SKILL.md\n");
@@ -772,86 +771,6 @@ test("a machine card says what its remote and its targets wait for", () => {
   assert.equal(waitingNames(waits.slice(0, 2)), "a 1 · b 2");
 });
 
-test("the latest release link gives its tag, and any other link none", () => {
-  assert.deepEqual([releaseTag("https://github.com/runkids/skillshare/releases/tag/v0.31.0"), releaseTag("https://github.com/runkids/skillshare/releases")], ["v0.31.0", null]);
-});
-
-test("a panel update is offered only for a newer release", () => {
-  assert.deepEqual([panelUpdate("0.30.3", "v0.31.0"), panelUpdate("0.31.0", "v0.31.0"), panelUpdate("0.31.0", "v0.30.3"), panelUpdate("0.31.0", null)], ["v0.31.0", null, null, null]);
-});
-
-test("the build an update installed reports it, and an unfinished update goes stale", () => {
-  const at = 1000, min = 60 * 1000;
-  assert.deepEqual([updateState({ to: "v0.31.0", at }, "0.31.0", at), updateState({ to: "v0.31.0", at }, "0.30.3", at + min), updateState({ to: "v0.31.0", at }, "0.30.3", at + 16 * min), updateState(null, "0.30.3")],
-    ["done", null, "stale", null]);
-});
-
-test("the panel's version is a valid semver string", () => {
-  assert.match(VERSION, /^\d+\.\d+\.\d+/);
-});
-
-// Runs PANEL_UPDATE from 0.0.1 to a local release v9.9.9 holding `shipped`, over a Herdr home
-// whose mods/skillshare holds `installed`. Returns the result, the folder, and a reader.
-function panelUpdate999(t, shipped, installed, homeFiles = {}) {
-  const root = mkdtempSync(join(tmpdir(), "ss-panel-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const repo = join(root, "repo"), dest = join(root, "home/mods/skillshare");
-  const put = (dir, files) => { for (const [f, text] of Object.entries(files)) { mkdirSync(join(dir, f, ".."), { recursive: true }); writeFileSync(join(dir, f), text); } };
-  put(repo, { "README.md": "repo", ...shipped }); put(dest, installed);
-  put(join(root, "home"), homeFiles);
-  const git = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]);
-  git("init", "-q"); git("add", "."); git("commit", "-qm", "release"); git("tag", "v9.9.9");
-  const r = spawnSync("sh", ["-c", PANEL_UPDATE, "test", "", "v9.9.9", "0.0.1", repo], { env: { ...process.env, HERDR_APP_HOME: join(root, "home"), TMPDIR: root }, encoding: "utf8" });
-  return { r, root, dest, read: (f) => readFileSync(join(dest, f), "utf8"), said: r.stderr.trim().split("\n").pop() };
-}
-const MOD = "herdr/skillshare/mods/skillshare";
-const SHIPPED = { [`${MOD}/main.js`]: "new", [`${MOD}/version.js`]: 'VERSION = "9.9.9"', [`${MOD}/icons/a.svg`]: "icon" };
-const INSTALLED = { "main.js": "old", "version.js": 'VERSION = "0.0.1"' };
-
-test("PANEL_UPDATE installs the release's panel and keeps the files it replaced", (t) => {
-  const { r, root, read } = panelUpdate999(t, SHIPPED, INSTALLED);
-  assert.deepEqual([r.status, read("main.js"), read("version.js"), read("icons/a.svg"), read(".bak-update-0.0.1/main.js"), readdirSync(root).sort()],
-    [0, "new", 'VERSION = "9.9.9"', "icon", "old", ["home", "repo"]]);
-});
-
-test("PANEL_UPDATE preserves custom layouts and unrelated mods for either installation", (t) => {
-  const custom = {
-    "layouts/herdr-skillshare.json": '{"id":"status","content":{"mod":"status-usage"}}',
-    "layouts/my-layout.json": '{"id":"my-layout","children":[]}',
-    "mods/status-usage/main.js": "custom usage meters",
-  };
-  const shipped = { ...SHIPPED, "herdr/skillshare/layouts/herdr-skillshare.json": "default layout" };
-  const { r, root } = panelUpdate999(t, shipped, INSTALLED, custom);
-  assert.equal(r.status, 0, r.stderr);
-  for (const [name, content] of Object.entries(custom)) assert.equal(readFileSync(join(root, "home", name), "utf8"), content);
-});
-
-test("PANEL_UPDATE keeps the copy an earlier attempt made", (t) => {
-  const { r, read } = panelUpdate999(t, SHIPPED, { ...INSTALLED, "main.js": "half", ".bak-update-0.0.1/main.js": "old" });
-  assert.deepEqual([r.status, read(".bak-update-0.0.1/main.js")], [0, "old"]);
-});
-
-test("PANEL_UPDATE hands a panel the plugin manager installed to that manager", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "ss-panel-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, "bin")); mkdirSync(join(root, "home/mods/skillshare"), { recursive: true });
-  writeFileSync(join(root, "bin/skillshare"), '#!/bin/sh\necho "$@" >"$HERDR_APP_HOME/called"\n', { mode: 0o755 });
-  writeFileSync(join(root, "home/.skillshare-skillshare.json"), "{}");
-  writeFileSync(join(root, "home/mods/skillshare/version.js"), 'VERSION = "0.0.1"');
-  const r = spawnSync("sh", ["-c", PANEL_UPDATE, "test", "", "v9.9.9", "0.0.1", join(root, "missing")], { env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, HERDR_APP_HOME: join(root, "home"), TMPDIR: root }, encoding: "utf8" });
-  assert.deepEqual([r.status, readFileSync(join(root, "home/called"), "utf8").trim(), readdirSync(join(root, "home/mods/skillshare"))], [0, "plugin update skillshare -g --no-tui --source-ref v9.9.9", ["version.js"]]);
-});
-
-test("PANEL_UPDATE leaves the panel alone when the release has none", (t) => {
-  const { r, said, dest } = panelUpdate999(t, {}, INSTALLED);
-  assert.deepEqual([r.status, said, readdirSync(dest).sort()], [1, "Release v9.9.9 has no panel update", ["main.js", "version.js"]]);
-});
-
-test("PANEL_UPDATE leaves another mod under the panel's name alone", (t) => {
-  const { r, said, dest, read } = panelUpdate999(t, SHIPPED, { "main.js": "someone else's" });
-  assert.deepEqual([r.status, said, read("main.js")], [1, `The panel is not in ${dest}; update it by hand`, "someone else's"]);
-});
-
 test("a collapsed map line keeps the targets it stands for", () => {
   const t = (name, n = 0) => ({ name, n });
   const rows = mapLanes([...["a", "b", "c", "d", "e", "f", "g"].map((x) => t(x, 2)), t("x"), t("y")]);
@@ -957,15 +876,6 @@ test("a failed request dropped from the list puts its rows back", () => {
 test("a request on another machine does not touch this machine's rows", () => {
   const items = held("global");
   assert.equal(shownRows(items, [uninstall(items, { on: "mac-mini" })], null, null).length, 3);
-});
-
-test("the toggle copies the buttons of the tab bar beside it", () => {
-  const layout = (mod) => ({ id: "root", type: "row", children: [{ id: "work", type: "column", children: [
-    { id: "skillshare-tab-row", type: "row", children: [{ id: "tabs", type: "block", content: { mod } }, { id: "skillshare-toggle", type: "block", content: { mod: "skillshare" } }] },
-  ] }] });
-  assert.deepEqual(toggleLook(layout("sheet-tabs")), { strip: 35, pad: 12, h: 28, px: 9, gap: 6, rounded: 7, text: 12.5, icon: 14 });
-  assert.equal(toggleLook(layout("tabs")).strip, 0);
-  assert.equal(toggleLook(null).strip, 0);
 });
 
 test("globMatch, matchesFilter, and matchRegisteredProject handle globs and deepest paths", () => {

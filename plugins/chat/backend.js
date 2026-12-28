@@ -609,37 +609,56 @@ function parseChatWsJson(raw) {
   }
 }
 
-/** @param {string} baseUrl @param {string} path @param {Record<string, unknown>} body */
-async function postChatGatewayJson(baseUrl, path, body) {
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+/** @param {string} url @param {any} [init] @returns {Promise<any>} */
+async function fetchGatewayJson(url, init) {
+  const res = await fetch(url, init);
   /** @type {any} */
   let payload = null;
-  try { payload = await res.json(); } catch { payload = null; }
-  if (!res.ok) {
-    const msg = payload?.error || payload?.message || `HTTP ${res.status}`;
-    const err = /** @type {any} */ (new Error(String(msg)));
-    err.status = res.status;
-    err.code = payload?.code ?? null;
-    throw err;
-  }
+  try { payload = await res.json(); } catch {}
+  if (!res.ok) throw new Error(String(payload?.error || payload?.message || `HTTP ${res.status}`));
+  return payload;
+}
+
+/** @param {string} baseUrl @param {string} path @param {Record<string, unknown>} body */
+async function postChatGatewayJson(baseUrl, path, body) {
+  const payload = await fetchGatewayJson(`${baseUrl}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return payload ?? { ok: true };
 }
 
 /** @param {string} baseUrl @param {string} path */
-async function getChatGatewayJson(baseUrl, path) {
-  const res = await fetch(`${baseUrl}${path}`);
-  /** @type {any} */
-  let payload = null;
-  try { payload = await res.json(); } catch { payload = null; }
-  if (!res.ok) {
-    const msg = payload?.error || payload?.message || `HTTP ${res.status}`;
-    throw new Error(String(msg));
-  }
-  return payload;
+const getChatGatewayJson = (baseUrl, path) => fetchGatewayJson(`${baseUrl}${path}`);
+
+/**
+ * A WebSocket read frame by frame until it closes or fails; `first` is sent before anything is read.
+ * @param {string} url @param {(frame: any) => void} onFrame @param {(err: string | null) => void} onClose @param {any} [first]
+ */
+async function openFrames(url, onFrame, onClose, first) {
+  const sock = await WebSocket.connect(url);
+  let closed = false;
+  const send = async (payload) => {
+    if (!closed) await sock.write(JSON.stringify(payload));
+  };
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    try { await sock.close(); } catch {}
+  };
+  if (first) await send(first);
+  const done = (async () => {
+    try {
+      while (!closed) {
+        const frame = parseChatWsJson(await sock.read());
+        if (frame) onFrame(frame);
+      }
+      onClose(null);
+    } catch (err) {
+      if (!closed) {
+        closed = true;
+        onClose(String(err?.message ?? err));
+      }
+    }
+  })();
+  return { send, close, done };
 }
 
 /**
@@ -818,33 +837,8 @@ export function createMoshiHookBackend(options = {}) {
      * @param {(err: string | null) => void} onClose
      */
     async openEventsStream(onFrame, onClose) {
-      const sock = await WebSocket.connect(`${wsBase}/events`);
-      let closed = false;
-      const watch = async (spec) => {
-        if (closed) return;
-        await sock.write(JSON.stringify({ watch: spec }));
-      };
-      const close = async () => {
-        if (closed) return;
-        closed = true;
-        try { await sock.close(); } catch {}
-      };
-      const loop = (async () => {
-        try {
-          while (!closed) {
-            const raw = await sock.read();
-            const frame = parseChatWsJson(raw);
-            if (frame) onFrame(frame);
-          }
-          onClose(null);
-        } catch (err) {
-          if (!closed) {
-            closed = true;
-            onClose(String(err?.message ?? err));
-          }
-        }
-      })();
-      return { watch, close, done: loop };
+      const { send, close, done } = await openFrames(`${wsBase}/events`, onFrame, onClose);
+      return { watch: (spec) => send({ watch: spec }), close, done };
     },
 
     /**
@@ -864,42 +858,15 @@ export function createMoshiHookBackend(options = {}) {
       const hasResume = Array.isArray(spec.resumeWindow) && spec.resumeWindow.length > 0;
       if (hasResume) params.push("resume=1");
 
-      const sock = await WebSocket.connect(`${wsBase}/v2/transcripts?${params.join("&")}`);
-      let closed = false;
-      if (hasResume) {
-        await sock.write(JSON.stringify({ type: "resume", window: spec.resumeWindow.slice(-2000) }));
-      }
-      const send = async (payload) => {
-        if (closed) return;
-        await sock.write(JSON.stringify(payload));
-      };
-      const close = async () => {
-        if (closed) return;
-        closed = true;
-        try { await sock.close(); } catch {}
-      };
-      const loop = (async () => {
-        try {
-          while (!closed) {
-            const raw = await sock.read();
-            const frame = parseChatWsJson(raw);
-            if (frame) onFrame(frame);
-          }
-          onClose(null);
-        } catch (err) {
-          if (!closed) {
-            closed = true;
-            onClose(String(err?.message ?? err));
-          }
-        }
-      })();
+      const { send, close, done } = await openFrames(`${wsBase}/v2/transcripts?${params.join("&")}`, onFrame, onClose,
+        hasResume ? { type: "resume", window: spec.resumeWindow.slice(-2000) } : null);
       return {
         loadOlder: (limit = 50) => send({ type: "older", limit }),
         loadUntil: (messageId) => send({ type: "older", until: messageId }),
         markRewind: (messageId) => send({ type: "rewind", messageId }),
         reset: () => send({ type: "reset" }),
         close,
-        done: loop,
+        done,
       };
     },
 

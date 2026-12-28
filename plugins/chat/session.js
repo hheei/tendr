@@ -626,6 +626,18 @@ export function connectChatGateway(view, machine, cx) {
     }
     st.muxId = muxId;
 
+    const publish = () => {
+      st.sessions = applyFallbackSessions(st, mergeAgentSessions(st.workspaceSessions, st.inboxSessions));
+      setShared(CHAT_DETECTED_KEY, {
+        host: hostKey, sshHost, mux: muxId, status: "connected", error: null, sessions: st.sessions,
+      });
+    };
+    const follow = () => {
+      const { session } = currentChatResolution(view);
+      syncChatSubscriptions(view, session, cx);
+      probeCodexFallback(view, cx);
+      cx.notify();
+    };
     let lastInboxRefresh = 0;
     const maybeRefreshInbox = () => {
       if (typeof backend.fetchInbox !== "function") return;
@@ -636,14 +648,8 @@ export function connectChatGateway(view, machine, cx) {
         .then((res) => {
           if (st.gatewaySeq !== seq || st.demoMode || !res) return;
           st.inboxSessions = flattenInboxAgents(res);
-          st.sessions = applyFallbackSessions(st, mergeAgentSessions(st.workspaceSessions, st.inboxSessions));
-          setShared(CHAT_DETECTED_KEY, {
-            host: hostKey, sshHost, mux: muxId, status: "connected", error: null, sessions: st.sessions,
-          });
-          const { session } = currentChatResolution(view);
-          syncChatSubscriptions(view, session, cx);
-          probeCodexFallback(view, cx);
-          cx.notify();
+          publish();
+          follow();
         })
         .catch(() => {});
     };
@@ -659,11 +665,8 @@ export function connectChatGateway(view, machine, cx) {
           }
           if (frame.workspaces) {
             st.workspaceSessions = flattenWorkspaceAgents(frame.workspaces);
-            st.sessions = applyFallbackSessions(st, mergeAgentSessions(st.workspaceSessions, st.inboxSessions));
             st.gatewayStatus = "connected";
-            setShared(CHAT_DETECTED_KEY, {
-              host: hostKey, sshHost, mux: muxId, status: "connected", error: null, sessions: st.sessions,
-            });
+            publish();
             if (st.sessions.some((s) => !s.sessionId)) maybeRefreshInbox();
           }
           if (frame.agentStatus) {
@@ -673,10 +676,7 @@ export function connectChatGateway(view, machine, cx) {
               if (frame.agentStatus.status !== "working") st.interrupting = false;
             }
           }
-          const { session } = currentChatResolution(view);
-          syncChatSubscriptions(view, session, cx);
-          probeCodexFallback(view, cx);
-          cx.notify();
+          follow();
         },
         (err) => {
           if (st.gatewaySeq !== seq) return;
@@ -704,14 +704,8 @@ export function connectChatGateway(view, machine, cx) {
       if (st.gatewaySeq !== seq || st.demoMode) return;
       if (wsRes) st.workspaceSessions = flattenWorkspaceAgents(wsRes);
       if (inboxRes) st.inboxSessions = flattenInboxAgents(inboxRes);
-      st.sessions = applyFallbackSessions(st, mergeAgentSessions(st.workspaceSessions, st.inboxSessions));
-      setShared(CHAT_DETECTED_KEY, {
-        host: hostKey, sshHost, mux: muxId, status: "connected", error: null, sessions: st.sessions,
-      });
-      const { session } = currentChatResolution(view);
-      syncChatSubscriptions(view, session, cx);
-      probeCodexFallback(view, cx);
-      cx.notify();
+      publish();
+      follow();
     } catch (err) {
       if (st.gatewaySeq !== seq) return;
       st.connectingGateway = false;

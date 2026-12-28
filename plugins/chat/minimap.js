@@ -182,7 +182,6 @@ export function handleFeedScrollWheel(st, visibleSections, event, cx) {
  *   visibleNav: Array<{ id: string, title: string, snippet: string, loaded: boolean }>,
  *   visibleTurnSet: Set<string>,
  *   hoveredNavIdx: number | "load-older" | null,
- *   focusedPromptId: string | null,
  *   canLoadOlder: boolean,
  *   onHover: (idx: number | "load-older", hovered: boolean, cx: any) => void,
  *   onJump: (entry: any, idx: number, cx: any) => void,
@@ -190,7 +189,7 @@ export function handleFeedScrollWheel(st, visibleSections, event, cx) {
  * }} opts
  */
 export function renderChatMinimap(opts) {
-  const { t, visibleNav, visibleTurnSet, hoveredNavIdx, focusedPromptId, canLoadOlder, onHover, onJump, onLoadOlder } = opts;
+  const { t, visibleNav, visibleTurnSet, hoveredNavIdx, canLoadOlder, onHover, onJump, onLoadOlder } = opts;
   const showNavRail = visibleNav.length > 1 || canLoadOlder;
   if (!showNavRail) return { rail: null, previewCard: null };
 

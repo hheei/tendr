@@ -581,7 +581,6 @@ export function renderChat(view, cx) {
     visibleNav,
     visibleTurnSet,
     hoveredNavIdx: st.hoveredNavIdx,
-    focusedPromptId: st.focusedPromptId,
     canLoadOlder: Boolean(transcript.hasMore && !st.demoMode),
     onHover: (idx, hovered, ctxCx) => {
       if (hovered) {

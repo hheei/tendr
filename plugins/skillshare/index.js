@@ -5,19 +5,18 @@
 // the window through channel.js, because an overlay's tasks end when it closes.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, TextView, HoverCard } from "gpui-base";
-import { exec, hc, run, spaces, agents, focused, machines, shared, setShared, theme, settings, layout, openOverlay, closeOverlay, nextCommand, readTextFile, knownAgents, props as blockProps } from "herdr";
+import { exec, hc, run, spaces, agents, focused, machines, shared, setShared, theme, settings, openOverlay, closeOverlay, nextCommand, readTextFile, knownAgents, props as blockProps } from "herdr";
 import {
   KINDS, SCOPES, DISCOVER, AUDIT, NOT_RUN,
-  parseJSON, lastLine, failure, flag, sourceLine, buildItems, shownRows, endedRequests, afterRead, afterChecks, hookArgs, toggleArgs, rowState, previewTargets, eligibleTargets, targetList, waitsForSync, needsLook, syncScopes, overviewAnswer, resourceProgress, remoteLine, waitingNames, mapLanes, needsBothWays, filterItems, groupItems, sourceGroups, counts,
+  parseJSON, lastLine, flag, sourceLine, buildItems, shownRows, endedRequests, afterRead, afterChecks, hookArgs, toggleArgs, rowState, previewTargets, eligibleTargets, targetList, waitsForSync, needsLook, syncScopes, overviewAnswer, resourceProgress, remoteLine, waitingNames, mapLanes, needsBothWays, filterItems, groupItems, sourceGroups, counts,
   cloneUrl, installResult, newerVersion, ago, auditMessage, parseDiscover, parseAudit,
   matchRegisteredProject, registeredProjectView, summarizeRegisteredProject, unregisteredT3Projects,
   overviewMatrix, globalHarnessNames, globalSkillsView, skillAssignments, nextProjectSkillFilter, matchesFilter,
 } from "./model.js";
 import { createRunner, withShell } from "./jobs.js";
-import { createChannel, EVERY } from "./channel.js";
+import { createChannel } from "./channel.js";
 import { operate } from "./operations.js";
 import { findProject, loadProjects, loadT3Projects, loadSkillDescriptions, loadResources, loadChecks, loadMachine, loadPreview, loadFile } from "./loader.js";
-import { VERSION } from "./version.js";
 import {
   RADIUS, TEXT, button, checkbox, dot, field, floating, iconButton, row, segments, spinner, stop, tag, windowBar, windowFrame,
 } from "../lib/ui.js";
@@ -262,15 +261,6 @@ export default class Skillshare extends View {
         // A request that ended while this read ran is not in it: read again, or its rows stay a guess.
         if (token === this.token && endedRequests(this.pending).length) this.refresh(cx, false);
       }
-    });
-  }
-
-  // Whether a newer skillshare release exists, and so a newer panel.
-  checkRelease(cx) {
-    this.latestAt = Date.now();
-    cx.spawn(async (cx) => {
-      const tag = await loadLatestRelease(machineIO(cx));
-      if (tag) { this.latest = tag; cx.notify(); }
     });
   }
 
@@ -571,19 +561,6 @@ export default class Skillshare extends View {
     const list = this.projects ?? [];
     if (this.selectedProject) return list.find((p) => p.name === this.selectedProject) ?? null;
     return this.matchedProject ?? null;
-  }
-
-  viewData() {
-    if (this.project) {
-      const scope = this.scope;
-      return { scope, effectiveScope: scope, raw: this.raw, items: this.items, showScope: scope === "all", registered: null };
-    }
-    const reg = this.activeRegisteredProject();
-    if (!reg) {
-      return { scope: "global", effectiveScope: "global", raw: this.raw, items: this.items, showScope: false, registered: null };
-    }
-    const sliced = registeredProjectView({ registeredProject: reg, scope: this.scope, raw: this.raw, items: this.items, projects: this.projects ?? [] });
-    return { scope: this.scope, effectiveScope: sliced.effectiveScope, raw: sliced.raw, items: sliced.items, showScope: false, registered: reg };
   }
 
   defaultProjectTargets() {
@@ -956,10 +933,6 @@ export default class Skillshare extends View {
       targetFilters: this.raw?.global?.targetFilters ?? {},
       agent: a ? { address: a.address, name: a.program?.name ?? "the agent" } : null,
       existing: Object.fromEntries(["project", "global"].map((sc) => [sc, this.items.filter((i) => i.scope === sc && i.kind === "skills").map((i) => i.label)])) } });
-  }
-
-  openAudit(item, agent) {
-    openDialog({ width: 480, height: 380, props: { role: "audit", address: agent.address, name: agent.program.name, item, text: auditMessage(item) } });
   }
 
   renderProjects(t, ctx) {
@@ -1442,7 +1415,7 @@ export default class Skillshare extends View {
     const request = (op) => { if (!this.gone) channel.request(op); }; // nothing more is asked once it is closing
     if (p.role === "preview") return this.renderPreview(t, p, close);
     if (p.role === "install") return this.renderInstall(t, p, () => { this.closed = true; this.dropClone(p); close(); });
-    if (p.role === "hook" || p.role === "able") { // "able": a skill or agent; "toggle" is the tab-bar button's role
+    if (p.role === "hook" || p.role === "able") { // "able": a skill or agent
       const it = p.item, hook = p.role === "hook", label = p.action[0].toUpperCase() + p.action.slice(1);
       const wording = hook
         ? { enable: "Publishes it again on the next sync.", disable: "Keeps the definition; the next sync removes its owned outputs.", remove: "Deletes the entry; the next sync prunes its owned outputs." }
@@ -1562,13 +1535,6 @@ export default class Skillshare extends View {
       const go = () => { request({ op: "upgrade", on: p.on, label: p.label }); close(); };
       return dialogFrame(t, "upgrade", this.handle, `Update skillshare on ${p.label}?`,
         [note(t, `Replaces skillshare v${String(p.from ?? "?").replace(/^v/, "")} with v${String(p.to).replace(/^v/, "")} on ${p.label} (skillshare upgrade --cli).`, t.foreground)],
-        [button(t, "cancel", "Cancel", close), button(t, "go", "Update", go, { kind: "primary" })], close, go);
-    }
-    if (p.role === "panelupdate") {
-      const go = () => { request({ op: "panel", on: EVERY, from: p.from, to: p.to }); close(); };
-      return dialogFrame(t, "panelupdate", this.handle, `Update the panel to ${p.to}?`,
-        [note(t, `Replaces the skillshare panel v${p.from} in Herdr's mods folder on this computer with the one skillshare ${p.to} ships. The panel reloads when it is done.`, t.foreground),
-          note(t, `The files it replaces are kept in the panel's .bak-update-${p.from} folder. Changes you made to them are not carried over. A panel installed from Skillshare's Plugins page is updated there instead (skillshare plugin update skillshare).`)],
         [button(t, "cancel", "Cancel", close), button(t, "go", "Update", go, { kind: "primary" })], close, go);
     }
     if (p.role === "text") {

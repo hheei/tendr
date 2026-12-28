@@ -423,7 +423,7 @@ export function handleQuestionSubmit(view, cx) {
   if (!session || !questions.length || st.actionBusy) return;
 
   const customText = st.questionOtherInput.value().trim();
-  const answers = questions.map((q, qi) => {
+  const answers = questions.map((_q, qi) => {
     const picked = Array.from(st.questionSelections[qi] ?? []);
     if (picked.length === 0 && customText && qi === questions.length - 1) {
       return { optionIndexes: [], text: customText };

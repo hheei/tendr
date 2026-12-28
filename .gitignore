@@ -3,3 +3,6 @@
 /.brain
 /AGENTS.local.md
 /node_modules
+# the app writes these into a mod it loads; they are not of Tendr
+/plugins/**/gpui-kit.d.ts
+/plugins/jsconfig.json

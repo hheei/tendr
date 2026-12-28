@@ -470,20 +470,6 @@ export function buildTurnNavItems(transcript, combinedMessages) {
 }
 
 /**
- * Build prompt outline entries (id, text, loaded).
- * @param {TranscriptState} transcript
- * @param {any[]} combinedMessages
- * @returns {Array<{ id: string, text: string, loaded: boolean }>}
- */
-export function buildPromptOutline(transcript, combinedMessages) {
-  return buildTurnNavItems(transcript, combinedMessages).map((item) => ({
-    id: item.id,
-    text: item.title,
-    loaded: item.loaded,
-  }));
-}
-
-/**
  * Partition grouped feed items into per-turn sections so the minimap can jump cleanly
  * to any turn and track whichever turn is currently hovered/viewed.
  * @param {any[]} feedItems

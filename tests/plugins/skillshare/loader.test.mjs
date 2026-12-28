@@ -4,9 +4,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findProject, loadProjects, loadT3Projects, loadResources, loadMachine, loadLatestRelease, loadPreview, loadFile } from "../../../plugins/skillshare/loader.js";
+import { findProject, loadProjects, loadT3Projects, loadResources, loadMachine, loadPreview, loadFile } from "../../../plugins/skillshare/loader.js";
 import { createRunner, AT_ONCE } from "../../../plugins/skillshare/jobs.js";
-import { GIT_STATUS, READ_SKILL, READ_EXTRA, READ_FILE, LATEST_RELEASE, START, NOT_RUN } from "../../../plugins/skillshare/model.js";
+import { GIT_STATUS, READ_SKILL, READ_EXTRA, READ_FILE, START, NOT_RUN } from "../../../plugins/skillshare/model.js";
 
 // A fake machine answering by command: `jobs` and `runs` keyed by skillshare args joined by
 // spaces, `scripts` by script. `seen` records each call's options.
@@ -255,12 +255,6 @@ test("a missing extra source is said with nothing to retry; a target's no source
 test("a skill with more files than the list holds still offers SKILL.md", async () => {
   const { io } = machine({ runs: { "status --json -g": { stdout: JSON.stringify({ source: { path: "/src" } }) } }, scripts: { [READ_SKILL]: { stdout: "assets/a.png\n@@\nBody\n" } } });
   assert.deepEqual((await loadPreview(io, null, null, { kind: "skills", scope: "global", rel: "x" })).files, ["SKILL.md", "assets/a.png"]);
-});
-
-test("the latest release is the tag GitHub's link lands on, or none when it can't be reached", async () => {
-  const up = machine({ scripts: { [LATEST_RELEASE]: { stdout: "https://github.com/runkids/skillshare/releases/tag/v0.31.0" } } });
-  const down = machine({ scripts: { [LATEST_RELEASE]: { code: 6, stdout: "" } } });
-  assert.deepEqual([await loadLatestRelease(up.io), await loadLatestRelease(down.io)], ["v0.31.0", null]);
 });
 
 test("loadProjects returns registered projects and falls back to [] on error", async () => {
