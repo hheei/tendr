@@ -1269,6 +1269,8 @@ pub struct Window {
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    // HERDR: the rounded boxes that clip what is painted now (see `follow_rounded_clips`).
+    pub(crate) rounded_clip_stack: Vec<(Bounds<Pixels>, Corners<Pixels>)>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2472,6 +2474,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            rounded_clip_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -4747,6 +4750,46 @@ impl Window {
         } else {
             f(self)
         }
+    }
+
+    // HERDR: content masks are rectangles, so a child filling a rounded clipping box painted its
+    // square corners over what is behind them. Runs `f` with such a box in force.
+    pub(crate) fn with_rounded_clip<R>(
+        &mut self,
+        clip: Option<(Bounds<Pixels>, Corners<Pixels>)>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let depth = self.rounded_clip_stack.len();
+        self.rounded_clip_stack.extend(clip);
+        let result = f(self);
+        self.rounded_clip_stack.truncate(depth);
+        result
+    }
+
+    // HERDR: rounds each corner of an element that lies in the corner of a rounded clipping box.
+    pub(crate) fn follow_rounded_clips(
+        &self,
+        bounds: Bounds<Pixels>,
+        mut radii: Corners<Pixels>,
+    ) -> Corners<Pixels> {
+        let near = |a: Pixels, b: Pixels| (a - b).abs() < px(0.5);
+        for (clip, round) in &self.rounded_clip_stack {
+            let left = near(bounds.left(), clip.left());
+            let right = near(bounds.right(), clip.right());
+            let top = near(bounds.top(), clip.top());
+            let bottom = near(bounds.bottom(), clip.bottom());
+            for (at_corner, radius, round) in [
+                (left && top, &mut radii.top_left, round.top_left),
+                (right && top, &mut radii.top_right, round.top_right),
+                (right && bottom, &mut radii.bottom_right, round.bottom_right),
+                (left && bottom, &mut radii.bottom_left, round.bottom_left),
+            ] {
+                if at_corner {
+                    *radius = (*radius).max(round);
+                }
+            }
+        }
+        radii
     }
 
     /// Updates the global element offset relative to the current offset. This is used to implement
