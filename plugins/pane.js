@@ -94,7 +94,7 @@ export function renderPane(view, _cx) {
     .px(10)
     .gap(8)
     .items_center()
-    .when(unfocusedSplit && prefs.unfocusedHeaderTint && !programBg, (el) => el.rounded_t(10).bg(unfocusedTint))
+    .when(unfocusedSplit && prefs.unfocusedHeaderTint && !programBg, (el) => el.bg(unfocusedTint))
     .text_size(12)
     .on_hover((hovered, cx) => { view.hovered = hovered; cx.notify(); })
     .on_click(() => run("pane.focus", { pane }))

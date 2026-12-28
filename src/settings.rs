@@ -768,7 +768,7 @@ pub fn color_or_literal(v: &str) -> Hsla {
 }
 
 pub(crate) fn try_color(v: &str) -> Option<Hsla> {
-    parse_hex(v).or_else(|| theme().get(v).and_then(|value| parse_hex(value))).or_else(|| crate::brand::see_through(v))
+    parse_hex(v).or_else(|| theme().get(v).and_then(|value| parse_hex(value))).or_else(|| crate::brand::layout_color(v))
 }
 
 /// Reads settings.json (writing the defaults if it's missing), or says why it can't be used.

@@ -27,24 +27,31 @@ pub fn install_themes() {
     }
 }
 
-/// A theme color with an opacity, `"canvas@60"`, so a layout can tint the glass behind the window
-/// or draw a faint line in any theme.
-pub fn see_through(color: &str) -> Option<gpui::Hsla> {
-    let (name, percent) = color.split_once('@')?;
+/// The colors a layout can use beside the theme's own: one of those with an opacity, `"canvas@60"`,
+/// to tint the glass behind the window, and `"edge"`, the line around a pane, light in a dark theme.
+pub fn layout_color(name: &str) -> Option<gpui::Hsla> {
+    if name == "edge" {
+        return Some(crate::settings::color("foreground").opacity(if dark() { 0.22 } else { 0.12 }));
+    }
+    let (name, percent) = name.split_once('@')?;
     let percent: f32 = percent.parse().ok().filter(|p| (0. ..=100.).contains(p))?;
     Some(crate::settings::try_color(name)?.opacity(percent / 100.))
 }
 
-/// Whether the window lets the system's glass through: its layout tints it with a `see_through`
-/// color. Only macOS has glass.
+fn dark() -> bool {
+    crate::settings::color("background").l < 0.5
+}
+
+/// Whether the window lets the system's glass through: its layout tints it with an opacity.
+/// Only macOS has glass.
 pub fn glass(root: &crate::layout::Node) -> bool {
-    cfg!(target_os = "macos") && matches!(&root.background, Some(crate::layout::Background::Color(color)) if see_through(color).is_some_and(|color| color.a < 1.))
+    cfg!(target_os = "macos") && matches!(&root.background, Some(crate::layout::Background::Color(color)) if layout_color(color).is_some_and(|color| color.a < 1.))
 }
 
 /// The shadow `"rim"`: a hairline on a pane's edge and a faint white line inside it, which reads
 /// as light on the edge in a dark theme. Drawn inside the pane, as every layout node clips.
 pub fn rim() -> Vec<gpui::BoxShadow> {
-    let hairline = if crate::settings::color("background").l < 0.5 { 0.85 } else { 0.12 };
+    let hairline = if dark() { 0.85 } else { 0.12 };
     let ring = |color: gpui::Hsla, alpha, width| {
         gpui::BoxShadow::new(gpui::px(0.), gpui::px(0.), color.opacity(alpha)).spread_radius(gpui::px(width)).inset()
     };
@@ -81,12 +88,36 @@ fn text_names_this_app_and_keeps_repository_links() {
 }
 
 #[test]
-fn a_see_through_color_is_the_themes_own() {
-    assert_eq!(see_through("#ff0000@60"), Some(gpui::red().opacity(0.6)));
+fn layout_colors_add_an_opacity_to_the_themes_own() {
+    assert_eq!(layout_color("#ff0000@60"), Some(gpui::red().opacity(0.6)));
     assert_eq!(crate::settings::try_color("background@60").map(|color| color.a), Some(0.6));
+    assert!(crate::settings::try_color("edge").is_some_and(|color| color.a < 1.));
     for wrong in ["background", "no-such-color@60", "background@", "background@101"] {
-        assert_eq!(see_through(wrong), None, "{wrong}");
+        assert_eq!(layout_color(wrong), None, "{wrong}");
     }
+}
+
+/// A menu that fills its rounded window must not paint square corners over what is behind it.
+#[gpui::test]
+fn what_fills_a_rounded_box_follows_its_corners(cx: &mut gpui::TestAppContext) {
+    use gpui::{ParentElement as _, Styled as _, div, px};
+    struct Menu;
+    impl gpui::Render for Menu {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            div().size(px(100.)).rounded(px(8.)).border_1().border_color(gpui::black()).overflow_hidden()
+                .child(div().size_full().child(div().h(px(30.)).bg(gpui::red())))
+        }
+    }
+    let (_, cx) = cx.add_window_view(|_, _| Menu);
+    let quads = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.painted_quads()
+    });
+    let fill = quads.iter().find(|quad| quad.background == gpui::red().into() && quad.corner_radii != Default::default())
+        .expect("the fill is rounded");
+    let scale = fill.bounds.size.height.0 / 30.;
+    let corners = fill.corner_radii.map(|radius| radius.0 / scale);
+    assert_eq!([corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left], [7., 7., 0., 0.]);
 }
 
 /// A merge can bring a new place that names the app to the system: it must use this file.
