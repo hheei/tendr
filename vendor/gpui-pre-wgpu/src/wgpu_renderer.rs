@@ -1596,6 +1596,7 @@ impl WgpuRendererCore {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("main_encoder"),
                 });
+        crate::custom_pass::prepare(scene, &self.resources().device, &self.resources().queue, &mut encoder, frame_view.texture().format()); // TENDR
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1719,7 +1720,11 @@ impl WgpuRendererCore {
                     }
                     // Surfaces are macOS-only for video playback and are not
                     // implemented by the WGPU renderer.
-                    PrimitiveBatch::Surfaces(_surfaces) => {}
+                    // TENDR: except for those the app draws itself.
+                    PrimitiveBatch::Surfaces(range) => {
+                        crate::custom_pass::draw(&scene.surfaces[range], &mut pass, size, minimum_depth);
+                        pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+                    }
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
                 }

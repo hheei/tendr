@@ -1348,13 +1348,16 @@ async function main() {
     assert.equal(imageIn(pointer.render(cx)), undefined);
 
     // Structures: open as text, one button switches to 3D
-    box.window.paint_path = () => node("path");
-    box.PathBuilder = { stroke: () => node("stroke"), fill: () => node("fill") };
-    box.Background = { solid: (c) => c };
+    const scenes = [];
+    box.Scene3DState = () => {
+      const s = { set: (shown) => { s.shown = shown; }, look: (id) => { s.name = id; }, view: () => s.name ?? null, release: () => { s.released = true; } };
+      scenes.push(s);
+      return s;
+    };
+    box.Scene3D = function () { return node("scene3d"); };
     const sliders = [];
     box.SliderState = { new: (o) => { const s = { o, at: o.value, set_value: (v) => { s.at = v; }, on: (_n, f) => { s.change = f; }, release: () => { s.released = true; } }; sliders.push(s); return s; } };
     for (const part of ["Slider", "SliderTrack", "SliderIndicator", "SliderThumb"]) box[part] = { new: () => node(part) };
-    const each = (n, out = []) => { if (n?.kids) { out.push(n); n.kids.forEach((k) => each(k, out)); } return out; };
     const on = (view, id, event = "on_click", e = null) => findById(view.render(cx), id).handlers[event](e, cx);
     const shows = (view, text) => collectText(view.render(cx)).includes(text);
     const label = (view) => collectText(findById(view.render(cx), "preview-switch"))[0];
@@ -1366,21 +1369,12 @@ async function main() {
     await flip(atoms);
     assert.equal(label(atoms), "3D");
     scene().handlers.on_size_change({ width: 400, height: 300 }, cx);
-    const balls = () => each(scene()).filter((n) => n.kind === "image" && !n.methods.includes("opacity"));
-    const paths = (n) => each(n).filter((k) => k.kind === "path").length;
-    const bonds = () => paths(scene()) - paths(findById(scene(), "structure-axes"));
-    assert.deepEqual([balls().length, bonds()], [3, 0], "three atoms, as in OVITO without bonds");
-    assert.ok(balls().every((n) => Number.isInteger(n.side)), "whole widths, or Herdr would change them as the balls move");
+    const count = () => { atoms.render(cx); const { balls, rods } = scenes[0].shown; return [balls.at.length / 3, rods.color.length]; };
+    assert.deepEqual(count(), [3, 0], "three atoms, as in OVITO without bonds");
 
     // The style is on the right-click menu of the 3D button, and nowhere else
-    const pointer1 = (x, more = {}) => ({ position: { x, y: 10 }, local_position: { x, y: 10 }, modifiers: {}, pressed_button: "left", ...more });
-    const press = (button, x, more) => scene().handlers[`on_mouse_down:${button}`](pointer1(x, more), cx);
-    const move = (x, more) => scene().handlers.on_window_mouse_move(pointer1(x, more), cx);
     calls.length = 0;
-    press("right", 10);
-    scene().handlers["on_mouse_up:right"](null, cx);
-    assert.ok(!calls.some((x) => x[0] === "overlay"));
-    on(atoms, "preview-switch", "on_mouse_down:right", pointer1(10));
+    on(atoms, "preview-switch", "on_mouse_down:right", { position: { x: 10, y: 10 } });
     const kept = state.props;
     state.props = { ...calls.find((x) => x[0] === "overlay")[1].props, overlay: "ov-style" };
     const styles = new box.Tendr();
@@ -1391,49 +1385,27 @@ async function main() {
     const { sleep } = cx;
     let wake;
     cx.sleep = () => new Promise((done) => { wake = done; });
-    bonds();
+    count();
     for (let i = 0; i < 20; i++) await null;
-    assert.equal(bonds(), 0, "the bonds are not looked for while it draws, which has 50 ms");
+    assert.deepEqual(count(), [3, 0], "the bonds are not looked for while it draws, which has 50 ms");
     cx.sleep = sleep;
     wake();
     await drain();
-    assert.ok(bonds() > 0, "but right after");
+    assert.deepEqual(count(), [3, 4], "but right after");
 
     // A trajectory
     on(atoms, "structure-next");
     await drain();
-    assert.deepEqual([shows(atoms, "2 / 9"), sliders[0].at, bonds() > 0], [true, 2, true]);
+    assert.deepEqual([shows(atoms, "2 / 9"), sliders[0].at, count()], [true, 2, [3, 4]]);
     for (const v of [4, 5, 8]) sliders[0].change(v, cx);
     await drain();
     assert.ok(shows(atoms, "8 / 9"), "dragging the slider ends on the last step asked for");
 
-    // Move, turn, zoom
-    const pick = (id) => { on(atoms, "structure-view"); on(atoms, `structure-view-${id}`); };
-    press("right", 10);
-    move(5000);
-    assert.equal(balls().length, 0, "the right button moves it, here out of sight");
-    pick("top");
-    assert.deepEqual([shows(atoms, "Top"), balls().length], [true, 3], "a view brings it back");
-    press("left", 10);
-    move(60);
-    assert.ok(shows(atoms, "Ortho"), "a chosen view can still be turned");
-    move(60, { pressed_button: undefined }); // let go outside
-    pick("top");
-    press("left", 200, { local_position: { x: 200, y: 150 }, click_count: 2 });
-    assert.ok(findById(scene(), "structure-pivot"), "a double click on an atom turns everything around it");
-    press("left", 10, { click_count: 2 });
-    assert.equal(findById(scene(), "structure-pivot"), null, "one beside the atoms ends that");
-    let redraws = 0;
-    const { notify } = cx;
-    cx.notify = () => { redraws++; };
-    const wheel = scene().handlers.on_scroll_wheel; // just drawn
-    for (let i = 0; i < 50; i++) wheel({ delta: { x: 0, y: i % 2 ? 1 : -1 } }, cx);
-    assert.equal(redraws, 0, "nothing is drawn again at once");
-    await drain();
-    assert.equal(redraws, 1, "and then once for all of it");
-    cx.notify = notify;
-    wheel({ delta: { x: 0, y: 2000 } }, cx);
-    assert.ok(balls().length < 3, "far in, the atoms around the middle leave");
+    on(atoms, "structure-view");
+    on(atoms, "structure-view-top");
+    assert.deepEqual([scenes[0].name, shows(atoms, "Top"), shows(atoms, "Reset")], ["top", true, false]);
+    scenes[0].name = null; // turned
+    assert.ok(shows(atoms, "Ortho"));
 
     // Out of 3D again
     calls.length = 0;
@@ -1444,21 +1416,13 @@ async function main() {
     assert.equal(calls.find((x) => x[0] === "overlay")[1].props.view, "launcher-menu", "the chosen app is on its right-click menu");
     calls.length = 0;
     await flip(atoms);
-    assert.ok(ran("preview-free") && sliders[0].released, "what 3D needed is freed");
+    assert.ok(scenes[0].released && sliders[0].released, "what 3D needed is freed");
     assert.deepEqual([label(atoms), editors.at(-1).opts.readonly], ["Text", false]);
     atoms.preview.body.dirty = true;
     await flip(atoms);
     assert.equal(label(atoms), "Text", "unsaved text is not thrown away");
 
-    // Many bonds share few elements; what is no structure stays text; an SVG has the same button
-    state.text = `300\n\n${Array.from({ length: 300 }, (_, i) => `C ${i % 20 * 1.4} ${Math.floor(i / 20) * 1.4} 0`).join("\n")}\n`;
-    const sheet = await picture("judy", "sheet.xyz");
-    await flip(sheet);
-    on(sheet, "structure-scene", "on_size_change", { width: 400, height: 300 });
-    assert.ok(paths(findById(sheet.render(cx), "structure-scene")) < 80);
-    on(sheet, "structure-scene", "on_mouse_down:right", pointer1(10));
-    on(sheet, "structure-scene", "on_window_mouse_move", pointer1(9000));
-    assert.ok(sheet.render(cx), "nor does it fail with nothing on the screen");
+    // What is no structure stays text; an SVG has the same button
     state.text = "not a structure\n";
     const broken = await picture("judy", "POSCAR");
     await flip(broken);

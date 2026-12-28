@@ -255,6 +255,8 @@ pub enum ComponentDataValue {
     Null,
     Boolean(bool),
     Number(f64),
+    /// TENDR: a `Float32Array`, for data too long to go value by value.
+    Floats(Vec<f32>),
     String(String),
     Array(Vec<ComponentDataValue>),
     Object(Vec<(String, ComponentDataValue)>),

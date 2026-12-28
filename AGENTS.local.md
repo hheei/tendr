@@ -30,6 +30,9 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `src/brand.rs`, `settings.rs`, `window.rs`, `window/titlebar.rs` | glass: a root `background` such as `canvas@60` tints the system material behind the window (macOS); the shadow `"rim"` draws a pane's edge inside it (layout nodes clip) |
 | `vendor/gpui-pre/src/window.rs`, `style.rs` (`rounded_clip`) | what fills a rounded clipping box follows its corners; GPUI clips to rectangles only |
 | `vendor/gpui-pre-macos/src/window.rs` (`set_background_appearance`) | that material: `NSVisualEffectView` Sidebar on macOS 26+, in place of the plain window-server blur |
+| `src/scene3d.rs`, `src/scene3d/`, `src/main.rs`, `mods.rs`, `window.rs`, `build.rs` | `Scene3D`: balls, rods and lines drawn by the GPU, for mods (see `docs/tendr/architecture.md`) |
+| `vendor/gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple` (`custom_pass.rs`, lines marked TENDR) | `Window::paint_custom`, which only `src/scene3d/` uses: draws with GPUI's own device |
+| `crates/herdr-shell` (`Floats`, `replace_default_with`) | a mod can pass a `Float32Array` to a component |
 | `plugins/` | the Tendr mod, one file or folder per feature; `build.rs` installs it as `mods/tendr` |
 | `defaults/layouts/tendr.json`, `themes/` | the layout a new home opens with, and the color themes |
 | `scripts/tendr-install` | installs a package for this person, with the version before kept and put back on failure |

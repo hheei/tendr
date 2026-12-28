@@ -37,6 +37,10 @@ fancy-regex = "0.19"
 regex = "1"
 notify = "7"
 sha2 = "0.10"
+bytemuck = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+naga = { version = "30.0.2", default-features = false, features = ["wgsl-in", "msl-out"] }
 
 [[test]]
 name = "shot_pixels"
@@ -56,13 +60,16 @@ tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", 
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.14", features = ["render-to-image"] }
+gpui_wgpu = { package = "gpui-pre-wgpu", path = "vendor/gpui-pre-wgpu" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_macos = { package = "gpui-pre-macos", version = "=0.3.14", features = ["render-to-image"] }
+gpui_apple = { package = "gpui-pre-apple", path = "vendor/gpui-pre-apple" }
 objc2 = "0.6"
+objc2-metal = "0.3.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSDockTile", "NSResponder"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString"] }
 

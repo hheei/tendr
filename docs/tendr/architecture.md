@@ -54,8 +54,8 @@ closePreview(view.preview);    // 換檔案或關面板時；讀到一半也安�
 | --- | --- |
 | `index.js` | 介面的型別、`PREVIEWERS` 清單、開啟／顯示／儲存／關閉 |
 | `media.js` | 圖片、影片、PDF。不自己解碼，見[下面](#圖片與影片借什麼來顯示) |
-| `structure.js` | 原子結構的 3D 畫面與操作，見[下面](#原子結構) |
-| `structure-model.js` | 上面用的純運算：認格式、切開每一步、讀成同一種 `Model`、投影 |
+| `structure.js` | 原子結構：讀檔、樣式、視圖選單、軌跡拖動條，見[下面](#原子結構) |
+| `structure-model.js` | 上面用的純運算：認格式、切開每一步、讀成同一種 `Model`、變成球和棒 |
 | `elements.js` | OVITO 預設的元素顏色與半徑（由官方 Python 套件 3.18 的 `ParticleType.load_defaults()` 讀出） |
 | `scratch.js` | 顯示期間要用的暫存檔名，關閉就刪 |
 | `text.js` | 文字與程式碼，什麼都接，所以排最後 |
@@ -98,18 +98,29 @@ Files、SFTP 都不用改。`open` 若做了要釋放的東西（編輯器、暫
 ### 原子結構
 
 - 讀檔用 3Dmol.js 的 parser（`plugins/vendor/3dmol-parsers.js`），鍵結也是它算的。它的幾個錯處在 `structure-model.js` 修正：POSCAR 的斜晶格是轉置的、extxyz 的 `Properties` 不看、XYZ 用原子序代替元素符號時認不得（`symbolOf`）、CIF 對稱會產生重複原子。
-- Herdr 沒有 WebGL 和 WebAssembly。每種元素一張球的 SVG（大小各一，`BALLS`；大圖縮得很小時邊緣會破），由遠到近疊起來；棒和晶胞是 `paint_path`。樣式在 `STYLES`，使用者選的存在 `structureStyle`，預設是 OVITO 的整顆球（`spheres`）。鍵結佔讀檔時間約九成，所以選了球棒才算（`readModel` 的 `withBonds`）；切換時先畫原子，由 `go` 補讀目前這一步。`cx.spawn` 會同步執行到第一個 `await`，所以從 `render` 叫 `go` 時要先 `sleep` 再讀，否則算在 render 的 50 ms 內而被中斷。
-- 光照用 OVITO 的公式，不要自己另創，也不按遠近淡化（試過，轉動時會變色，使用者不要）：顏色 ×（0.4 + 0.6 n），n 是表面朝向觀看者的程度，再加白色高光 0.25 r⁶（`facing`、`shade`、`ballSvg`）。由 OVITO 截圖量得，球的誤差約 1/255。
-- 棒（一條鍵兩半，各用自己原子的顏色）：幾條粗細不同的線疊起來，中間最亮（`rodLines`；鍵越多、越細，疊得越少）。按深度分 `LAYERS` 層，同層同元素的合成一條路徑。鍵固定跟較遠的那個原子同層，按自己的深度分會在轉動時於球的前後跳動。
-- 轉動時畫法不可以變：用哪種棒在按下滑鼠時決定（`counted`）。
-- 效能：每個元素都要 Herdr 花時間，CPU 用量主要由元素數量決定，不是 GPU；單次 render 超過 50 ms 會被中斷（interrupted），讀檔太久也會。拖動和滾輪只經 `redraw` 重畫，跟著滑鼠事件直接 `notify`，最快每秒 60 張，慢的畫面按 `took`（自己的時間加每個元素約 0.007 ms）放慢，主執行緒留三分之一空閒；不要靠計時器定節奏，它會錯過螢幕更新，張數減半，只用來補最後一步；靜止時不重畫。原子和鍵存成緊湊陣列（`Model`），看過的軌跡步都留著（`steps`，921 原子每步約 34 KB，比文字小）。`layOut` 只算一次；轉動後的座標和排序只在視角變時重算（`face`），平移和縮放沿用；`project` 重複使用同一批物件，因為每幀新建幾千個小物件比數學還貴，所以下次呼叫會改掉上次的結果。目前每幀最貴的是逐條把棒交給 Herdr（921 原子約 5 ms）。整顆球的樣式（沒有棒）會先略過完全被擋住的球（`leaveOutHidden`，300 個原子以上）：由近到遠在格子上標記蓋滿的格，碰到的格都已蓋滿就看不見；只跟視角有關，所以平移和縮放沿用。Herdr 的 JS 引擎算術慢，要用事先做好的位元遮罩（`stencils`），直接算圓會把省下的時間用掉。4000 原子的密堆積只畫約四成，轉動 13→20 張、平移 11→25 張；球棒樣式幾乎沒有球被完全擋住，所以不做。試過而沒有用的：球改畫成路徑（JS 更慢，超時）、減少 `LAYERS`（沒有差別）。改畫法時要用 921 原子的軌跡和幾百原子的密堆積實測。
-- 轉動像 OVITO：z 軸不會向左右傾斜，到正上方或正下方就停（`turn`）。軌跡每一步都用第一步的中心和大小，畫面才不會跳；拖動條只追最後要的那一步。
-- 抖動：Herdr 把圖片的四邊各自取整到實體像素（`snap_bounds`），寬度不是整數時，球移動中大小會差一個像素，所以寬度取整數。剩下的是位置最多差半個實體像素，Mod 改不了。
-- 雙擊原子：以它為旋轉中心（畫面不動，中心有小圓點）；雙擊空白處或 Reset 取消。右鍵按住拖是平移。樣式選單只在上方的 `3D` 按鈕按右鍵打開（previewer 的 `menu`）。縮放以畫面中心為準，與滑鼠位置無關。
-- 左上選視圖（名稱同 OVITO），選了仍可自由轉動，轉動後名稱變回 Ortho；左下是 xyz 方向；軌跡的拖動條浮在底部中間，面板窄時方向標會讓到它上面。
-- 定位是快速看一眼，認真看用 OVITO。試過用 GPUI＋GPU 寫獨立視窗（`projects/lattice`，10 萬原子每秒 60 張），太重，使用者決定不做；不要在這裡加大功能。
-- 上限：5000 個原子（`MOST_ATOMS`）、2400 條鍵（更多就只畫原子，右上角註明）、8 MB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
+- 畫面由 `Scene3D` 畫（`src/scene3d.rs`，從 `gpui-component` import）：Mod 只給球、棒、線（`sceneOf`），它不知道甚麼是原子。轉動、平移、縮放、雙擊、座標軸都在它裡面，不經過 JS；只有離開有名字的視圖時才通知一次（`on_leave_view`）。用完要 `release()`。
+- 樣式在 `STYLES`，使用者選的存在 `structureStyle`，預設是 OVITO 的整顆球（`spheres`）。鍵結佔讀檔時間約九成，所以選了球棒才算（`readModel` 的 `withBonds`）；`go` 比對 `looks`（步、樣式、主題）決定要不要重來。`cx.spawn` 會同步執行到第一個 `await`，所以從 `render` 叫 `go` 時要先 `sleep` 再讀，否則算在 render 的 50 ms 內而被中斷。
+- 左上選視圖（名稱同 OVITO），選了仍可自由轉動，轉動後名稱變回 Ortho。樣式選單只在上方的 `3D` 按鈕按右鍵打開（previewer 的 `menu`）。
+- 定位是快速看一眼，認真看用 OVITO。試過用 GPUI＋GPU 寫獨立視窗（`projects/lattice`，10 萬原子每秒 60 張），太重，使用者決定不做；`Scene3D` 取代了它需要的那一小部分。不要在這裡加大功能。
+- 上限：5000 個原子（`MOST_ATOMS`，限制來自 JS 讀檔的時間，不是畫圖）、8 MB 文字（cube 只讀前 512 KiB，原子在最前面）。更長的 XYZ 與 LAMMPS 軌跡只有前面的步，步數後面有 `+`。
 - 加一種格式：在 `structure-model.js` 的 `STRUCTURES` 加一行；3Dmol 有但沒有打包的，改 `scripts/tendr-3dmol`。檢查放 `tests/plugins/structure.test.mjs`。
+
+### Scene3D 怎樣畫
+
+GPUI 只有平面圖形，圖片還會對齊到整個像素。所以 `vendor/` 加了一個小接口 `Window::paint_custom`（標記 `TENDR`）：給出 GPUI 的裝置，先畫在自己的紋理，再在視窗的同一個 pass 貼上。只有 `src/scene3d/` 用它。
+
+| 檔案 | 作用 |
+| --- | --- |
+| `src/scene3d.rs` | 對 Mod 的介面、鏡頭、滑鼠、座標軸、測試 |
+| `src/scene3d/scene.wgsl` | 唯一的 shader：每顆球、每條棒是一個方塊，逐像素算出表面和深度 |
+| `src/scene3d/wgpu.rs`、`metal.rs` | Linux、macOS 各自的緩衝與 pass；Metal 的 shader 由 `build.rs` 用 naga 從 WGSL 轉出 |
+| `vendor/gpui-pre-wgpu`、`gpui-pre-apple` 的 `custom_pass.rs` | 接口本身 |
+
+- 光照用 OVITO 的公式，不要自己另創，也不按遠近淡化（試過，使用者不要）：顏色 ×（0.4 + 0.6 n），n 是表面朝向觀看者的程度，再加白色高光 0.25 r⁶（`lit`）。
+- 4 倍抗鋸齒，邊緣由 `sample_mask` 決定。畫面沒變就不重畫 3D，只貼上次的紋理。
+- 轉動像 OVITO：z 軸不會向左右傾斜，到正上方或正下方就停（`turned`）。鏡頭只在第一次 `set` 時定位，軌跡才不會跳。縮放以畫面中心為準，與滑鼠位置無關。雙擊球以它為中心（畫面不動），雙擊空白處或 Reset 取消。
+- 型別寫在 `api/scene3d.d.ts`，和 `scene3d.rs` 的宣告一起改；`api/gpui-kit.d.ts` 是上游的，有測試鎖定。
+- Windows 沒有實作，畫面留空。
 
 ### 圖片與影片借什麼來顯示
 

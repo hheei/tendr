@@ -5879,8 +5879,24 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
-            image_buffer,
+            image_buffer: Some(image_buffer),
+            custom: None,
         });
+    }
+
+    /// TENDR: lets the app draw into `bounds` with the GPU itself. `pass` is the `CustomPass`
+    /// of the platform's renderer (gpui_apple, gpui_wgpu); a renderer without one skips it.
+    pub fn paint_custom(&mut self, bounds: Bounds<Pixels>, pass: Rc<dyn Any>) {
+        self.invalidator.debug_assert_paint();
+        let surface = crate::PaintSurface {
+            order: 0,
+            bounds: self.snap_bounds(bounds),
+            content_mask: self.snapped_content_mask(),
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            image_buffer: None,
+            custom: Some(pass),
+        };
+        self.next_frame.scene.insert_primitive(surface);
     }
 
     /// Removes an image from the sprite atlas.

@@ -711,6 +711,7 @@ impl MetalRenderer {
         let command_buffer = command_queue
             .commandBuffer()
             .context("creating command buffer")?;
+        crate::custom_pass::prepare(scene, &self.device, &command_buffer); // TENDR
         let alpha = if self.opaque { 1. } else { 0. };
         let depth_texture = self.depth_texture_matching(texture)?;
 
@@ -803,6 +804,7 @@ impl MetalRenderer {
                         &command_encoder,
                     ),
                 PrimitiveBatch::Surfaces(range) => {
+                    crate::custom_pass::draw(&scene.surfaces[range.clone()], &command_encoder, viewport_size, znear); // TENDR
                     if let Err(error) = self.draw_surfaces(
                         &scene.surfaces[range.clone()],
                         range.start,
@@ -1201,7 +1203,7 @@ impl MetalRenderer {
         }
 
         for (index, surface) in surfaces.iter().enumerate() {
-            let image_buffer = &surface.image_buffer;
+            let Some(image_buffer) = &surface.image_buffer else { continue };
             let texture_size = size(
                 DevicePixels::from(CVPixelBufferGetWidth(image_buffer) as i32),
                 DevicePixels::from(CVPixelBufferGetHeight(image_buffer) as i32),
@@ -1744,7 +1746,8 @@ mod tests {
             order: 0,
             bounds,
             content_mask: ContentMask { bounds },
-            image_buffer: image_buffer.clone(),
+            image_buffer: Some(image_buffer.clone()),
+            custom: None,
         });
         drop(image_buffer);
         scene.finish();

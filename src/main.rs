@@ -29,6 +29,7 @@ mod mod_files;
 mod process_cwd;
 mod programs;
 mod remote_shell;
+mod scene3d;
 mod settings;
 mod setup;
 mod sound;
@@ -134,7 +135,7 @@ fn main() {
                 }
             }
         }
-        herdr_shell::host::main_with_components(herdr_shell::FrozenComponentRegistry::default());
+        herdr_shell::host::main_with_components(scene3d::components());
         return;
     }
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")) {

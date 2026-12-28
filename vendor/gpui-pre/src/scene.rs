@@ -1220,7 +1220,9 @@ pub struct PaintSurface {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    pub image_buffer: Option<objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>>,
+    /// TENDR: the app's own GPU drawing, see `Window::paint_custom`.
+    pub custom: Option<Rc<dyn std::any::Any>>,
 }
 
 impl From<PaintSurface> for Primitive {

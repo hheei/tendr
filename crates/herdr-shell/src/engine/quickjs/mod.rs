@@ -25,7 +25,7 @@ use anyhow::{Context as _, Result, anyhow};
 use gpui::{App, AppContext as _, ClickEvent, Entity, Global, Subscription, WeakEntity, Window};
 use rquickjs::{
     Array, Context as JsContext, Ctx, Error as JsError, Exception, FromJs, Function, Object,
-    Persistent, Result as JsResult, Value,
+    Persistent, Result as JsResult, TypedArray, Value,
     function::{Args as JsArgs, Func, Opt, This},
     loader::{BuiltinResolver, ImportAttributes, Loader, ModuleLoader, Resolver},
     module::Declared,
@@ -2149,7 +2149,12 @@ impl ShellRuntime {
     /// while the previous runtime is alive. Its copies keep it until they finish
     /// closing, and it is freed when the last of them drops it.
     pub fn replace_default(cx: &mut App) -> Result<Rc<Self>> {
-        let runtime = Self::new_isolated_with_components(FrozenComponentRegistry::default())?;
+        Self::replace_default_with(cx, FrozenComponentRegistry::default())
+    }
+
+    /// TENDR: the same, with the app's own components.
+    pub fn replace_default_with(cx: &mut App, components: FrozenComponentRegistry) -> Result<Rc<Self>> {
+        let runtime = Self::new_isolated_with_components(components)?;
         runtime.set_global(cx);
         Ok(runtime)
     }
@@ -9645,6 +9650,14 @@ fn component_data_from_js<'js>(
             "component delegate data cannot contain promises",
         ));
     }
+    // TENDR: numbers in bulk.
+    if let Ok(floats) = TypedArray::<f32>::from_value(value.clone()) {
+        // SAFETY: copied at once, before JS can change or detach the buffer.
+        let bytes = unsafe { floats.as_bytes() }
+            .ok_or_else(|| Exception::throw_type(ctx, "the Float32Array is detached"))?;
+        let floats = bytes.as_chunks().0.iter().map(|b| f32::from_ne_bytes(*b));
+        return Ok(ComponentDataValue::Floats(floats.collect()));
+    }
     if let Some(array) = value.as_array() {
         let len = host_modules::bridge_array_len(ctx, &array)?;
         let mut out = Vec::new();
@@ -9729,6 +9742,7 @@ fn component_data_into_js<'js>(ctx: &Ctx<'js>, value: &ComponentDataValue) -> Js
         ComponentDataValue::Null => Value::new_null(ctx.clone()),
         ComponentDataValue::Boolean(value) => Value::new_bool(ctx.clone(), *value),
         ComponentDataValue::Number(value) => Value::new_number(ctx.clone(), *value),
+        ComponentDataValue::Floats(values) => TypedArray::<f32>::new(ctx.clone(), values.clone())?.into_value(),
         ComponentDataValue::String(value) => {
             rquickjs::String::from_str(ctx.clone(), value)?.into_value()
         }

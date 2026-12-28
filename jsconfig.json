@@ -13,5 +13,5 @@
     "types": [],
     "paths": { "herdr": ["./defaults/herdr.d.ts"] }
   },
-  "include": ["plugins/**/*.js", "defaults/herdr.d.ts", "api/gpui-kit.d.ts"]
+  "include": ["plugins/**/*.js", "defaults/herdr.d.ts", "api/gpui-kit.d.ts", "api/scene3d.d.ts"]
 }

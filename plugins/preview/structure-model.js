@@ -1,19 +1,14 @@
 // @ts-check
-// From the text of a structure file to atoms, bonds and cell, and from there to places on the screen.
-// The formats are read by 3Dmol.js (plugins/vendor); nothing here draws.
+// From the text of a structure file to atoms, bonds and cell, and from there to what a Scene3D shows.
+// The formats are read by 3Dmol.js (plugins/vendor).
 import { conversionMatrix3, parsers } from "../vendor/3dmol-parsers.js";
 import { elementLook, symbolOf } from "./elements.js";
 
 /**
  * @typedef {[number, number, number]} Vec
- * @typedef {{ elems: string[], at: Float64Array, bonds: Int32Array | null, edges: [Vec, Vec][], center: Vec, reach: number, crowded?: boolean }} Model
+ * @typedef {{ elems: string[], at: Float32Array, bonds: Int32Array | null, edges: Float32Array }} Model
  * Packed, as every step of a trajectory that was shown is kept: `at` has x y z of each atom after each other,
- * `bonds` two atoms each, null where they were not asked for. `crowded`: there were too many to draw. `edges` are those of the cell; everything lies within `reach` of `center`.
- * @typedef {{ kind: "atom", x: number, y: number, r: number, depth: number, elem: string, index: number }
- *   | { kind: "stick", x: number, y: number, x2: number, y2: number, depth: number, under: number, elem: string }
- *   | { kind: "edge", x: number, y: number, x2: number, y2: number, depth: number }} Item
- * A stick is half a bond, in the color of its atom, or all of it between two that are alike; `under` is the depth of
- * the farther atom of its bond.
+ * `bonds` two atoms each, null where they were not asked for; `edges` are those of the cell, two places each.
  */
 
 const STRUCTURES = /** @type {const} */ ([
@@ -105,7 +100,6 @@ function cellOf(cryst, kind) {
 }
 
 const add = (a, b) => /** @type {Vec} */ ([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-const sub = (a, b) => /** @type {Vec} */ ([a[0] - b[0], a[1] - b[1], a[2] - b[2]]);
 
 /** Names a place in the cell, the same for its copies in other cells. To half a percent of its length. @param {{ vectors: Vec[] }} cell */
 function cellPlace({ vectors: [a, b, c] }) {
@@ -152,48 +146,14 @@ export function readModel(kind, frame, withBonds = true) {
     }
   });
 
-  const edges = /** @type {[Vec, Vec][]} */ ([]);
-  const points = elems.map((_e, i) => places.slice(3 * i, 3 * i + 3));
+  const edges = /** @type {number[]} */ ([]);
   if (cell) {
     const [a, b, c] = cell.vectors;
     for (const [along, one, two] of [[a, b, c], [b, a, c], [c, a, b]]) {
-      for (const from of [cell.origin, add(cell.origin, one), add(cell.origin, two), add(cell.origin, add(one, two))]) {
-        edges.push([from, add(from, along)]);
-        points.push(from, add(from, along));
-      }
+      for (const from of [cell.origin, add(cell.origin, one), add(cell.origin, two), add(cell.origin, add(one, two))]) edges.push(...from, ...add(from, along));
     }
   }
-  const middle = (i) => {
-    let lo = Infinity, hi = -Infinity;
-    for (const p of points) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
-    return (lo + hi) / 2;
-  };
-  const center = /** @type {Vec} */ ([middle(0), middle(1), middle(2)]);
-  let reach = 1;
-  for (const p of points) reach = Math.max(reach, Math.hypot(...sub(p, center)) + 0.5);
-  return { elems, at: new Float64Array(places), bonds: withBonds ? new Int32Array(bonds) : null, edges, center, reach };
-}
-
-// A view is three rows: which way in the structure is right, up, and towards the viewer. Right is always level.
-/** The names are OVITO's: "front" looks along +y. @type {Record<"start" | "top" | "bottom" | "front" | "back" | "left" | "right", Vec[]>} */
-export const VIEWS = {
-  start: turn([[1, 0, 0], [0, 0, 1], [0, -1, 0]], 0.5, 0.3),
-  top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-  bottom: [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
-  front: [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
-  back: [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-  left: [[0, -1, 0], [0, 0, 1], [-1, 0, 0]],
-  right: [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
-};
-
-/** Turns around the z axis of the structure (`dx`) and tips it towards the viewer (`dy`), in radians. As in
- *  OVITO, z never leans to a side, and stops when seen from straight above or below.
- *  @param {number[][]} view @returns {Vec[]} */
-export function turn([right, up, out], dx, dy) {
-  const around = Math.atan2(right[1], right[0]) - dx;
-  const above = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, Math.atan2(out[2], up[2]) + dy));
-  const [c, s, ca, sa] = [Math.cos(around), Math.sin(around), Math.cos(above), Math.sin(above)];
-  return [[c, s, 0], [-s * sa, c * sa, ca], [s * ca, -c * ca, sa]];
+  return { elems, at: new Float32Array(places), bonds: withBonds ? new Int32Array(bonds) : null, edges: new Float32Array(edges) };
 }
 
 /** Both use OVITO's radii; `balls` times the radius, and half the width of a bond in Å, 0 for none.
@@ -203,220 +163,22 @@ export const STYLES = {
   spheres: { balls: 1, bond: 0 },
 };
 
-const EDGE_PIECES = 4;
-
-/** What there is to draw, worked out once and kept with the model. The points are the atoms and then the ends
- *  of the cell's edges. A line is half a bond or a piece of an edge (`elem` null), and goes from the part `from` to the
- *  part `to` of the way between the points `p` and `q`. The rest is as seen in `view`, and good until that changes:
- *  moving and zooming need nothing of it anew.
- *  @typedef {{ p: number, q: number, from: number, to: number, elem: string | null }} Line
- *  @typedef {{ style: { balls: number, bond: number }, points: Float64Array, radii: number[], lines: Line[],
- *    items: any[], view: Vec[] | null, x: Float64Array, y: Float64Array, z: Float64Array, order: Float64Array, shown: number,
- *    stencils?: ReturnType<typeof stencils> }} Laid
- *  `x` right, `y` up, `z` to the viewer, in Å; `order` the atoms, and after them the lines, the farthest first; only
- *  the first `shown` of it count.
- *  `items` is what `project` fills in and gives out, one for each of them: to make thousands anew for every picture
- *  takes longer than the arithmetic. */
-const laidOut = /** @type {WeakMap<Model, Laid>} */ (new WeakMap());
-
-/** @param {Model} model @param {{ balls: number, bond: number }} style @returns {Laid} */
-function layOut(model, style) {
-  const known = laidOut.get(model);
-  if (known?.style === style) return known;
-  const count = model.elems.length, radii = model.elems.map((elem) => elementLook(elem).radius * style.balls);
-  const points = new Float64Array([...model.at, ...model.edges.flat(2)]);
-  const lines = /** @type {Line[]} */ ([]);
-  const line = (p, q, from, to, elem) => lines.push({ p, q, from, to, elem });
-  const bonds = style.bond && model.bonds || [];
-  for (let i = 0; i < bonds.length; i += 2) {
-    // From where it leaves one ball to where it enters the other.
-    const p = bonds[i], q = bonds[i + 1];
-    const length = Math.hypot(points[3 * p] - points[3 * q], points[3 * p + 1] - points[3 * q + 1], points[3 * p + 2] - points[3 * q + 2]);
-    const begin = Math.sqrt(Math.max(0, radii[p] ** 2 - style.bond ** 2)) / length;
-    const end = 1 - Math.sqrt(Math.max(0, radii[q] ** 2 - style.bond ** 2)) / length, middle = (begin + end) / 2;
-    if (!(begin < end)) continue;
-    if (model.elems[p] === model.elems[q]) line(p, q, begin, end, model.elems[p]);
-    else {
-      line(p, q, begin, middle, model.elems[p]);
-      line(p, q, middle, end, model.elems[q]);
+/** What a Scene3D shows of it. A bond is two rods, each in the color of its atom.
+ *  @param {Model} model @param {{ balls: number, bond: number }} style @param {number} line the color of the cell */
+export function sceneOf({ elems, at, bonds, edges }, style, line) {
+  const looks = elems.map(elementLook), of = style.bond && bonds || [];
+  const ends = new Float32Array(6 * of.length), color = new Float32Array(of.length);
+  for (let i = 0; i < of.length; i++) {
+    const from = 3 * of[i], to = 3 * of[i ^ 1];
+    for (let k = 0; k < 3; k++) {
+      ends[6 * i + k] = at[from + k];
+      ends[6 * i + 3 + k] = (at[from + k] + at[to + k]) / 2;
     }
+    color[i] = looks[of[i]].color;
   }
-  // In pieces, each with its own place among the atoms.
-  for (let p = count; p < points.length / 3; p += 2) for (let i = 0; i < EDGE_PIECES; i++) line(p, p + 1, i / EDGE_PIECES, (i + 1) / EDGE_PIECES, null);
-  const some = () => new Float64Array(points.length / 3);
-  const items = [
-    ...model.elems.map((elem, index) => ({ kind: "atom", x: 0, y: 0, r: 0, depth: 0, elem, index })),
-    ...lines.map(({ elem }) => ({ kind: elem === null ? "edge" : "stick", x: 0, y: 0, x2: 0, y2: 0, depth: 0, under: 0, elem })),
-  ];
-  const laid = { style, points, radii, lines, items, view: null, x: some(), y: some(), z: some(), order: new Float64Array(count + lines.length), shown: 0 };
-  laidOut.set(model, laid);
-  return laid;
+  return {
+    balls: { at, radius: Float32Array.from(looks, (look) => look.radius * style.balls), color: Float32Array.from(looks, (look) => look.color) },
+    rods: { ends, radius: new Float32Array(of.length).fill(style.bond), color },
+    lines: { ends: edges, color: new Float32Array(edges.length / 6).fill(line) },
+  };
 }
-
-/** Turns the points into `view`, and puts what there is to draw in order. @param {Laid} laid @param {Vec[]} view */
-function face(laid, view) {
-  if (laid.view === view) return;
-  laid.view = view;
-  const { points, radii, lines, x, y, z, order } = laid, count = radii.length;
-  const [[rx, ry, rz], [ux, uy, uz], [ox, oy, oz]] = view;
-  let deepest = Infinity;
-  for (let i = 0, k = 0; i < x.length; i++, k += 3) {
-    const a = points[k], b = points[k + 1], c = points[k + 2];
-    x[i] = rx * a + ry * b + rz * c;
-    y[i] = ux * a + uy * b + uz * c;
-    z[i] = ox * a + oy * b + oz * c;
-    if (z[i] < deepest) deepest = z[i];
-  }
-  // Numbers sort far faster than objects: the depth in steps of 0.1 mÅ, and which one it is.
-  const key = (depth, i) => { order[i] = Math.round((depth - deepest) * 1e4) * 65536 + i; };
-  for (let i = 0; i < count; i++) key(z[i], i);
-  for (let i = 0; i < lines.length; i++) {
-    const { p, q, from, to } = lines[i];
-    key(z[p] + (z[q] - z[p]) * (from + to) / 2, count + i);
-  }
-  order.sort();
-  for (let i = 0; i < order.length; i++) order[i] %= 65536;
-  // Between balls with bonds one sees almost everything; whole ones hide up to two thirds of a crystal.
-  laid.shown = laid.style.bond || count < 300 ? order.length : leaveOutHidden(laid);
-}
-
-// The grid keeps 30 cells in a number; a ball may be 29 wide.
-const WORD = 30, FULL = 2 ** WORD - 1, WIDEST = 13;
-const PARTS = 4; // places in a cell, each way, that a ball's middle is told apart by
-
-/** Which cells of a grid balls of these radii touch, and which they cover wholly, around the cell of their middle: `rows`
- *  numbers for each of the places in that cell, for each radius. Worked out before, as a look takes far less time in
- *  Herdr than the arithmetic. `kinds` says for each ball which of the radii it has. @param {number[]} radii */
-function stencils(radii) {
-  const sizes = [...new Set(radii)], cell = Math.max(Math.min(...sizes) / 5, Math.max(...sizes) / WIDEST);
-  const middle = WIDEST + 1, rows = 2 * middle + 1;
-  const touched = new Int32Array(sizes.length * PARTS * PARTS * rows), covered = touched.slice();
-  const bits = (from, to) => { let m = 0; for (let i = from; i <= to; i++) m |= 1 << i; return m; };
-  sizes.forEach((size, kind) => {
-    const r = size / cell, solid = r * 0.93; // the rim of a picture is soft
-    for (let v = 0; v < PARTS; v++) for (let u = 0; u < PARTS; u++) for (let row = 0; row < rows; row++) {
-      const at = ((kind * PARTS + v) * PARTS + u) * rows + row, line = row - middle;
-      // The middle is somewhere from u to u + 1, and from v to v + 1, parts of a cell.
-      const [u0, u1, v0, v1] = [u / PARTS, (u + 1) / PARTS, v / PARTS, (v + 1) / PARTS];
-      const near = Math.max(0, line - v1, v0 - line - 1), far = Math.max(line + 1 - v0, v1 - line);
-      if (near < r) {
-        const half = Math.sqrt(r * r - near * near);
-        touched[at] = bits(Math.floor(u0 - half) + middle, Math.floor(u1 + half) + middle);
-      }
-      if (far < solid) {
-        const half = Math.sqrt(solid * solid - far * far);
-        covered[at] = bits(Math.ceil(u1 - half) + middle, Math.floor(u0 + half) - 1 + middle);
-      }
-    }
-  });
-  const kinds = new Map(sizes.map((size, kind) => [size, kind]));
-  return { cell, middle, rows, touched, covered, kinds: Int32Array.from(radii, (r) => /** @type {number} */ (kinds.get(r))) };
-}
-
-/** Takes the balls that nearer ones cover altogether out of `order`, and says how much is left of it. From near to far, each
- *  marks the cells of a grid that it covers wholly; one that touches only marked cells cannot be seen. What a zoom or a move
- *  does not change, so it is worked out only when the view turns. @param {Laid} laid */
-function leaveOutHidden(laid) {
-  const { radii, x, y, order } = laid, count = radii.length;
-  const { cell, middle, rows, touched, covered, kinds } = laid.stencils ??= stencils(radii);
-  let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
-  for (let i = 0; i < count; i++) {
-    const a = x[i], b = y[i];
-    if (a < left) left = a;
-    if (a > right) right = a;
-    if (b < low) low = b;
-    if (b > high) high = b;
-  }
-  const words = Math.ceil(((right - left) / cell + rows) / WORD) + 1;
-  const grid = new Int32Array(words * (Math.ceil((high - low) / cell) + rows + 1));
-  let kept = order.length; // what can be seen gathers at the end
-  for (let n = order.length - 1; n >= 0; n--) {
-    const i = order[n];
-    if (i < count) {
-      // The grid begins `middle` cells before the first middle, so column and row are where the stencil begins.
-      const u = (x[i] - left) / cell, v = (y[i] - low) / cell, column = u | 0, row = v | 0;
-      const from = ((kinds[i] * PARTS + ((v - row) * PARTS | 0)) * PARTS + ((u - column) * PARTS | 0)) * rows, to = from + rows;
-      const word = column / WORD | 0, shift = column - word * WORD, rest = WORD - shift, begin = row * words + word;
-      let k = from, g = begin;
-      for (; k < to; k++, g += words) {
-        const mask = touched[k];
-        if (mask && (~grid[g] & (mask << shift) & FULL || ~grid[g + 1] & (mask >>> rest))) break;
-      }
-      if (k === to) continue;
-      for (k = from, g = begin; k < to; k++, g += words) {
-        const mask = covered[k];
-        if (!mask) continue;
-        grid[g] |= (mask << shift) & FULL;
-        grid[g + 1] |= mask >>> rest;
-      }
-    }
-    order[--kept] = i;
-  }
-  order.copyWithin(0, kept);
-  return order.length - kept;
-}
-
-/** Where everything is on the screen, the farthest first. The next call for the same model changes these items.
- *  @param {Model} model
- *  @param {{ view: Vec[], scale: number, x: number, y: number, width: number, height: number, center?: Vec, style: { balls: number, bond: number } }} camera
- *  `scale` in pixels per Å; `x`, `y` is where the center goes, the model's own if there is no other. @returns {Item[]} */
-export function project(model, { view, scale, x, y, width, height, center = model.center, style }) {
-  const laid = layOut(model, style);
-  face(laid, view);
-  const { radii, lines, order, items, x: right, y: up, z: out } = laid, count = radii.length;
-  const along = (/** @type {Vec} */ axis) => axis[0] * center[0] + axis[1] * center[1] + axis[2] * center[2];
-  const x0 = x - scale * along(view[0]), y0 = y + scale * along(view[1]), z0 = along(view[2]);
-  const wide = style.bond * scale, seen = /** @type {Item[]} */ ([]);
-  for (let n = 0; n < laid.shown; n++) {
-    const i = order[n], item = items[i];
-    if (i < count) {
-      const r = radii[i] * scale, ax = x0 + scale * right[i], ay = y0 - scale * up[i];
-      if (ax + r <= 0 || ax - r >= width || ay + r <= 0 || ay - r >= height) continue;
-      item.x = ax; item.y = ay; item.r = r; item.depth = out[i] - z0;
-      seen.push(item);
-      continue;
-    }
-    const { p, q, from, to } = lines[i - count];
-    const px = x0 + scale * right[p], dx = scale * (right[q] - right[p]), ax = px + dx * from, bx = px + dx * to;
-    if ((ax < -wide && bx < -wide) || (ax > width + wide && bx > width + wide)) continue;
-    const py = y0 - scale * up[p], dy = scale * (up[p] - up[q]), ay = py + dy * from, by = py + dy * to;
-    if ((ay < -wide && by < -wide) || (ay > height + wide && by > height + wide)) continue;
-    item.x = ax; item.y = ay; item.x2 = bx; item.y2 = by;
-    item.depth = out[p] - z0 + (out[q] - out[p]) * (from + to) / 2;
-    item.under = Math.min(out[p], out[q]) - z0;
-    seen.push(item);
-  }
-  return seen;
-}
-
-// Light as in OVITO: a surface has its color times 0.4 + 0.6 n, n being how much it faces the viewer, and
-// on top a white shine of 0.25 r⁶, r being how much of the light it throws at the viewer.
-const facing = (/** @type {number} */ n) => 0.4 + 0.6 * n;
-const channels = (/** @type {string} */ elem) => [16, 8, 0].map((shift) => ((elementLook(elem).color >> shift) & 255) / 255);
-/** @param {number[]} color red, green and blue, 1 or more being full @returns {`#${string}`} */
-const hex = (color) => `#${color.map((c) => Math.round(Math.min(1, c) * 255).toString(16).padStart(2, "0")).join("")}`;
-/** The color of an element times `light`. @param {string} elem @param {number} light */
-export const shade = (elem, light) => hex(channels(elem).map((c) => c * light));
-
-/** A round rod from `count` plain lines over each other: how wide each is, as a part of the whole, and its light. @param {number} count */
-export const rodLines = (count) => Array.from({ length: count }, (_, i) => ({
-  part: Math.sin((1 - i / count) * Math.PI / 2), light: facing(Math.cos((1 - (i + 0.5) / count) * Math.PI / 2)),
-}));
-
-// The shine on a ball, r⁶ from its middle outwards. It is an ellipse, 0.4 by 0.85 of the ball, up and left.
-const SHINE = [1, 0.932, 0.711, 0.44, 0.209, 0.063, 0.022, 0];
-
-/** A ball in the color of an element, as an SVG, `size` pixels wide. @param {string} elem @param {number} size */
-export function ballSvg(elem, size) {
-  const round = [0, 0.3, 0.5, 0.65, 0.77, 0.87, 0.94, 0.98, 1].map((at) => `<stop offset="${at}" stop-color="${shade(elem, facing(Math.sqrt(1 - at * at)))}"/>`);
-  // Laid over, not added as light is: as strong as it must be to make the brightest channel as light as it should be.
-  const under = channels(elem).map((c) => c * facing(0.676)), strong = Math.min(1, Math.max(0.25, 0.25 / (1 - Math.max(...under))));
-  const white = hex(under.map((c) => c + 0.25 / strong));
-  const shine = SHINE.map((v, i) => `<stop offset="${i / (SHINE.length - 1)}" stop-color="${white}" stop-opacity="${v * strong}"/>`);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128"><defs><radialGradient id="g">${round.join("")}</radialGradient><radialGradient id="s" gradientUnits="userSpaceOnUse" cx="1.519" cy="0" r="1" fx="1.908" fy="0" gradientTransform="translate(64 64) rotate(-140.2) scale(25.4 53.7)">${shine.join("")}</radialGradient></defs><circle cx="64" cy="64" r="63" fill="url(#g)"/><circle cx="64" cy="64" r="63" fill="url(#s)"/></svg>`;
-}
-
-/** How wide the pictures of a ball are: a large one made very small gets a ragged edge. */
-export const BALLS = [32, 256];
-/** Which of BALLS to use. @param {number} r on the screen */
-export const ballFor = (r) => Number(r > 12);
