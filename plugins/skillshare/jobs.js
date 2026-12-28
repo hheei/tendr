@@ -77,7 +77,7 @@ export function createRunner({ exec, readText, pollMs = 500, aliveEvery = 10, bu
     const read = (path, on) => slot(on, () => readText(path, on)).catch(() => null);
     const sh = (script, args = [], on = null) => slot(on, () => exec(script, args, on));
     const run = (args, { on = null, cwd = null } = {}) =>
-      sh('cd "$1" 2>/dev/null || cd; shift; exec skillshare "$@"', [cwd ?? "", ...args], on);
+      sh('unset CDPATH; cd "$1" 2>/dev/null || cd; shift; exec skillshare "$@"', [cwd ?? "", ...args], on);
 
     async function job(args, { on = null, cwd = null, script = null, sleep }) {
       if (!swept.has(on ?? "")) { swept.add(on ?? ""); sh(SWEEP, [], on); }

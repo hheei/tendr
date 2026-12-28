@@ -11,8 +11,8 @@ export const SCOPES = [["all", "All"], ["project", "Project"], ["global", "Globa
 // that already leads its group makes setsid fork and exit. The job writes its own pid once
 // detached, and the starter waits for it (up to 5 s) so it is not ended before then. Herdr also
 // hangs up programs that carry the exec's HC_SCOPE once the exec returns (git and gh, which
-// skillshare runs, died with exit 129), so the job drops it.
-const DETACH = 'unset HC_SCOPE; if command -v setsid >/dev/null 2>&1; then bg() { exec setsid "$@"; }; else set -m; bg() { exec "$@"; }; fi';
+// skillshare runs, died with exit 129), so the job drops it. With CDPATH, `cd` prints and may go elsewhere.
+const DETACH = 'unset HC_SCOPE CDPATH; if command -v setsid >/dev/null 2>&1; then bg() { exec setsid "$@"; }; else set -m; bg() { exec "$@"; }; fi';
 // Named so SWEEP can tell the panel's job folders from anything else in the temp folder.
 const TEMP = 'd=$(mktemp -d "${TMPDIR:-/tmp}/skillshare-panel.XXXXXX")';
 // The panel reads the folder's files with Herdr, not sh, so under Git for Windows' sh it gets

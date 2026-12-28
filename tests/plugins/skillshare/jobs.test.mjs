@@ -23,10 +23,8 @@ function fakeRunner(t, body, opts = {}) {
     let stdout = "", stderr = "";
     sh.stdout.on("data", (b) => { stdout += b; });
     sh.stderr.on("data", (b) => { stderr += b; });
-    sh.on("exit", (code) => {
-      try { process.kill(-sh.pid, "SIGKILL"); } catch { /* group already gone */ }
-      resolve({ code: code ?? 1, stdout, stderr });
-    });
+    sh.on("exit", () => { try { process.kill(-sh.pid, "SIGKILL"); } catch { /* group already gone */ } });
+    sh.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
   });
   const readText = (path) => { reads.push(path); return readFile(path, "utf8").catch(() => null); };
   return { runner: createRunner({ exec, readText, pollMs: 20, aliveEvery: 2, ...opts }), scripts, reads, root };
@@ -36,6 +34,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 test("a job resolves with skillshare's exit code and output", async (t) => {
   const { runner } = fakeRunner(t, 'echo "$@"; echo oops >&2; exit 3');
   assert.deepEqual(await runner.job(["update", "--all"], { sleep }), { code: 3, stdout: "update --all\n", stderr: "oops\n" });
+});
+
+test("the person's CDPATH neither moves nor adds to what skillshare prints", async (t) => {
+  const before = process.env.CDPATH;
+  process.env.CDPATH = "/usr";
+  t.after(() => { if (before === undefined) delete process.env.CDPATH; else process.env.CDPATH = before; });
+  const { runner } = fakeRunner(t, "pwd");
+  const here = process.cwd();
+  assert.equal((await runner.run(["status"], { cwd: "" })).stdout, `${here}\n`);
+  assert.equal((await runner.job(["list"], { sleep })).stdout, `${here}\n`);
 });
 
 test("a job that dies without an exit code reports that it stopped", async (t) => {
