@@ -972,6 +972,14 @@ async function main() {
   assert.ok(findById(hmTree1, "tendr-sftp-host-menu"), "anchored host dropdown renders");
   assert.ok(findById(hmTree1, "sftp-host-scroll"), "host dropdown uses scrollable container");
 
+  findById(hmTree1, "sftp-host-b").handlers.on_hover(true, cx);
+  findById(hmTree1, "tendr-sftp-host-menu").handlers.on_mouse_down_out(null, cx);
+  assert.equal(sftpMod.hostMenuOpen, true, "a press on its button leaves closing to the click");
+  findById(hmTree1, "sftp-host-b").handlers.on_click(null, cx);
+  assert.equal(sftpMod.hostMenuOpen, false);
+  findById(sftpMod.render(cx), "sftp-host-b").handlers.on_click(null, cx);
+  findById(sftpMod.render(cx), "sftp-host-b").handlers.on_hover(false, cx);
+
   // Drag mac-mini (index 2) onto judy (index 1) -> reorders saved prefs without closing
   findById(hmTree1, "sftp-pick-host-2").handlers["on_mouse_down:left"](null, cx);
   findById(hmTree1, "sftp-pick-host-1").handlers["on_mouse_up:left"](null, cx);

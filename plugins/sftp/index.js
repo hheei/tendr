@@ -806,6 +806,7 @@ function renderHostDropdown(view, t) {
 
   return floating(t, v_flex().id("tendr-sftp-host-menu").w(224).mt(4))
     .on_mouse_down_out((_e, context) => {
+      if (view.overHostButton) return; // a click there closes it; closed here already, it would open again
       closeHostDropdown(view);
       view.handle.focus();
       context.notify();
@@ -915,6 +916,7 @@ function renderHostDropdown(view, t) {
       }, { kind: "quiet", small: true, icon: hostIcon(t, p.host), color: t.foreground })
         .font_medium()
         .tooltip("Switch Host B")
+        .on_hover((hovered) => { view.overHostButton = hovered; })
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.dim)),
     ).when(view.hostMenuOpen, (el) => el.content(renderHostDropdown(view, t)));
 

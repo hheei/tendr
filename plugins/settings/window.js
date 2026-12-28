@@ -108,6 +108,7 @@ const parts = {
   dropdown(t, id, label, list, toggle) {
     const open = this.picking === id;
     const trigger = h_flex().id(`st-f-${id}`).role("button").max_w_full().h(26).gap(8).items_center().cursor_pointer()
+      .on_hover((hovered) => { this.overPicker = hovered ? id : null; })
       .on_click(toggle ?? ((_e, cx) => {
         this.picking = open ? null : id;
         cx.notify();
@@ -137,7 +138,9 @@ const parts = {
     };
     return this.dropdown(t, id, options.find(([value]) => value === current)?.[1] ?? "", () =>
       v_flex().id(`st-list-${id}`).p(4).rounded(10).border_1().border_color(t.border).bg(t.card).shadow_lg()
-        .on_mouse_down_out((_e, cx) => close(cx))
+        .on_mouse_down_out((_e, cx) => {
+          if (this.overPicker !== id) close(cx); // a click there closes it; closed here already, it would open again
+        })
         .children(options.map(([value, label]) => h_flex().id(`${id}-${label}`).role("button")
           .h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.rowHover))
           .on_click((_e, cx) => {
