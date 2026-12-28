@@ -17,7 +17,7 @@ export function isSelected(view, slot, name) {
   return view.selection.slot === slot && view.selection.names.has(name);
 }
 
-function select(view, slot, names, anchor = null, lead = anchor) {
+export function select(view, slot, names, anchor = null, lead = anchor) {
   view.selection = { slot: names.length ? slot : null, names: new Set(names), anchor, lead };
 }
 

@@ -1082,6 +1082,15 @@ async function main() {
     key("escape");
     key("escape");
 
+    key("left");
+    await settle();
+    assert.equal(sftpMod.panes.a.root, "/tmp", "left goes out of the folder");
+    assert.deepEqual(chosen(), ["after-cd"], "and chooses it");
+    sftpMod.panes.a.entries = [{ name: "after-cd", dir: true, size: 0 }];
+    key("right");
+    await settle();
+    assert.equal(sftpMod.panes.a.root, "/tmp/after-cd", "right goes back in");
+
     // Dragging into Host B copies.
     calls.length = 0;
     down("notes.txt");

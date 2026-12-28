@@ -15,7 +15,7 @@ import {
   archiveItem, discoverHosts, hostKey, listDirectory, orderHosts,
   pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
 } from "./ops.js";
-import { ROW, cancel, clearSelection, isSelected, move, press, release, selectAll, step, visibleEntries } from "./pointer.js";
+import { ROW, cancel, clearSelection, isSelected, move, press, release, select, selectAll, step, visibleEntries } from "./pointer.js";
 import { cancelCopy, followCopy, runCopy } from "./transfer.js";
 import { formatFileSize, lsColorForEntry } from "./icons.js";
 import { getTendrPrefs } from "../lib/prefs.js";
@@ -533,6 +533,11 @@ export function closeSftp(view) {
 
 function showEntries(view, p, entries) {
   p.entries = entries;
+  if (p.reveal) {
+    const row = visibleEntries(p).findIndex((e) => e.name === p.reveal);
+    if (row >= 0) p.scroll.scroll_to_item(row);
+    p.reveal = null;
+  }
   const nonHidden = entries.filter((e) => !e.name.startsWith(".")).length;
   view.dirCounts.set(`${hostKey(p.host)}:${p.root}`, { total: entries.length, nonHidden });
   if (p.slot === "b") setShared(SFTP_RIGHT_KEY, { host: p.host, root: p.root });
@@ -966,9 +971,14 @@ function pressKey(view, e, cx) {
   const { shift, platform, control } = e.modifiers, command = platform || control;
   const only = view.selection.names.size === 1 ? visibleEntries(p).find((entry) => isSelected(view, slot, entry.name)) : null;
   if (command && e.key === "a") selectAll(view, slot);
-  else if (command && e.key === "up") navigatePane(view, slot, parentPath(p.root), cx);
-  else if (command && e.key === "down") { if (only) openEntry(view, slot, only, cx); }
   else if (command) return;
+  else if (e.key === "right") { if (only?.dir) openEntry(view, slot, only, cx); }
+  else if (e.key === "left") {
+    if (p.root === "/") return;
+    p.reveal = baseName(p.root);
+    navigatePane(view, slot, parentPath(p.root), cx);
+    select(view, slot, [p.reveal], p.reveal); // the folder it came out of, so "right" goes back in
+  }
   else if (e.key === "up" || e.key === "down") {
     const row = step(view, slot, e.key === "up" ? -1 : 1, shift);
     if (row !== null) p.scroll.scroll_to_item(row);
