@@ -1,5 +1,5 @@
 # Tendr's own build: tests and packages for macOS (Apple Silicon) and Linux (x86-64).
-# A tag tendr-v<version> also publishes them as a GitHub release.
+# A tag tendr-v<version> publishes the packages its commit already got here; nothing is built again.
 # Herdr's ci.yml and release.yml stay as upstream has them and are turned off in this repo's settings.
 name: tendr
 
@@ -24,6 +24,7 @@ env:
 
 jobs:
   plugins:
+    if: github.ref_type != 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +38,7 @@ jobs:
       - run: sh tests/plugins/all.sh
 
   build:
+    if: github.ref_type != 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -126,21 +128,21 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [plugins, build]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Publish what this commit's own run built
         run: |
-          cd dist
+          run=$(gh run list --workflow tendr.yml --branch tendr --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "Push the commit to tendr and wait for its run to pass, then tag it." >&2; exit 1; }
+          gh run download "$run" --dir packages
+          mkdir dist && mv packages/*/tendr-*.tar.gz dist/ && cd dist
+          ls tendr-macos-aarch64.tar.gz tendr-linux-x86_64.tar.gz
           sha256sum tendr-*.tar.gz > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" tendr-*.tar.gz SHA256SUMS --verify-tag --title "Tendr ${GITHUB_REF_NAME#tendr-v}" \
             --notes "Built from Herdr's source with Tendr's changes. Not an official Herdr release."
