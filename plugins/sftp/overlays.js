@@ -27,14 +27,12 @@ export function saveHostPrefs(next) {
 
 export function showHiddenFor(slot) {
   const raw = /** @type {Record<string, boolean> | undefined} */ (shared(SHOW_HIDDEN_KEY));
-  return raw?.[slot] !== false;
+  return raw?.[slot] === true;
 }
 
 export function toggleShowHidden(slot) {
   const raw = /** @type {Record<string, boolean> | undefined} */ (shared(SHOW_HIDDEN_KEY));
-  const next = { a: raw?.a !== false, b: raw?.b !== false };
-  next[slot] = !next[slot];
-  setShared(SHOW_HIDDEN_KEY, next);
+  setShared(SHOW_HIDDEN_KEY, { ...raw, [slot]: !raw?.[slot] });
 }
 
 export function renderSftpDirMenu(p) {
@@ -60,6 +58,7 @@ export function renderSftpItemMenu(p) {
       item("open", p.dir ? "mods/files/folder.svg" : "mods/tendr/icons/eye.svg", "Open"),
       item("rename", "mods/tendr/icons/pencil.svg", "Rename"),
     ]),
+    item("copy", "mods/tendr/icons/copy.svg", "Copy across"),
     item("download", "mods/tendr/icons/download.svg", multi ? "Download all" : "Download"),
     ...(multi || !p.path ? [] : [
       menuLine(t),

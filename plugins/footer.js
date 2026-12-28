@@ -4,6 +4,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { keys, run, spaces, theme, window } from "herdr";
 import { shortPath, terminalFolder } from "./lib/folder.js";
+import { hostLabel } from "./lib/hosts.js";
 import { openPointerPopup } from "./lib/popup.js";
 import { TEXT, button } from "./lib/ui.js";
 
@@ -26,7 +27,7 @@ export function renderFooter() {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const space = spaces().find((s) => s.active);
   const machine = space?.machine ?? null;
-  const label = machine ?? "This computer";
+  const label = hostLabel(machine);
   const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(12).flex_none();
   const openMachines = () => openPointerPopup({
     mod: "sheet-side",

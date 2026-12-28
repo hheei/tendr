@@ -132,7 +132,7 @@ export function renderChatSessionOverlay(p) {
   const sessions = Array.isArray(p?.sessions) ? p.sessions : [];
   return menu(t, "chat-session-popup", [
     actionRow(t, p, "cs-follow", "mods/workspace-chrome/terminal.svg", "Follow focused terminal", () => dispatchChatAction("select-session", null),
-      { on: !p?.pinnedKey, note: p?.host ?? "local" }),
+      { on: !p?.pinnedKey, note: p?.host ?? "Local" }),
     ...(sessions.length ? [menuLine(t)] : []),
     ...sessions.map((s) => actionRow(t, p, `cs-pick-${s.key}`, "mods/tendr/icons/chat.svg", `${getAgentCapabilities(s.source).label} · ${s.title}`,
       () => dispatchChatAction("select-session", s.key), { on: p?.activeKey === s.key, note: s.paneId || (s.sessionId ? "" : "new") })),

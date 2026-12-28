@@ -6,15 +6,16 @@ import { v_flex } from "gpui-base";
 import {
   appHome, checking, exec, nextCommand, panes, readTextFile, run, setShared, shared, spaces, theme, window, writeTextFile,
 } from "herdr";
-import { hostIcon, openHostMenu } from "./host-icon.js";
+import { openHostMenu } from "./host-icon.js";
 import { shortPath } from "./lib/folder.js";
+import { HOST_OS_KEY, LOCAL_MACHINE_KEY, hostIcon } from "./lib/host-icons.js";
+import { hostLabel } from "./lib/hosts.js";
 import { openPointerPopup } from "./lib/popup.js";
 import { RADIUS, TEXT, dot, iconButton, row, statusMark } from "./lib/ui.js";
 // @ts-ignore build.rs puts defaults/mods/spaces/main.js here
 import HerdrSpaces from "./herdr-spaces.js";
 
 export const MACHINE_ORDER_KEY = "tendr.spaces.machineOrder";
-export const LOCAL_MACHINE_KEY = "__local__";
 
 /** Convert machine name (null for local) to stable persistence key. */
 export function machineKey(machine) {
@@ -186,12 +187,6 @@ function spaceColor(t, id) {
   return t[color] ?? color;
 }
 
-function osIcon(os) {
-  return os === "Darwin" || os === "macos" ? "mods/tendr/icons/apple.svg"
-    : os === "Linux" || os === "linux" ? "mods/tendr/icons/linux.svg"
-    : "mods/workspace-chrome/server.svg";
-}
-
 /** What runs in a tab, and its name: the one it was given, else what its agent is on, a shell's folder, or the program. */
 function tabInfo(tab) {
   const inside = panes().filter((p) => p.tab === tab.id);
@@ -216,7 +211,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     super.init(props, cx);
     this.drag = null; // { kind, from, over }
     this.hovered = null; // the machine under the pointer
-    this.os = {}; // machine -> what `uname -s` says there
+    this.asked = new Set(); // machines asked for their system
     if (checking()) return;
     syncTendrSpaceKeybindings();
     cx.spawn(async (context) => {
@@ -233,18 +228,15 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
   /** Herdr's asks git about every space here; this list shows none of it. */
   checkNew() {}
 
-  osOf(machine, connected, cx) {
-    if (!machine) return window()?.platform;
-    if (connected && !(machine in this.os)) {
-      this.os[machine] = null;
-      cx.spawn(async (context) => {
-        const result = await exec("uname", ["-s"], { on: machine, timeout: 5000 }).catch(() => null);
-        if (result?.code !== 0) return;
-        this.os[machine] = result.stdout.trim();
-        context.notify();
-      });
-    }
-    return this.os[machine];
+  /** Asks a computer once which system it runs; the answer is kept, for its icon. */
+  learnSystem(machine, connected, cx) {
+    if (!machine || !connected || this.asked.has(machine)) return;
+    this.asked.add(machine);
+    cx.spawn(async () => {
+      const result = await exec("uname", ["-s"], { on: machine, timeout: 5000 }).catch(() => null);
+      const known = /** @type {any} */ (shared(HOST_OS_KEY) ?? {}), os = result?.stdout?.trim();
+      if (result?.code === 0 && known[machine] !== os) setShared(HOST_OS_KEY, { ...known, [machine]: os });
+    });
   }
 
   /** Click, or drag onto another of the same `kind`. `index` is its place, for the side the line is drawn on. */
@@ -276,6 +268,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     const connected = !machine || info?.state === "connected";
     const rebuilt = this.rebuilt(info) || Boolean(this.reconnecting[machine]);
     const asks = rebuilt || info?.state === "needs_login";
+    this.learnSystem(machine, connected, cx);
     const line = row(t, `machine-${machine ?? "local"}`)
       .on_hover((hovered, context) => {
         if (hovered) this.hovered = key;
@@ -283,8 +276,8 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
         context.notify();
       })
       .on_mouse_down("right", (e) => openHostMenu(key, e))
-      .child(hostIcon(t, key, osIcon(this.osOf(machine, connected, cx))))
-      .child(div().flex_1().min_w(0).truncate().font_semibold().child(machine ?? "This computer"))
+      .child(hostIcon(t, machine))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(hostLabel(machine)))
       .when(connected && this.hovered === key, (el) => el.child(
         iconButton(t, `machine-add-${machine ?? "local"}`, "mods/workspace-chrome/plus.svg", "New space",
           () => run("space.new", { machine: machine ?? "" }), { size: 20 }),

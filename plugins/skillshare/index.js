@@ -488,9 +488,9 @@ export default class Skillshare extends View {
         await Promise.all(list.map(async (on) => {
           const key = on ?? "";
           const unavailable = on && machines().find((m) => m.name === on)?.layout === "unavailable";
-          if (!this.machines[key]) this.machines[key] = { on, label: on ?? "this computer", here: !on, checking: true };
+          if (!this.machines[key]) this.machines[key] = { on, label: on ?? "Local", here: !on, checking: true };
           if (unavailable) { this.machines[key] = { on, label: on, error: "Herdr can't reach this machine right now" }; cx.notify(); return; }
-          try { this.machines[key] = await loadMachine(io, on); } catch (e) { this.machines[key] = { on, label: on ?? "this computer", here: !on, error: String(e?.message ?? e) }; }
+          try { this.machines[key] = await loadMachine(io, on); } catch (e) { this.machines[key] = { on, label: on ?? "Local", here: !on, error: String(e?.message ?? e) }; }
           cx.notify();
         }));
         this.machinesAt = Date.now();
@@ -523,7 +523,7 @@ export default class Skillshare extends View {
     if (this.view === "machines" && !this.machinesAt && !this.machinesLoading) later(cx, (cx) => this.loadMachines(cx));
     this.receiver();
 
-    const hostLabel = ctx ? (ctx.on ?? this.machines?.[""]?.label ?? "this computer") : null;
+    const hostLabel = ctx ? (ctx.on ?? this.machines?.[""]?.label ?? "Local") : null;
     const closeWindow = (context) => {
       context?.stop_propagation?.();
       this.close();
@@ -1126,7 +1126,7 @@ export default class Skillshare extends View {
           .when(Boolean(m.error), (el) => el.child(dot(t.ansi1)))
           .when(attention, (el) => el.child(dot(t.blocked)))
           .child(div().min_w(0).truncate().text_size(TEXT.body).font_semibold().child(m.label))
-          .when(m.here, (el) => el.child(tag(t.muted, "this computer")))
+          .when(m.here, (el) => el.child(tag(t.muted, "Local")))
           .child(div().flex_1())
           .child(newer ? tag(t.muted, `v${m.version} · update`) : div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(m.checking ? "checking…" : m.version ? `v${m.version}` : "")))
         .when(Boolean(m.error), (el) => el.child(div().px(12).py(10).child(note(t, m.error, t.ansi1))))
@@ -1449,7 +1449,7 @@ export default class Skillshare extends View {
         : { enable: "The next sync sends it to your targets again.", disable: "Keeps it in the source; the next sync removes it from your targets." };
       const go = () => { request({ op: hook ? "hook" : "toggle", on: p.on, project: p.project, item: it, action: p.action }); close(); };
       return dialogFrame(t, "hook", this.handle, `${label} “${it.label}”?`,
-        [note(t, `${it.scope} · ${p.on ?? "local"}`), note(t, wording[p.action], t.foreground)],
+        [note(t, `${it.scope} · ${p.on ?? "Local"}`), note(t, wording[p.action], t.foreground)],
         [button(t, "cancel", "Cancel", close), button(t, "go", label, go, { color: p.action === "remove" ? t.ansi1 : undefined })], close, null);
     }
     if (p.role === "uninstall") {
@@ -1503,7 +1503,7 @@ export default class Skillshare extends View {
         [h_flex().flex_none().gap(8).child(tile(String(dirty), "uncommitted", dirty > 0)).child(tile(`↑${ahead}`, "to push", false)).child(tile(`↓${behind}`, "to pull", behind > 0)),
           dirty && behind ? warnBox(t, "Pull is blocked while there are uncommitted changes. Commit them first, or use Sync both ways.") : null,
           ahead && behind ? warnBox(t, `${ahead} local and ${behind} remote commits need merging. Pull keeps both histories, then you can push the result.`) : null,
-          sectionLabel(t, `CHANGES ON THIS COMPUTER · ${dirty}`),
+          sectionLabel(t, `LOCAL CHANGES · ${dirty}`),
           dirty ? monoBox(t, "files", files, true) : note(t, "No uncommitted changes."),
           dirty ? v_flex().flex_none().gap(6).child(sectionLabel(t, "COMMIT MESSAGE"))
             .child(field(t, "commit-message", this.msg)) : null,
@@ -1547,7 +1547,7 @@ export default class Skillshare extends View {
         };
         return v_flex().flex_none().gap(8)
           .child(div().font_family(mono()).font_semibold().text_size(TEXT.small).child(f))
-          .child(h_flex().gap(8).items_start().child(side("local", "This computer", d?.local)).child(side("remote", "Remote", d?.remote)));
+          .child(h_flex().gap(8).items_start().child(side("local", "Local", d?.local)).child(side("remote", "Remote", d?.remote)));
       });
       return dialogFrame(t, "conflict", this.handle, "Resolve pull conflicts",
         [warnBox(t, "Pick the whole-file version to keep for each conflict. Other files merge normally and both histories are kept. Nothing changes until you apply."),

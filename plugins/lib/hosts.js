@@ -142,5 +142,5 @@ export function bringFile(host, filePath, dest, limit) {
 }
 
 export function hostLabel(host) {
-  return host ?? "local";
+  return host ?? "Local";
 }

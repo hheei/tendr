@@ -339,7 +339,7 @@ const View = class { constructor(props) { this.init(props, newViewCx); } };
 ${stripImportsExports(path.join(root, `defaults/mods/${name.toLowerCase()}/main.js`))}
 return ${name}; })();\n`).join("");
 
-vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, resolveEntryIcon, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, buildPromptOutline, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 // Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
@@ -562,7 +562,7 @@ async function main() {
   sidebarMod.spaces.machines = [{ name: "judy", state: "connected" }, { name: "sccpu", state: "needs_login" }];
   const spacesTree = findById(sidebarMod.render(cx), "tendr-spaces");
   assert.deepEqual(Array.from(collectText(spacesTree)),
-    ["judy", "pkuepe", "Fix the relaxation", "build", "~/work", "This computer", "Downloads", "ileqm", "00_zero_field", "sccpu"]);
+    ["judy", "pkuepe", "Fix the relaxation", "build", "~/work", "Local", "Downloads", "ileqm", "00_zero_field", "sccpu"]);
   findById(spacesTree, "space-tab-j2").handlers.on_click(null, cx);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["run", "tab.select", { id: "j2" }]);
   sidebarMod.spaces.machines = [];
@@ -737,7 +737,7 @@ async function main() {
     [{ label: "/", path: "/" }, { label: "home", path: "/home" }, { label: "chlo", path: "/home/chlo" }]
   );
   assert.equal(box.sftpOps.parentPath("/home/chlo/src"), "/home/chlo");
-  // 4b. Symbols file/folder icons, Yazi size formatting, and LIST_SCRIPT size parser
+  // 4b. Yazi size formatting, and LIST_SCRIPT size parser
   assert.equal(box.sftpOps.formatFileSize(0), "0 B");
   assert.equal(box.sftpOps.formatFileSize(512), "512 B");
   assert.equal(box.sftpOps.formatFileSize(1024), "1 K");
@@ -745,21 +745,6 @@ async function main() {
   assert.equal(box.sftpOps.formatFileSize(131072), "128 K");
   assert.equal(box.sftpOps.formatFileSize(1887436), "1.8 M");
   assert.equal(box.sftpOps.formatFileSize(null), "");
-  assert.equal(box.sftpOps.resolveEntryIcon({ name: "src", dir: true }), "mods/tendr/icons/symbols/folders/folder-blue-code.svg");
-  assert.equal(box.sftpOps.resolveEntryIcon({ name: "random-dir", dir: true }), "mods/tendr/icons/symbols/folders/folder.svg");
-  assert.equal(box.sftpOps.resolveEntryIcon({ name: "README.md", dir: false }), "mods/tendr/icons/symbols/files/readme.svg");
-  assert.equal(box.sftpOps.resolveEntryIcon({ name: "backup.tar.gz", dir: false }), "mods/tendr/icons/symbols/files/compressed.svg");
-  assert.equal(box.sftpOps.resolveEntryIcon({ name: "main.rs", dir: false }), "mods/tendr/icons/symbols/files/rust.svg");
-  assert.equal(box.sftpOps.resolveEntryIcon({ name: "mystery", dir: false }), "mods/tendr/icons/symbols/files/document.svg");
-  // Verify every Symbols SVG referenced in sftp/icons.js actually exists on disk
-  const iconsSrc = fs.readFileSync(path.join(modDir, "sftp/icons.js"), "utf8");
-  for (const m of iconsSrc.matchAll(/:\s*"(folder-[a-z-]+|folder)"/g)) {
-    assert.ok(fs.existsSync(path.join(modDir, "icons/symbols/folders", `${m[1]}.svg`)), `missing folder icon ${m[1]}.svg`);
-  }
-  const fileMapsSection = iconsSrc.slice(iconsSrc.indexOf("const FILE_NAMES"), iconsSrc.indexOf("export function resolveEntryIcon"));
-  for (const m of fileMapsSection.matchAll(/:\s*"([a-z0-9-]+)"/g)) {
-    assert.ok(fs.existsSync(path.join(modDir, "icons/symbols/files", `${m[1]}.svg`)), `missing file icon ${m[1]}.svg`);
-  }
   const parsedList = box.sftpOps.parseListOutput("d\x00docs\x00x\x00run.sh\x00or\x00broken-link\x00lf\x00link.md\x00f\x00a.md\x00S\x002048\n128\n512\n");
   assert.deepEqual(
     JSON.parse(JSON.stringify(parsedList)),
@@ -795,25 +780,15 @@ async function main() {
   assert.ok(findById(sftpTree1, "sftp-pane-a"), "Host A pane renders");
   assert.ok(findById(sftpTree1, "sftp-pane-b"), "Host B starts open side-by-side by default");
   assert.equal(findById(sftpTree1, "sftp-floating-bar"), null, "Floating transfer pill stays hidden when idle");
-  // Symbols icons + Yazi right-side size linemode (no redundant dir/file/txt labels)
+  // The icons of the Files tab + Yazi right-side size linemode (no redundant dir/file/txt labels)
   const localNotesRow = findById(sftpTree1, "sftp-b-notes.txt");
   const localDocsRow = findById(sftpTree1, "sftp-b-docs");
-  assert.equal(findById(sftpTree1, "sftp-item-b-notes.txt").kids[0].src, "mods/tendr/icons/symbols/files/text.svg", "file row uses Symbols SVG icon");
-  assert.equal(findById(sftpTree1, "sftp-item-b-docs").kids[0].src, "mods/tendr/icons/symbols/folders/folder-documents.svg", "semantic folder row uses Symbols folder icon");
+  assert.equal(findById(sftpTree1, "sftp-item-b-notes.txt").kids[0].icon, "mods/files/file.svg");
+  assert.equal(findById(sftpTree1, "sftp-item-b-docs").kids[0].icon, "mods/files/folder.svg");
   assert.ok(collectText(localNotesRow).includes("4.2 K"), "file row displays Yazi-style compact size");
   assert.ok(!collectText(localDocsRow).includes("dir"), "folder row drops redundant dir label");
   assert.ok(!collectText(localNotesRow).includes("txt\0"), "file row drops redundant ext tag");
   // Selecting an item reveals the floating contextual transfer capsule
-  sftpMod.selection = { slot: "a", names: new Set(["notes.txt"]), anchor: "notes.txt" };
-  const selTree = sftpMod.render(cx);
-  assert.ok(findById(selTree, "sftp-floating-bar"), "Floating transfer pill appears on selection");
-  assert.ok(findById(selTree, "sftp-transfer-btn"), "Transfer button renders inside floating pill");
-  const [label, arrowRight] = findById(selTree, "sftp-transfer-btn").kids;
-  assert.deepEqual([label, arrowRight.icon], ["Copy to local", "mods/tendr/icons/arrow-right.svg"], "arrow on the side the files go to");
-  sftpMod.selection = { slot: "b", names: new Set(["notes.txt"]), anchor: "notes.txt" };
-  assert.equal(findById(sftpMod.render(cx), "sftp-transfer-btn").kids[0].icon, "mods/tendr/icons/arrow-left.svg");
-  findById(selTree, "sftp-clear-sel").handlers.on_click(null, cx);
-  assert.equal(findById(sftpMod.render(cx), "sftp-floating-bar"), null, "Clear button hides floating pill");
   assert.equal(findById(sftpTree1, "sftp-expand-b"), null, "no bottom placeholder in dual-pane mode");
   assert.equal(findById(sftpTree1, "sftp-toggle-b"), null, "Single pane toggle button is removed (always dual-pane)");
   assert.equal(findById(sftpTree1, "sftp-refresh").tip, "Refresh", "Refresh button has tooltip");
@@ -880,6 +855,7 @@ async function main() {
   await drain();
   assert.equal(sftpMod.panes.a.root, "/home/chlo", "Home shortcut jumps to host home");
 
+  preferences["tendr.sftp.show-hidden"] = { a: true };
   // macOS-style multi-select on full row: plain click, Cmd+click toggle, Shift+click range from anchor
   findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ click_count: 1 }, cx);
   assert.deepEqual([...sftpMod.selection.names], ["docs"]);
@@ -896,15 +872,16 @@ async function main() {
 
   // Right-click on trailing space opens dir menu (Show/Hide dotfiles); right-click on item core opens item menu regardless of focus
   calls.length = 0;
-  assert.ok(findById(sftpMod.render(cx), "sftp-a-.env"), "dotfiles shown initially");
+  delete preferences["tendr.sftp.show-hidden"];
+  assert.equal(findById(sftpMod.render(cx), "sftp-a-.env"), null, "dotfiles hidden initially");
   findById(sftpMod.render(cx), "sftp-space-a-notes.txt").handlers["on_mouse_down:right"](null, cx);
   const dirOverlay = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "sftp-dir-menu");
   assert.ok(dirOverlay, "right-clicking space after name opens sftp-dir-menu");
-  state.props = { view: "sftp-dir-menu", slot: "a", showHidden: true, overlay: "overlay-dir" };
+  state.props = { view: "sftp-dir-menu", slot: "a", showHidden: false, overlay: "overlay-dir" };
   findById(sftpMod.render(cx), "sftp-toggle-dotfiles").handlers.on_click(null, cx);
   state.props = { view: "sftp" };
-  assert.equal(findById(sftpMod.render(cx), "sftp-a-.env"), null, "Hide dotfiles filters dot entries");
-  assert.equal(preferences["tendr.sftp.show-hidden"].a, false, "Hide dotfiles persisted in shared()");
+  assert.ok(findById(sftpMod.render(cx), "sftp-a-.env"), "Show dotfiles shows them");
+  assert.deepEqual(plain(preferences["tendr.sftp.show-hidden"]), { a: true }, "kept for that side only");
 
   // Right-click on trailing space opens dir menu (Show/Hide dotfiles) at cursor; right-click on item core opens item menu at cursor regardless of focus
   calls.length = 0;
@@ -1022,6 +999,9 @@ async function main() {
   assert.equal(sftpMod.panes.b.host, "mac-mini", "Host B switched cleanly");
   assert.equal(sftpMod.panes.b.root, "/Users/me", "switched Host B resolved remote HOME");
   assert.equal(sftpMod.panes.b.loading, false, "loading finished cleanly");
+  const reopened = new box.Tendr();
+  reopened.init({ view: "sftp" }, cx);
+  assert.deepEqual([reopened.panes.b.host, reopened.panes.b.root], ["mac-mini", "/Users/me"], "Host B opens where it was last");
 
   // Rename is triggered via right-click item menu -> Rename
   calls.length = 0;
@@ -1057,7 +1037,7 @@ async function main() {
     [{ host: "judy", dir: "/tmp/after-cd" }, ["notes.txt"], { host: "mac-mini", dir: "/Users/me" }]);
   Object.assign(job, { state: "copying", done: 512, total: 1024, route: "relay", work: { dir: "/tmp/job" } });
   changed();
-  assert.match(barText(), /^Copying notes\.txt to mac-mini \| 512 B of 1 K · through this computer$/);
+  assert.match(barText(), /^Copying notes\.txt to mac-mini \| 512 B of 1 K · via Local$/);
   assert.ok(findById(sftpMod.render(cx), "sftp-copy-progress"), "progress bar while copying");
   assert.equal(preferences["tendr.sftpCopy"].work.dir, "/tmp/job", "the running copy is remembered for the next panel");
   findById(sftpMod.render(cx), "sftp-drop-b").handlers.on_drop({ paths: ["/tmp/x"] }, cx);
@@ -1088,6 +1068,17 @@ async function main() {
   copies[2].resolve("cancelled");
   await settle();
   assert.equal(findById(sftpMod.render(cx), "sftp-copy-status"), null, "the bar goes away after cancelling");
+
+  // Copy across in the menu does what a drag does.
+  preferences["tendr.sftp.item-action"] = { slot: "b", name: "a.txt", names: ["a.txt", "b.txt"], action: "copy", seq: Date.now() };
+  safeRender(sftpMod);
+  await cx.sleep(0);
+  await settle();
+  const across = copies.pop();
+  assert.deepEqual(plain([across.job.src, across.job.names, across.job.dst]),
+    [{ host: "mac-mini", dir: "/Users/me" }, ["a.txt", "b.txt"], { host: "judy", dir: "/tmp/after-cd" }]);
+  across.resolve("done");
+  await settle();
 
   // Files dropped from the system: one copy per folder they come from, one after the other.
   findById(sftpMod.render(cx), "sftp-drop-a").handlers.on_drop({ paths: ["/tmp/one.txt", "/tmp/two.txt", "/srv/three.txt"] }, cx);
@@ -2277,7 +2268,7 @@ async function main() {
   await chatApi.closeChat(demoCheck);
 
   // 7. Owned SVG assets have explicit dimensions and currentColor
-  for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "arrow-right", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "layout", "plugin-settings", "home", "pencil", "trash"]) {
+  for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "layout", "plugin-settings", "home", "pencil", "trash"]) {
     const file = path.join(modDir, "icons", `${name}.svg`);
     const svg = fs.readFileSync(file, "utf8");
     assert.match(svg, /width="\d+"/);

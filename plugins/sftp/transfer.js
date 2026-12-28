@@ -78,7 +78,7 @@ const onHost = (host, script, args) => host
 const fromRemote = (t, script, args) =>
   `ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -p ${t.port} -l ${shQuote(t.user)} -- ${shQuote(t.hostname)} ${shQuote(inner(script, args))}`;
 
-const sideName = (side) => side.host ?? "this computer";
+const sideName = (side) => side.host ?? "Local";
 
 async function runOn(side, script, args, timeout = LONG) {
   const r = await runHostShell(side.host, script, "sftp-copy", args, { timeout });

@@ -10,7 +10,7 @@ export const TENDR_PREFS_KEY = "tendr.prefs";
  *   unfocusedHeaderTint: boolean,
  *   showBranch: boolean,
  *   sftpFollowTerminal: boolean,
- *   sftpLsColors: boolean,
+ *   sftpColorNames: boolean,
  *   sftpDirCounts: boolean,
  *   structureStyle: "sticks" | "spheres",
  * }} TendrPrefs
@@ -22,7 +22,7 @@ export const DEFAULT_TENDR_PREFS = {
   unfocusedHeaderTint: true,
   showBranch: true,
   sftpFollowTerminal: true,
-  sftpLsColors: true,
+  sftpColorNames: false,
   sftpDirCounts: true,
   structureStyle: "spheres",
 };
@@ -40,9 +40,9 @@ export function normalizeTendrPrefs(raw) {
     sftpFollowTerminal: typeof raw?.sftpFollowTerminal === "boolean"
       ? raw.sftpFollowTerminal
       : DEFAULT_TENDR_PREFS.sftpFollowTerminal,
-    sftpLsColors: typeof raw?.sftpLsColors === "boolean"
-      ? raw.sftpLsColors
-      : DEFAULT_TENDR_PREFS.sftpLsColors,
+    sftpColorNames: typeof raw?.sftpColorNames === "boolean"
+      ? raw.sftpColorNames
+      : DEFAULT_TENDR_PREFS.sftpColorNames,
     sftpDirCounts: typeof raw?.sftpDirCounts === "boolean"
       ? raw.sftpDirCounts
       : DEFAULT_TENDR_PREFS.sftpDirCounts,

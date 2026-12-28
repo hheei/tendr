@@ -133,7 +133,7 @@ export async function loadMachine(io, on) {
   const st = parseJSON(status.stdout), d = parseJSON(doctor.stdout), df = parseJSON(diff.stdout);
   const git = st?.source?.path ? parseGitStatus(ran(await io.sh(GIT_STATUS, [st.source.path], on)).stdout) : null;
   return {
-    on, label: on ?? (host.stdout.trim() || "this computer"), here: !on, missing,
+    on, label: on ?? (host.stdout.trim() || "Local"), here: !on, missing,
     version: d?.version?.current ?? st?.version ?? null, latest: d?.version?.latest ?? null, update: Boolean(d?.version?.update_available),
     doctor: d?.summary ?? null, targets: (st?.targets ?? []).filter((x) => x.skills_enabled !== false).length,
     drift: driftFrom(df).size, pending: targetDrift(df).filter((x) => x.n), git,

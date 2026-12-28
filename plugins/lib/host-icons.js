@@ -1,5 +1,32 @@
 // @ts-check
-// What the icon picker offers, each with the words it is found by.
+// The icon of a computer, and what its picker (host-icon.js) offers, each with the words it is found by.
+import { div, image, svg } from "gpui-kit";
+import { shared, window } from "herdr";
+import { RADIUS, TEXT } from "./ui.js";
+
+/** What stands for this computer where computers are kept by name. */
+export const LOCAL_MACHINE_KEY = "__local__";
+/** { [machine key]: { kind?: "icon" | "emoji" | "image", value?, color? } } */
+export const HOST_ICON_KEY = "tendr.hostIcons";
+/** { [machine]: what `uname -s` says there } */
+export const HOST_OS_KEY = "tendr.hostSystems";
+
+export const chosenIcon = (key) => /** @type {any} */ (shared(HOST_ICON_KEY))?.[key] ?? {};
+
+function systemIcon(host) {
+  const os = host ? /** @type {any} */ (shared(HOST_OS_KEY))?.[host] : window()?.platform;
+  return os === "Darwin" || os === "macos" ? "mods/tendr/icons/apple.svg"
+    : os === "Linux" || os === "linux" ? "mods/tendr/icons/linux.svg"
+    : "mods/workspace-chrome/server.svg";
+}
+
+/** The icon picked for a computer, else its system's. @param {any} t @param {string | null} host */
+export function hostIcon(t, host) {
+  const { kind, value, color } = chosenIcon(host ?? LOCAL_MACHINE_KEY);
+  if (kind === "emoji") return div().w(15).flex_none().flex().justify_center().text_size(TEXT.body).child(value);
+  if (kind === "image") return image(value).size(15).flex_none().rounded(RADIUS.mark);
+  return svg(kind === "icon" ? `mods/tendr/icons/host/${value}.svg` : systemIcon(host)).size(15).flex_none().text_color(color ?? t.foreground);
+}
 
 /** Lucide icons (license in defaults/icons), as icons/host/<name>.svg. */
 export const HOST_ICONS = [

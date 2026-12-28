@@ -210,7 +210,7 @@ export const pages = {
       ]),
       this.group(t, "SFTP", [
         this.pref(t, "sftpFollowTerminal", "Follow focused terminal", "Host A goes to its folder"),
-        this.pref(t, "sftpLsColors", "Color file names"),
+        this.pref(t, "sftpColorNames", "Color file names"),
         this.pref(t, "sftpDirCounts", "Visited folder counts"),
       ]),
     );

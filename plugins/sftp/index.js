@@ -1,13 +1,14 @@
 // @ts-check
 // Dual-host SFTP file browser panel. Copies run in transfer.js.
 // Host A is fixed to the active Space's host (clicking its badge toggles following focused terminal cwd).
-// Host B defaults to local and can switch to any known SSH host.
-import { div, image, svg } from "gpui-kit";
+// Host B can switch to any known SSH host, and opens where it was last.
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Popup, Scrollbar } from "gpui-base";
 import {
   spaces, panes, focused, theme, closeOverlay, shared, setShared, props, notify, pickFolder, home,
 } from "herdr";
 import { hasOvitoRow } from "../lib/launcher.js";
+import { hostIcon } from "../lib/host-icons.js";
 import { baseName, hostLabel, joinPath, normalizePath, parentPath } from "../lib/hosts.js";
 import { openPreviewDialog } from "../preview/dialog.js";
 import {
@@ -15,7 +16,7 @@ import {
   pathBreadcrumbs, renameItem, reorderHostKeys, resolveHostHome, resolveHostPath,
 } from "./ops.js";
 import { cancelCopy, followCopy, runCopy } from "./transfer.js";
-import { formatFileSize, lsColorForEntry, resolveEntryIcon } from "./icons.js";
+import { formatFileSize, lsColorForEntry } from "./icons.js";
 import { getTendrPrefs } from "../lib/prefs.js";
 import {
   ITEM_ACTION_KEY,
@@ -23,7 +24,7 @@ import {
 } from "./overlays.js";
 import { openPointerPopup } from "../lib/popup.js";
 import {
-  CLEAR, RADIUS, TEXT, button, dot, field, floating, iconButton, menuHeight, menuRow, row, stop, tint, windowBar, windowFrame,
+  CLEAR, RADIUS, TEXT, button, dot, field, floating, iconButton, menuHeight, menuRow, row, stop, tint, windowFrame,
 } from "../lib/ui.js";
 
 const DRAG_DELAY_MS = 180;
@@ -31,6 +32,8 @@ const MAX_HISTORY = 30;
 export const SFTP_OVERLAY_KEY = "tendr.sftpOverlay";
 // The running copy, so that a panel opened again finds it: { src, dst, names, kept, work }.
 const SFTP_COPY_KEY = "tendr.sftpCopy";
+// Where Host B was last: { host, root }.
+const SFTP_RIGHT_KEY = "tendr.sftpRight";
 
 function activeSpaceLocation() {
   const space = spaces().find((s) => s.active);
@@ -146,9 +149,10 @@ export function initSftp(view, cx) {
   view.overlayId = overlayId;
   if (overlayId) setShared(SFTP_OVERLAY_KEY, overlayId);
   view.handle = cx.focus_handle();
+  const last = /** @type {{ host: string | null, root: string } | null} */ (shared(SFTP_RIGHT_KEY));
   view.panes = {
     a: makePaneState("a", loc.host, loc.cwd),
-    b: makePaneState("b", null, home()),
+    b: makePaneState("b", last?.host ?? null, last?.root ?? home()),
   };
   view.hosts = [null];
   view.hostMenuOpen = false;
@@ -296,8 +300,7 @@ function switchPaneHost(view, slot, nextHost, cx, { notifyNow = true } = {}) {
       p.root = nextRoot;
       const entries = await listDirectory(nextHost, nextRoot);
       if (p.seq !== seq) return;
-      p.entries = entries;
-      recordDirCount(view, nextHost, nextRoot, entries);
+      showEntries(view, p, entries);
       p.error = null;
     } catch (err) {
       if (p.seq === seq) p.error = String(err);
@@ -321,8 +324,7 @@ function refreshPane(view, slot, cx, { notifyNow = true } = {}) {
     try {
       const entries = await listDirectory(p.host, p.root);
       if (p.seq !== seq) return;
-      p.entries = entries;
-      recordDirCount(view, p.host, p.root, entries);
+      showEntries(view, p, entries);
       p.error = null;
     } catch (err) {
       if (p.seq === seq) p.error = String(err);
@@ -434,31 +436,13 @@ function copyStatus(job) {
     [
       job.total ? `${formatFileSize(job.done)} of ${formatFileSize(job.total)}` : "",
       job.speed ? `${formatFileSize(Math.round(job.speed))}/s` : "",
-      job.route === "relay" ? "through this computer" : "",
+      job.route === "relay" ? "via Local" : "",
     ].filter(Boolean).join(" · "),
   ];
 }
 
 const CLOSE = "mods/pane/close.svg";
 const tendrIcon = (name) => `mods/tendr/icons/${name}.svg`;
-
-function renderSelectionBar(view, t, bar) {
-  const from = view.selection.slot;
-  const to = from === "a" ? "b" : "a";
-  const dst = view.panes[to];
-  // The arrow is on the side the files go to.
-  const left = to === "a", arrow = tendrIcon(`arrow-${left ? "left" : "right"}`);
-  const copy = button(t, "sftp-transfer-btn", `Copy to ${hostLabel(dst.host)}`, (context) => {
-    const src = view.panes[from];
-    const paths = Array.from(view.selection.names).map((n) => joinPath(src.root, n));
-    clearSelection(view, from);
-    runTransfer(view, src.host, paths, dst.host, dst.root, to, context);
-  }, { kind: "primary", icon: left ? arrow : null }).children(left ? [] : [svg(arrow).size(14).flex_none()]);
-  return bar
-    .child(iconButton(t, "sftp-clear-sel", CLOSE, "Clear selection", (context) => { clearSelection(view); context.notify(); }))
-    .child(div().flex_none().pr(6).text_color(t.muted).child(`${view.selection.names.size} selected`))
-    .child(copy);
-}
 
 function renderCopyBar(view, t, bar) {
   const job = view.copy;
@@ -483,13 +467,13 @@ function renderCopyBar(view, t, bar) {
       .child(button(t, "sftp-copy-cancel", "Cancel", (context) => stopCopy(view, context))));
 }
 
-/** The bar over both panes: the running copy, or what can be done with the selection. */
+/** The running copy, over both panes. */
 function renderActionBar(view, t) {
   const bar = floating(t, h_flex().id("sftp-floating-bar").max_w_full().h(38).px(4).gap(4).items_center().text_size(TEXT.small));
   return div()
     .absolute().bottom(12).left_0().right_0().px(14)
     .flex().justify_center()
-    .child(view.copy ? renderCopyBar(view, t, bar) : renderSelectionBar(view, t, bar));
+    .child(renderCopyBar(view, t, bar));
 }
 
 function downloadItems(view, slot, absPaths, cx) {
@@ -533,7 +517,7 @@ function openItemMenu(view, slot, entry, event) {
   const names = multi ? [...view.selection.names] : [entry.name];
   openPointerPopup({
     mod: "tendr",
-    width: 192, height: multi ? menuHeight(2, 1) : menuHeight(hasOvitoRow({ path: entry.name, isDir: entry.dir }) ? 6 : 5, 2),
+    width: 192, height: multi ? menuHeight(3, 1) : menuHeight(hasOvitoRow({ path: entry.name, isDir: entry.dir }) ? 7 : 6, 2),
     props: {
       view: "sftp-item-menu",
       slot,
@@ -561,6 +545,13 @@ function syncItemAction(view, cx) {
     view.renaming = { slot, name: entry.name };
     view.renameInput.set_value(entry.name);
     view.renameInput.focus();
+  } else if (act.action === "copy") {
+    const to = slot === "a" ? "b" : "a", dst = view.panes[to];
+    const paths = names.map((n) => joinPath(p.root, n));
+    cx.spawn(async (context) => {
+      await context.sleep(0); // this is called while drawing, when a view must not ask to be drawn again
+      runTransfer(view, p.host, paths, dst.host, dst.root, to, context);
+    });
   } else if (act.action === "download") {
     downloadItems(view, slot, names.map((n) => joinPath(p.root, n)), cx);
   } else if (act.action === "archive") {
@@ -608,9 +599,11 @@ export function closeSftp(view) {
   }
 }
 
-function recordDirCount(view, host, dirPath, entries) {
+function showEntries(view, p, entries) {
+  p.entries = entries;
   const nonHidden = entries.filter((e) => !e.name.startsWith(".")).length;
-  view.dirCounts.set(`${hostKey(host)}:${dirPath}`, { total: entries.length, nonHidden });
+  view.dirCounts.set(`${hostKey(p.host)}:${p.root}`, { total: entries.length, nonHidden });
+  if (p.slot === "b") setShared(SFTP_RIGHT_KEY, { host: p.host, root: p.root });
 }
 
 function yaziLinemode(view, slot, entry, prefs) {
@@ -667,8 +660,8 @@ function renderRows(view, slot, t) {
           context.stop_propagation();
           openItemMenu(view, slot, entry, e);
         })
-        .child(image(resolveEntryIcon(entry)).size(15).flex_none())
-        .child(div().min_w(0).truncate().text_color(isDraggingSelf ? t.accent : prefs.sftpLsColors ? lsColorForEntry(entry, t) : t.foreground).child(entry.name))
+        .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
+        .child(div().min_w(0).truncate().text_color(isDraggingSelf ? t.accent : prefs.sftpColorNames ? lsColorForEntry(entry, t) : t.foreground).child(entry.name))
         .when(isDraggingSelf, (el) => el.child(div().text_size(TEXT.tiny).text_color(t.accent)
           .child(view.drag.names.length > 1 ? `↗${view.drag.names.length}` : "↗")));
 
@@ -813,7 +806,8 @@ function closeHostDropdown(view) {
   view.hoveredHost = null;
 }
 
-function renderHostPane(view, slot, t) {
+/** One side; `actions` are at the end of its header. */
+function renderHostPane(view, slot, t, actions = []) {
   const p = view.panes[slot];
   const scrollId = `sftp-tree-${slot}`;
   const isDropPane = Boolean(view.drag && view.drag.from !== slot && view.dropTarget?.slot === slot);
@@ -952,7 +946,7 @@ function renderHostDropdown(view, t) {
               view.handle.focus();
               switchPaneHost(view, "b", host ?? null, context);
             })
-            .child(svg(`mods/workspace-chrome/${host ? "server" : "monitor"}.svg`).size(14).flex_none().text_color(t.muted))
+            .child(hostIcon(t, host))
             .child(div().flex_1().min_w(0).truncate().child(hostLabel(host)))
             .when(active && !isHovered, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(t.accent)))
             .when(host !== null && isHovered && !view.pressedHost, (el) => el.child(
@@ -977,13 +971,12 @@ function renderHostDropdown(view, t) {
 
   // Host A follows the active Space's host (follow-cwd toggle lives in Tendr Settings); Host B opens anchored host dropdown.
   const followTerminal = getTendrPrefs().sftpFollowTerminal;
-  const hostIcon = `mods/workspace-chrome/${p.host ? "server" : "monitor"}.svg`;
   const hostBadge = slot === "a"
     ? h_flex().id("sftp-host-a").h(24).px(8).gap(6).flex_none().items_center().text_size(TEXT.small).font_medium()
       .tooltip(followTerminal
         ? "Following focused terminal cwd · Configure in Tendr Settings"
         : "Not following terminal cwd · Configure in Tendr Settings")
-      .child(svg(hostIcon).size(12).flex_none().text_color(followTerminal ? t.accent : t.dim))
+      .child(hostIcon(t, p.host))
       .child(hostLabel(p.host))
     : Popup.new(
       "sftp-host-b-popup",
@@ -998,18 +991,18 @@ function renderHostDropdown(view, t) {
           if (view.hosts.length > 6) view.hostFilterInput.focus();
         }
         context.notify();
-      }, { small: true, icon: hostIcon })
+      }, { kind: "quiet", small: true, icon: hostIcon(t, p.host), color: t.foreground })
+        .font_medium()
         .tooltip("Switch Host B")
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.dim)),
     ).when(view.hostMenuOpen, (el) => el.content(renderHostDropdown(view, t)));
 
   const paneHeader = h_flex()
     .id(`sftp-pane-header-${slot}`)
-    .h(36).flex_none().px(8).gap(6).items_center()
-    .border_b(1).border_color(t.border)
-    .on_mouse_down("left", stop)
+    .h(40).flex_none().px(8).gap(6).items_center()
     .child(hostBadge)
-    .child(pathBox);
+    .child(pathBox)
+    .children(actions);
 
   const body = div()
     .id(`sftp-drop-${slot}`)
@@ -1041,7 +1034,7 @@ function renderHostDropdown(view, t) {
       if (!e?.paths?.length) return;
       runTransfer(view, null, e.paths, p.host, p.root, slot, context);
     })
-    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().px(6).pt(6).pb(view.selection.names.size > 0 || view.copy ? 56 : 10)
+    .child(v_flex().id(scrollId).absolute().inset_0().overflow_y_scroll().px(6).pb(view.copy ? 56 : 10)
       .children(renderRows(view, slot, t))
       .when(Boolean(p.error) || !shownEntries.length, (el) =>
         el.child(div().p(8).text_size(TEXT.small).text_color(t.dim)
@@ -1062,7 +1055,17 @@ export function renderSftp(view, cx) {
   const overlayId = /** @type {any} */ (props())?.overlay ?? view.overlayId ?? null;
   if (overlayId) view.overlayId = overlayId;
 
-  const showActionBar = Boolean(view.copy) || view.selection.names.size > 0;
+  const actions = [
+    iconButton(t, "sftp-refresh", tendrIcon("refresh"), "Refresh", (context) => {
+      loadHosts(view, context);
+      refreshPane(view, "a", context);
+      refreshPane(view, "b", context);
+    }, { size: 24 }),
+    ...(overlayId ? [iconButton(t, "sftp-close", CLOSE, "Close", () => {
+      if (shared(SFTP_OVERLAY_KEY) === overlayId) setShared(SFTP_OVERLAY_KEY, null);
+      closeOverlay(overlayId);
+    }, { size: 24 })] : []),
+  ];
 
   return windowFrame(t, "sftp")
     .track_focus(view.handle)
@@ -1100,22 +1103,11 @@ export function renderSftp(view, cx) {
     .on_mouse_up("left", (_e, context) => {
       if (resetDrag(view).wasDragging) context.notify();
     })
-    .child(windowBar(t, [
-      div().flex_1().font_semibold().child("Sftp"),
-      iconButton(t, "sftp-refresh", tendrIcon("refresh"), "Refresh", (context) => {
-        loadHosts(view, context);
-        refreshPane(view, "a", context);
-        refreshPane(view, "b", context);
-      }, { size: 24 }),
-    ], overlayId ? ["sftp-close", () => {
-      if (shared(SFTP_OVERLAY_KEY) === overlayId) setShared(SFTP_OVERLAY_KEY, null);
-      closeOverlay(overlayId);
-    }] : null))
     .child(div()
       .id("sftp-panes")
       .flex().flex_row().items_stretch().flex_1().w_full().min_w(0).min_h(0)
       .child(renderHostPane(view, "a", t))
       .child(div().w(1).h_full().flex_none().bg(t.border))
-      .child(renderHostPane(view, "b", t)))
-    .when(showActionBar, (el) => el.child(renderActionBar(view, t)));
+      .child(renderHostPane(view, "b", t, actions)))
+    .when(Boolean(view.copy), (el) => el.child(renderActionBar(view, t)));
 }
