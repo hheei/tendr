@@ -51,6 +51,6 @@ export function toggleWindow(view, key, open, height) {
     closeOverlay(String(open));
     setShared(key, null);
   } else {
-    setShared(key, openOverlay({ mod: "tendr", kind: "window", key: `tendr-${view}`, frame: "none", width: 860, height, props: { view } }));
+    setShared(key, openOverlay({ mod: "tendr", kind: "window", key: `tendr-${view}`, width: 860, height, props: { view } }));
   }
 }

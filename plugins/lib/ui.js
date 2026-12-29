@@ -126,10 +126,9 @@ export function checkbox(t, on) {
 export const floating = (t, el) => el.rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover).shadow_lg()
   .on_mouse_down("left", stop);
 
-/** A window or dialog of Tendr's; windowBar goes on top. @param {any} t @param {string} id */
+/** What fills a window or dialog of Tendr's, which the app frames; windowBar goes on top. @param {any} t @param {string} id */
 export function windowFrame(t, id) {
-  return v_flex().id(id).relative().size_full().min_h(0).rounded(RADIUS.window).overflow_hidden()
-    .border_1().border_color(t.border).shadow_lg().bg(t.popover).text_color(t.foreground).text_size(TEXT.body);
+  return v_flex().id(id).relative().size_full().min_h(0).text_color(t.foreground).text_size(TEXT.body);
 }
 
 /** @param {any} t @param {any[]} children @param {[string, Act] | null} [close] the id and what the × does */

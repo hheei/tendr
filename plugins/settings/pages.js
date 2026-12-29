@@ -11,7 +11,7 @@ const RELEASES = "https://github.com/hheei/tendr/releases";
 /** Themes a page shows before "All". */
 const FEW = 5;
 
-const page = (...groups) => v_flex().w_full().gap(24).children(groups);
+const page = (...groups) => v_flex().w_full().gap(30).children(groups);
 const picture = (name) => image(`frame/settings/tendr/settings/icons/${name}.svg`).w_full().h(55);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 

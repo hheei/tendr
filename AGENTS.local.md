@@ -26,14 +26,14 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `src/main.rs`, `mods.rs`, `macos.rs`, `setup.rs`, `window.rs`, `core_bin/cli_link.rs` | use them |
 | `assets/tendr/`, `defaults/frame/welcome/herdr.png` | the icon; `scripts/tendr-icons <1024px.png>` redraws every size |
 | `defaults/frame/welcome`, `palette` | the few strings that name the app or its folder |
-| `build.rs`, `src/mods/render_tests.rs` | Settings: Herdr's window stays as it is and is packed as `herdr.js`; `plugins/settings/` extends it (see `window.js`). Herdr's tests of it run on Herdr's own. Herdr's Changes and Spaces are copied into the Tendr mod as `herdr-*.js`, which `plugins/changes.js` and `spaces.js` extend |
+| `build.rs`, `src/mods/render_tests.rs` | Settings: Herdr's window stays as it is, but for `colors()` in `defaults/frame/settings/main.js`, and is packed as `herdr.js`; `plugins/settings/` extends it (see `window.js`). Herdr's tests of it run on Herdr's own. Herdr's Changes and Spaces are copied into the Tendr mod as `herdr-*.js`, which `plugins/changes.js` and `spaces.js` extend |
 | `src/brand.rs`, `settings.rs`, `window.rs`, `window/titlebar.rs` | glass: a root `background` such as `canvas@60` tints the system material behind the window (macOS); the shadow `"rim"` draws a pane's edge inside it (layout nodes clip) |
 | `src/mods.rs` (`as_shipped`) | the types the app writes into a mod's folders are no edit of it, also below the top one; else every update leaves a `tendr-edited` |
 | `src/terminal.rs` (`paint_grid`) | height that does not fill a row stays below the text, not half of it above |
 | `vendor/gpui-pre/src/window.rs`, `style.rs` (`rounded_clip`) | what fills a rounded clipping box follows its corners; GPUI clips to rectangles only |
 | `vendor/gpui-pre-macos/src/window.rs` (`set_background_appearance`) | that material: `NSVisualEffectView` Sidebar on macOS 26+, in place of the plain window-server blur |
 | `defaults/mods/sheet-side/menus.js` | the computer menu at the foot says `Local`, as everything of Tendr's does |
-| `defaults/mods/{menu,new-menu,picker,prompt,confirm}`, `sheet-side/menus.js`, `defaults/frame/palette`, `src/window.rs`, `settings.rs`, `brand.rs` (`popup_colors`), `scripts/picker.test.ts` | one look for everything that pops up: sizes and colors only; the rename prompt is a line at the top, where the palette opens |
+| `defaults/mods/{menu,new-menu,picker,prompt,confirm}`, `sheet-side/menus.js`, `defaults/frame/palette`, `src/window.rs`, `settings.rs`, `mods.rs`, `brand.rs` (`popup`, `popup_colors`, `scrollbar`), `assets/fonts/Geist-SemiBold.ttf`, `scripts/picker.test.ts` | one look for everything that pops up: sizes and colors only; the rename prompt is a line at the top, where the palette opens |
 | `src/scene3d.rs`, `src/scene3d/`, `src/main.rs`, `mods.rs`, `window.rs`, `build.rs` | `Scene3D`: balls, rods and lines drawn by the GPU, for mods (see `docs/tendr/architecture.md`) |
 | `vendor/gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple` (`custom_pass.rs`, lines marked TENDR) | `Window::paint_custom`, which only `src/scene3d/` uses: draws with GPUI's own device |
 | `crates/herdr-shell` (`Floats`, `replace_default_with`) | a mod can pass a `Float32Array` to a component |

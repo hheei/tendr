@@ -10,7 +10,7 @@ import { closePreview, openPreview, renderPreview, savePreview } from "./index.j
 /** @param {import("./index.js").PreviewFile} file */
 export function openPreviewDialog(file) {
   return openOverlay({
-    mod: "tendr", kind: "dialog", frame: "none", width: 760, height: 560,
+    mod: "tendr", kind: "dialog", width: 760, height: 560,
     props: { view: "preview", ...file },
   });
 }

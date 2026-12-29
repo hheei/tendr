@@ -100,7 +100,7 @@ const mapLane = (t, last, bg, line, rest) => h_flex().h(32).pl(MAP_INSET).gap(9)
   .children(rest.filter(Boolean));
 
 // Every dialog draws its own card (frame "none"), routed via tendr's skillshare-dialog view.
-const openDialog = (spec) => openOverlay({ mod: "tendr", kind: "dialog", frame: "none", ...spec, props: { view: "skillshare-dialog", ...(spec.props ?? {}) } });
+const openDialog = (spec) => openOverlay({ mod: "tendr", kind: "dialog", ...spec, props: { view: "skillshare-dialog", ...(spec.props ?? {}) } });
 
 // A dialog's frame: what it is, its body, its actions. o: { sub, badge, tags, lead, flush }.
 // lead sits at the footer's left; flush lays the body's parts side by side with no padding.

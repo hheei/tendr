@@ -497,7 +497,7 @@ async function main() {
   assert.deepEqual(tabsTree.kids.map((k) => k?.nodeId).filter((id) => id?.startsWith("panel-")), ["panel-sftp"]);
   findById(tabsTree, "panel-sftp").handlers.on_click(null, cx);
   const sftpWindow = calls.find((c) => c[0] === "overlay")[1];
-  assert.deepEqual(plain(sftpWindow), { mod: "tendr", kind: "window", key: "tendr-sftp", frame: "none", width: 860, height: 560, props: { view: "sftp" } });
+  assert.deepEqual(plain(sftpWindow), { mod: "tendr", kind: "window", key: "tendr-sftp", width: 860, height: 560, props: { view: "sftp" } });
   assert.equal(preferences["tendr.sftpOverlay"], "overlay-1");
   findById(safeRender(tabsMod), "panel-sftp").handlers.on_click(null, cx);
   assert.ok(calls.some((c) => c[0] === "close" && c[1] === "overlay-1"), "second click closes floating Sftp window");
@@ -777,7 +777,6 @@ async function main() {
   sftpMod.init({ view: "sftp" }, cx);
   await drain();
   const sftpTree1 = sftpMod.render(cx);
-  assert.equal(sftpTree1.bgColor, box.theme().popover, "SFTP modal background matches Settings/popover surface");
   assert.ok(findById(sftpTree1, "sftp-pane-a"), "Host A pane renders");
   assert.ok(findById(sftpTree1, "sftp-pane-b"), "Host B starts open side-by-side by default");
   assert.equal(findById(sftpTree1, "sftp-floating-bar"), null, "Floating transfer pill stays hidden when idle");

@@ -99,6 +99,10 @@ export default class Settings extends View {
     closeOverlay(props().overlay);
   }
 
+  colors(colors) {
+    return { ...colors, ...palette(colors) };
+  }
+
   header(t, padding, detail, title, action) {
     return h_flex().id("st-header").h(48).flex_none().pl(padding).pr(Math.max(10, padding - 10))
       .gap(10).items_center().border_b(1).border_color(t.subtleBorder)
@@ -160,8 +164,7 @@ export default class Settings extends View {
   }
 
   render(cx) {
-    const colors = theme();
-    const t = { ...colors, ...palette(colors) };
+    const t = this.colors(theme());
     const active = Boolean(window()?.active && this.handle.is_focused());
     if (active && !this.active) this.reload(cx);
     this.active = active;

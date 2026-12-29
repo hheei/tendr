@@ -1,5 +1,5 @@
 // @ts-check
-// Tendr's Settings window: Herdr's own (defaults/frame/settings, left as upstream has it) with
+// Tendr's Settings window: Herdr's own (defaults/frame/settings) with
 // another look and other pages. build.rs puts the two together as frame/settings:
 //   main.js          export default tendrSettings(Herdr's Settings)
 //   herdr.js         defaults/frame/settings/main.js
@@ -48,20 +48,39 @@ export function pagesFor(query) {
   return PAGES.filter((page) => page && words.every((word) => `${page.title} ${page.find}`.toLowerCase().includes(word)));
 }
 
-/** In a light theme Herdr's palette lifts the chosen page to the card's white; so do the controls. */
-const lifted = (t) => (t.navActive === t.card ? t.card : t.switchOff);
+/** `#rrggbb`, part of the way to another. */
+function mix(from, to, part) {
+  const [a, b] = [from, to].map((color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)));
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * part).toString(16).padStart(2, "0")).join("");
+}
+
+/** A dark theme's surfaces: the page is darker than the list beside it, and little stands out from it. */
+function darkSurfaces(base, ink) {
+  const canvas = mix(base, "#000000", 0.22);
+  const tint = (part) => mix(canvas, ink, part);
+  return {
+    rail: base, canvas, card: tint(0.03),
+    navActive: mix(base, ink, 0.05), navHover: mix(base, ink, 0.03), field: mix(base, ink, 0.075),
+    control: tint(0.095), controlHover: tint(0.14), chosen: tint(0.2), switchOff: tint(0.125), switchOffHover: tint(0.17),
+    border: tint(0.13), subtleBorder: tint(0.08), rowHover: tint(0.085),
+  };
+}
 
 /** The parts every page is made of, in place of those in Herdr's ui.js. */
 const parts = {
   heading(t, title, hint) {
-    return h_flex().items_center().justify_between().gap(8).px(2).pb(8)
+    return h_flex().items_center().justify_between().gap(8).px(10).pb(10)
       .child(div().text_size(13).line_height("16px").font_semibold().text_color(t.foreground).child(title))
       .when(hint !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(String(hint))));
   },
 
   rows(t, rows) {
-    const line = () => div().h(1).mx(14).bg(t.border);
+    const line = () => div().h(1).mx(10).bg(t.border);
     return v_flex().w_full().children(rows.flatMap((row, i) => (i ? [line(), row] : [row])));
+  },
+
+  row(t, title, about, control, errorKey) {
+    return super.row(t, title, about, control, errorKey).min_h(40).px(10).py(6);
   },
 
   card(t, rows) {
@@ -74,21 +93,21 @@ const parts = {
   },
 
   toggle(t, id, on, onClick) {
-    return div().id(id).role("switch").w(38).h(20).rounded_full().p(2).flex().flex_none()
+    return div().id(id).role("switch").w(36).h(16).rounded_full().p(1).flex().flex_none()
       .bg(on ? t.accent : t.switchOff)
       .when(on, (el) => el.justify_end())
       .when(Boolean(onClick), (el) => el.cursor_pointer().on_click(onClick))
       .when(!onClick, (el) => el.opacity(0.55))
-      .child(div().w(21).h(16).rounded_full().bg("#ffffff"));
+      .child(div().w(21).h(14).rounded_full().bg("#ffffff"));
   },
 
   segmented(t, id, options, current, select) {
     return h_flex().flex_none().p(2).rounded_full().bg(t.control)
       .children(options.map(([value, label]) => {
         const chosen = current === value;
-        return div().id(`${id}-${label}`).role("button").px(12).h(24).flex().items_center().rounded_full()
+        return div().id(`${id}-${label}`).role("button").px(12).h(22).flex().items_center().rounded_full()
           .whitespace_nowrap().text_size(12.5).cursor_pointer().text_color(t.foreground)
-          .when(chosen, (el) => el.bg(lifted(t)).font_semibold().shadow_xs())
+          .when(chosen, (el) => el.bg(t.chosen).font_semibold().shadow_xs())
           .when(!chosen, (el) => el.hover((s) => s.bg(t.controlHover)))
           .on_click((_e, cx) => select(value, cx)).child(label);
       }));
@@ -137,7 +156,7 @@ const parts = {
       cx.notify();
     };
     return this.dropdown(t, id, options.find(([value]) => value === current)?.[1] ?? "", () =>
-      v_flex().id(`st-list-${id}`).p(4).rounded(10).border_1().border_color(t.border).bg(t.card).shadow_lg()
+      v_flex().id(`st-list-${id}`).p(4).rounded(10).border_1().border_color(t.popup_edge).bg(t.popover).shadow_lg()
         .on_mouse_down_out((_e, cx) => {
           if (this.overPicker !== id) close(cx); // a click there closes it; closed here already, it would open again
         })
@@ -199,10 +218,43 @@ export function tendrSettings(Herdr) {
       cx.notify();
     }
 
+    colors(theme) {
+      const t = super.colors(theme);
+      // In a light theme Herdr's palette lifts the chosen page to the card's white.
+      if (t.navActive === t.card) return { ...t, chosen: t.card, field: t.navHover };
+      return { ...t, ...darkSurfaces(t.canvas, t.foreground) };
+    }
+
     header(t, padding, detail, title, action) {
-      if (detail) return super.header(t, padding, detail, title, action);
-      return super.header(t, padding, detail, PAGES.find((page) => page?.id === this.section)?.title, action)
-        .border_color(NONE);
+      return h_flex().id("st-header").h(50).flex_none().px(padding).gap(8).items_center()
+        .on_mouse_down("left", (_e, cx) => this.focus(cx))
+        .when(Boolean(detail), (el) => el.child(div().id("st-device-back").role("button").accessibility_label("Back")
+          .size(24).ml(-6).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
+          .hover((s) => s.bg(t.controlHover))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => this.popPage(cx))
+          .child(svg(chrome("chevron-left")).size(14).text_color(t.foreground))))
+        .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(t.foreground)
+          .child(detail ? title : PAGES.find((page) => page?.id === this.section)?.title))
+        .when(Boolean(action), (el) => el.child(action));
+    }
+
+    /** The Mac's window buttons. Only closing does something here, so only it has its color. */
+    lights(t) {
+      const light = () => div().size(14).flex_none().rounded_full();
+      const empty = () => light().bg(t.control).border_1().border_color(t.border);
+      return h_flex().h(50).flex_none().pl(18).gap(9).items_center()
+        .on_mouse_down("left", (_e, cx) => this.focus(cx))
+        .child(light().id("st-close").role("button").accessibility_label("Close Settings").bg("#ec6a5e")
+          .flex().items_center().justify_center()
+          .on_hover((hovered, cx) => {
+            this.overClose = hovered;
+            cx.notify();
+          })
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => this.closeWindow())
+          .when(Boolean(this.overClose), (el) => el.child(svg(chrome("x")).size(10).text_color("#000000a0"))))
+        .child(empty()).child(empty());
     }
 
     navigation(t, compact) {
@@ -210,7 +262,7 @@ export function tendrSettings(Herdr) {
       const waiting = Boolean(u.app.ready || (u.app.available && !(u.mode === "auto" && u.app.downloading)) || (u.core.ready && !u.core.managed));
       const item = ({ id, title, icon }) => {
         const chosen = id === this.section;
-        return h_flex().id("st-s-" + id).role("button").h(32).flex_none().gap(9).px(9).items_center().rounded(8).cursor_pointer()
+        return h_flex().id("st-s-" + id).role("button").h(30).flex_none().gap(8).px(8).items_center().rounded(8).cursor_pointer()
           .when(chosen, (el) => el.bg(t.navActive).font_semibold())
           .when(!chosen, (el) => el.hover((s) => s.bg(t.navHover)))
           .on_click((_e, cx) => this.selectSection(id, cx))
@@ -219,14 +271,16 @@ export function tendrSettings(Herdr) {
           .when(id === "updates" && waiting, (el) => el.child(div().size(7).flex_none().rounded_full().bg(t.accent)));
       };
       const found = pagesFor(this.search.value());
-      return v_flex().id("st-nav").flex_none().w(compact ? 152 : 212).h_full().min_h(0).p(10).gap(12).bg(t.rail)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(h_flex().flex_none().h(30).px(10).gap(7).items_center().rounded_full().bg(t.navHover)
-          .child(svg(chrome("search")).size(13).flex_none().text_color(t.muted))
-          .child(Input.new(this.search).flex_1().h_full().text_size(13).text_color(t.foreground)))
-        .child(v_flex().id("st-nav-scroll").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
-          .children(found.map((page) => (page ? item(page) : div().h(12).flex_none())))
-          .when(!found.length, (el) => el.child(div().px(9).text_size(12).text_color(t.muted).child("No results"))));
+      return v_flex().id("st-nav").flex_none().w(compact ? 152 : 212).h_full().min_h(0).bg(t.rail)
+        .child(this.lights(t))
+        .child(v_flex().flex_1().min_h(0).px(10).pt(12).pb(10).gap(12)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(h_flex().flex_none().h(28).px(10).gap(7).items_center().rounded_full().bg(t.field)
+            .child(svg(chrome("search")).size(13).flex_none().text_color(t.muted))
+            .child(Input.new(this.search).flex_1().h_full().text_size(13).text_color(t.foreground)))
+          .child(v_flex().id("st-nav-scroll").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
+            .children(found.map((page) => (page ? item(page) : div().h(12).flex_none())))
+            .when(!found.length, (el) => el.child(div().px(9).text_size(12).text_color(t.muted).child("No results")))));
     }
   }
   // Methods keep `super` only in the object they are written in, whose prototype is Herdr's.
