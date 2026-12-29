@@ -3,17 +3,29 @@
 // Settings.json's keys are Herdr's; `this.change` saves them.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, layout, layoutOptions, layouts, notify, readTextFile, run, setShared, settings, shared, themes, updates, window, writeTextFile } from "herdr";
+import { appHome, hc, layout, layoutOptions, layouts, machines, notify, readTextFile, run, setShared, settings, shared, themes, updates, window, writeTextFile } from "herdr";
 import { EDITOR_KEY, chosenEditor, getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { getChatConfig, setChatConfig } from "../chat/config.js";
 
 const RELEASES = "https://github.com/hheei/tendr/releases";
+export const SERVER_ICON = "frame/settings/tendr/settings/icons/server.png";
 /** Themes a page shows before "All". */
 const FEW = 5;
 
 const page = (...groups) => v_flex().w_full().gap(30).children(groups);
 const picture = (name) => image(`frame/settings/tendr/settings/icons/${name}.svg`).w_full().h(55);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+
+/** Whether this computer's core answers. */
+export const coreReady = () => machines().some((machine) => machine.name === null && machine.layout === "ready");
+
+/** @param {number} ms */
+export function lasting(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return "less than a minute";
+  const [count, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
 
 function saveChat(patch, cx) {
   const next = setChatConfig(patch);
@@ -58,7 +70,57 @@ export const pages = {
       : this.segmented(t, `st-opt-${key}`, choices.map((c) => [c.value, c.label]), value, save), control);
   },
 
+  async readCore() {
+    try {
+      const status = JSON.parse((await hc(["server", "status", "--json"])).stdout);
+      this.core = { ...status, since: Date.now() - status.uptime_ms };
+    } catch { this.core = null; }
+  },
+
+  /** Its programs keep running, and the window connects again by itself. */
+  restartCore(cx) {
+    this.restarting = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const done = await hc(["server", "restart"]);
+        if (done.code !== 0) throw new Error(done.stderr.trim());
+      } catch (e) {
+        notify({ title: "Cannot restart the server", body: String(e?.message ?? e), level: "error" });
+      }
+      await this.readCore();
+      this.restarting = false;
+      cx.notify();
+    });
+  },
+
   // ---- pages, by the id in window.js
+
+  server(t) {
+    const { version, ready, managed, updating, error } = updates().core;
+    const core = this.core;
+    const value = (text) => div().text_size(13).text_color(t.muted).child(text);
+    const state = this.restarting ? "Restarting" : !coreReady() ? "Reconnecting" : core ? `Running for ${lasting(Date.now() - core.since)}` : "Running";
+    return page(
+      this.card(t, [h_flex().w_full().p(12).gap(10).items_center()
+        .child(image(SERVER_ICON).size(32).flex_none())
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("herdr-core"))
+          .child(div().text_size(11.5).text_color(t.muted).child(state)))
+        .child(this.button(t, "tendr-core-restart", "Restart", this.restarting ? null : (_e, cx) => this.restartCore(cx))
+          .tooltip("Programs keep running"))]),
+      this.group(t, "Version", [
+        this.row(t, "Installed", managed ? `Managed by ${managed}` : null, value(version ?? "—")),
+        ...(ready && !managed ? [this.row(t, `${ready} is available`, error, this.button(t, "st-core-update", updating ? "Updating" : "Update",
+          updating ? null : () => run("app.update_core"), "primary"))] : []),
+      ]),
+      ...(core ? [this.group(t, "Terminals", [
+        this.row(t, "Running", null, value(`${core.live}`)),
+        ...(typeof core.keeps_running_after_logout === "boolean"
+          ? [this.row(t, "Keep running after logout", null, value(core.keeps_running_after_logout ? "Yes" : "No"))] : []),
+      ])] : []),
+    );
+  },
 
   updates(t) {
     const u = updates();
@@ -67,7 +129,6 @@ export const pages = {
     const version = (title, value) => this.row(t, title, null, div().text_size(13).text_color(t.muted).child(value ?? "—"));
     return page(this.group(t, "About", [
       version("Tendr", u.app.version),
-      version("herdr-core", u.core.version),
       this.more(t, "tendr-releases", "Releases on GitHub", null, "", (_e, cx) => cx.open_url(RELEASES)),
       this.more(t, "st-whats-new", "What's new", null, "", () => run("app.whats_new")),
     ]));

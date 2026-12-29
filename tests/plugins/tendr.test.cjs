@@ -154,6 +154,7 @@ const box = {
   theme: () => ({ chrome: "#111111", background: "#181818", border: "#ffffff18", input: "#ffffff24", surface: "#1c1c1c", muted: "#aaaaaa", dim: "#888888", hover: "#333333", foreground: "#eeeeee", popover: "#111111", raised: "#222222", selected: "#444444", accent: "#0099ff", working: "#00aaff", blocked: "#ff5555", done: "#00cc66", ansi1: "#ff5555", ansi2: "#00cc66", ansi3: "#ffaa00", ansi4: "#0099ff", ansi5: "#cc66ff", ansi6: "#00cccc" }),
   hc: async (args) => {
     calls.push(["hc", args]);
+    if (args?.[0] === "server") return { code: 0, stdout: JSON.stringify({ uptime_ms: 7_300_000, live: 3, keeps_running_after_logout: null }), stderr: "" };
     if (args?.[0] === "machine" && args?.[1] === "ls") {
       return { code: 0, stdout: JSON.stringify({ machines: [{ name: "judy", target: "chlo@judy.lan" }] }), stderr: "" };
     }
@@ -710,6 +711,20 @@ async function main() {
     updates: "General", machines: "Machines", look: "Interface", themes: "Themes", terminal: "Terminal", files: "Files & SFTP",
     chat: "Chat", alerts: "Notifications", keyboard: "Terminal", privacy: "General", unknown: "Interface",
   })) assert.equal(collectText(findById(settingsTree(asked), "st-header"))[0], title, asked);
+  settingsTree("server");
+  await drain();
+  const machinesBefore = state.machines;
+  state.machines = [{ name: null, layout: "ready" }];
+  const serverPage = safeRender(settingsWindow);
+  assert.ok(collectText(serverPage).includes("Running for 2 hours"));
+  calls.length = 0;
+  findById(serverPage, "tendr-core-restart").handlers.on_click(null, cx);
+  assert.ok(collectText(safeRender(settingsWindow)).includes("Restarting"));
+  await drain();
+  assert.deepEqual(plain(calls.filter((c) => c[0] === "hc").map((c) => c[1][1])), ["restart", "status"]);
+  state.machines = [{ name: null, layout: "unavailable" }];
+  assert.ok(collectText(safeRender(settingsWindow)).includes("Reconnecting"));
+  state.machines = machinesBefore;
   assert.deepEqual(box.pagesFor("line height").map((page) => page.id), ["terminal"]);
   // Herdr's Look page is split over Tendr's: a setting upstream adds to it needs a place there too
   const saved = (file) => [...new Set(fs.readFileSync(path.join(root, file), "utf8").match(/"(terminal_\w+|(ui_)?font(_\w+)?)"/g))].sort();

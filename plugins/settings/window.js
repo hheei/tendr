@@ -8,8 +8,8 @@
 // machines and alerts pages, the font list and the options of other layouts.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
-import { machines, updates } from "herdr";
-import { pages } from "./pages.js";
+import { updates } from "herdr";
+import { SERVER_ICON, coreReady, pages } from "./pages.js";
 
 const NONE = "#00000000";
 const chrome = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -19,6 +19,8 @@ const own = (name) => `frame/settings/tendr/settings/icons/${name}.svg`;
 // Pages that take the place of one of Herdr's keep its id, so its links open them.
 // `find` is what the search looks through beside the title.
 export const PAGES = [
+  { id: "server", title: "Server", icon: "server", find: "herdr-core hc version restart terminals logout" },
+  null,
   { id: "updates", title: "General", icon: "general",
     find: "version about release update what's new github" },
   { id: "machines", title: "Machines", icon: "machines",
@@ -257,16 +259,22 @@ export function tendrSettings(Herdr) {
         .child(empty()).child(empty());
     }
 
-    /** The core this window talks to; its machines page says more. */
-    server(t) {
-      const running = machines().some((machine) => machine.name === null && machine.layout === "ready");
+    async load() {
+      await super.load();
+      if (this.section === "server") await this.readCore();
+    }
+
+    /** The core this window talks to, first in the list. */
+    serverRow(t) {
+      const chosen = this.section === "server";
       return h_flex().id("st-server").role("button").h(44).flex_none().gap(8).px(8).items_center().rounded(8).cursor_pointer()
-        .hover((s) => s.bg(t.navHover))
-        .on_click((_e, cx) => this.selectSection("machines", cx))
-        .child(image("frame/settings/tendr/settings/icons/server.png").size(28).flex_none())
+        .when(chosen, (el) => el.bg(t.navActive).font_semibold())
+        .when(!chosen, (el) => el.hover((s) => s.bg(t.navHover)))
+        .on_click((_e, cx) => this.selectSection("server", cx))
+        .child(image(SERVER_ICON).size(28).flex_none())
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(13).line_height("16px").text_color(t.foreground).child("Server"))
-          .child(div().text_size(11).line_height("15px").text_color(t.muted).child(running ? "Running" : "Reconnecting")));
+          .child(div().text_size(11).line_height("15px").font_normal().text_color(t.muted).child(coreReady() ? "Running" : "Reconnecting")));
     }
 
     navigation(t, compact) {
@@ -290,9 +298,8 @@ export function tendrSettings(Herdr) {
           .child(h_flex().flex_none().h(28).px(10).gap(7).items_center().rounded_full().bg(t.field)
             .child(svg(chrome("search")).size(13).flex_none().text_color(t.muted))
             .child(Input.new(this.search).flex_1().h_full().text_size(13).text_color(t.foreground)))
-          .child(this.server(t))
           .child(v_flex().id("st-nav-scroll").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
-            .children(found.map((page) => (page ? item(page) : div().h(12).flex_none())))
+            .children(found.map((page) => (page?.id === "server" ? this.serverRow(t) : page ? item(page) : div().h(12).flex_none())))
             .when(!found.length, (el) => el.child(div().px(9).text_size(12).text_color(t.muted).child("No results")))));
     }
   }
