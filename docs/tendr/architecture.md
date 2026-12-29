@@ -180,7 +180,7 @@ GPUI 只有平面圖形，圖片還會對齊到整個像素。所以 `vendor/` �
 | 狀態 | `dot`、`spinner`、`statusMark`、`tag` |
 | 浮動視窗 | `windowFrame`、`windowBar`；小框用 `floating` |
 
-彈出的都是同一種樣子（選單、指令面板、Go to、改名、確認）：外框由 app 畫（`src/brand.rs` 的 `popup`：淡淡的亮線 `popup_edge`、外圍一圈細黑線、陰影；小框圓角和窗格相同，視窗大一些），外掛不自己畫，選中那行 `picked`，搜尋和改名是一格填色、沒有邊框的輸入欄。兩個顏色由 `src/brand.rs` 的 `popup_colors` 從主題算出；Herdr 自己的彈窗只改了樣式值。
+彈出的都是同一種樣子（選單、指令面板、Go to、改名、確認）：外框由 app 畫（`src/brand.rs` 的 `popup`：淡淡的亮線 `popup_edge`、陰影；小框圓角和窗格相同，視窗大一些），外掛不自己畫，選中那行 `picked`，搜尋和改名是一格填色、沒有邊框的輸入欄。兩個顏色由 `src/brand.rs` 的 `popup_colors` 從主題算出；Herdr 自己的彈窗只改了樣式值。
 
 顏色一律來自 `theme()`，半透明用 `tint`。`tests/plugins/all.sh` 的 `look` 會擋下寫死的圓角、字級和另造的輸入框。Settings 例外：它繼承 Herdr 的視窗，沿用 Herdr 的元件。
 

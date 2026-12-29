@@ -6,11 +6,17 @@ cp "${1:?a PNG of 1024 px}" "$(dirname "$0")/../assets/tendr/icon.png"
 cd "$(dirname "$0")/.."
 python3 - assets/tendr <<'PY'
 import sys
-from PIL import Image
+from PIL import Image, ImageDraw
 out = sys.argv[1]
 icon = Image.open(f"{out}/icon.png").convert("RGBA")
 assert icon.size == (1024, 1024), f"the icon must be 1024x1024, not {icon.size}"
 icon.save(f"{out}/Tendr.icns")
 icon.save(f"{out}/tendr.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 256)])
 icon.resize((160, 160), Image.LANCZOS).save("defaults/frame/welcome/herdr.png")
+# Round, for the server in Settings.
+face = icon.crop(icon.getchannel("A").point(lambda a: 255 * (a > 200)).getbbox()).resize((448, 448), Image.LANCZOS)
+circle = Image.new("L", face.size)
+ImageDraw.Draw(circle).ellipse((2, 2, 445, 445), fill=255)
+face.putalpha(circle)
+face.resize((112, 112), Image.LANCZOS).save("plugins/settings/icons/server.png")
 PY

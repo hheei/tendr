@@ -41,25 +41,17 @@ pub fn glass(root: &crate::layout::Node) -> bool {
 }
 
 /// What everything that floats has around it. Menus, dialogs and the palette have the corners of
-/// the panes, windows rounder ones; on the edge is a faint light line, with a hairline and a shadow
-/// around it.
+/// the panes, windows rounder ones; on the edge is a faint light line, with a shadow around it.
 pub fn popup<E: gpui::Styled>(el: E, window: bool) -> E {
     use crate::settings::{color, z};
-    let shadow = |y, blur, spread, alpha| {
-        gpui::BoxShadow::new(gpui::px(0.), gpui::px(y), gpui::black().opacity(alpha)).blur_radius(gpui::px(blur)).spread_radius(gpui::px(spread))
-    };
+    let shadow = gpui::BoxShadow::new(gpui::px(0.), gpui::px(12.), gpui::black().opacity(0.3)).blur_radius(gpui::px(32.)).spread_radius(gpui::px(-4.));
     el.bg(color("popover")).border_1().border_color(color("popup_edge")).rounded(z(if window { 18. } else { 11. }))
-        .shadow(vec![shadow(0., 0., 0.5, hairline()), shadow(12., 32., -4., 0.3)])
+        .shadow(vec![shadow])
 }
 
 /// Scrollbars have round ends, like the rest.
 pub fn scrollbar() -> gpui_base::ScrollbarTheme {
     gpui_base::ScrollbarTheme::new().with_styles(gpui_base::ScrollbarStyles::default().thumb(|thumb| thumb.radius(gpui::px(8.))))
-}
-
-/// How dark the hairline around panes and popups is.
-fn hairline() -> f32 {
-    if crate::settings::color("background").l < 0.5 { 0.85 } else { 0.12 }
 }
 
 /// Two more colors of every theme, from its own: `picked`, the row of a popup that Enter or a click
@@ -75,10 +67,11 @@ pub fn popup_colors(theme: &mut crate::settings::Theme) {
 /// The shadow `"rim"`: a hairline on a pane's edge and a faint white line inside it, which reads
 /// as light on the edge in a dark theme. Drawn inside the pane, as every layout node clips.
 pub fn rim() -> Vec<gpui::BoxShadow> {
+    let hairline = if crate::settings::color("background").l < 0.5 { 0.85 } else { 0.12 };
     let ring = |color: gpui::Hsla, alpha, width| {
         gpui::BoxShadow::new(gpui::px(0.), gpui::px(0.), color.opacity(alpha)).spread_radius(gpui::px(width)).inset()
     };
-    vec![ring(gpui::white(), 0.08, 1.5), ring(gpui::black(), hairline(), 0.5)]
+    vec![ring(gpui::white(), 0.08, 1.5), ring(gpui::black(), hairline, 0.5)]
 }
 
 /// Glass is light or dark with the system, so a person who always wants one gets that glass too.
