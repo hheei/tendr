@@ -315,7 +315,6 @@ const bundle = [
   "chat/index.js",
   "settings/pages.js",
   "settings/window.js",
-  "footer.js",
   "lib/host-icons.js",
   "host-icon.js",
   "spaces.js",
@@ -391,7 +390,6 @@ async function main() {
     for (const c of obj.ansi) assert.match(c, hex6, `${tf}: ansi hex`);
     for (const [ck, cv] of Object.entries(obj.colors || {})) assert.match(cv, hex6or8, `${tf}: colors.${ck}`);
   }
-  assert.deepEqual(findLayout(layoutTree, "footer").content, { mod: "tendr", props: { view: "footer" } });
   assert.deepEqual(findLayout(layoutTree, "sidebar-body").content, { mod: "tendr", props: { view: "sidebar" } });
   assert.deepEqual(panel.content, { mod: "tendr", props: { view: "viewer" } });
   assert.equal(panel.hidden, true, "nothing is open at first");
@@ -513,14 +511,6 @@ async function main() {
     return null;
   })(layoutTree);
   const origSidebarSize = sidebarNode.size;
-
-  // Footer: host, folder and branch of the terminal, and the palette
-  state.props = { view: "footer" };
-  state.spaces = [{ id: "far", name: "x", machine: "judy", branch: "main", folder: "/home/chlo/work/runs/d3", active: true, tabs: [] }];
-  state.focused = null;
-  const footerTree = new box.Tendr().render(cx);
-  assert.deepEqual(collectText(footerTree).slice(0, 3), ["judy", "…/runs/d3", "main"]);
-  assert.ok(findById(footerTree, "sheet-machines") && findById(footerTree, "palette"));
 
   // Sidebar: custom machine ordering, drag-reorder, folded rail
   assert.deepEqual(

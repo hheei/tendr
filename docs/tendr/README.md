@@ -8,7 +8,7 @@ Everything here is in [`plugins/`](../../plugins), built into the app and shown 
   - **Spaces**: computers and their spaces; under the name of a space, each of its tabs with its program and folder. Drag a computer or a space to reorder; click a computer to fold it, right-click it to change its icon.
   - **Files**: the folder of the focused terminal with Git marks; a click shows the file, and dragging one into a terminal types its path.
   - **Changes**: the files changed in its repository and a box to commit them all; a click shows the diff.
-  - At the foot: **Add host**, **Skills** (where the `skillshare` CLI is installed) and **Settings**.
+  - At the foot: **Settings**, **Skills** (where the `skillshare` CLI is installed) and **Add host**.
 - **Tab bar** with a button for **SFTP**.
 - **Pane header**: Herdr's own, with a button that opens the pane's folder in your editor.
 - **Previews** in Files and SFTP: text and code, pictures (GIFs move; large ones on another computer are made smaller there first, if it has `ffmpeg`), and the first frame of videos (needs `ffmpeg` on the computer that has the video). On macOS also HEIC, AVIF, PSD and the first page of PDFs.

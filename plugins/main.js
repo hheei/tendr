@@ -12,7 +12,6 @@ import {
   initSkillshare, renderSkillshare, closeSkillshare,
   initSkillshareDialog, renderSkillshareDialog, closeSkillshareDialog,
 } from "./skillshare/index.js";
-import { renderFooter } from "./footer.js";
 import { initHostIcon, renderHostIcon, renderHostMenu } from "./host-icon.js";
 import { closeSidebar, initSidebar, renderSidebar, renderSidebarTop } from "./sidebar.js";
 import { initChat, renderChat, closeChat, closeChatDetector } from "./chat/index.js";
@@ -72,7 +71,6 @@ export default class Tendr extends View {
     if (view === "skillshare-dialog") return renderSkillshareDialog(this, cx);
     if (view === "sidebar-top") return renderSidebarTop();
     if (view === "sidebar") return renderSidebar(this, cx);
-    if (view === "footer") return renderFooter();
     if (view === "chat") return renderChat(this, cx);
     if (view === "chat-menu") return renderChatMenuOverlay(p);
     if (view === "chat-session-menu") return renderChatSessionOverlay(p);

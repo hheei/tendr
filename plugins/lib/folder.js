@@ -1,5 +1,5 @@
 // @ts-check
-// The folder of the focused terminal, which Files, Changes and the footer follow.
+// The folder of the focused terminal, which Files and Changes follow.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { focused, panes, spaces } from "herdr";

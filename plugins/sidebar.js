@@ -143,13 +143,12 @@ function renderFoot(view, t, folded, cx) {
   const hasUpdate = Boolean(app?.ready || (app?.available && !(mode === "auto" && app?.downloading)));
   const skillsOpen = shared(SKILLSHARE_OVERLAY_KEY);
   return (folded ? v_flex().gap(4).pt(4) : h_flex().h(36).gap(2)).flex_none().items_center()
-    .border_t(1).border_color(t.border)
-    .child(iconButton(t, "sidebar-add-host", "mods/workspace-chrome/plus.svg", "Add host", () => run("mod.open", { name: "machine-add" })))
-    .when(hasSkillshare(view, cx), (el) => el.child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skillshare/mark.svg", "Skills",
-      () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580), { on: Boolean(skillsOpen) })))
-    .when(!folded, (el) => el.child(div().flex_1()))
     .child(iconButton(t, "sidebar-settings", "mods/workspace-chrome/settings.svg", "Settings", () => run("app.settings"))
-      .relative().when(hasUpdate, (el) => el.child(dot(t.accent, 5).absolute().top(4).right(4))));
+      .relative().when(hasUpdate, (el) => el.child(dot(t.accent, 5).absolute().top(4).right(4))))
+    .when(!folded, (el) => el.child(div().flex_1()))
+    .when(hasSkillshare(view, cx), (el) => el.child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skills.svg", "Skills",
+      () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580), { on: Boolean(skillsOpen) })))
+    .child(iconButton(t, "sidebar-add-host", "mods/tendr/icons/host-add.svg", "Add host", () => run("mod.open", { name: "machine-add" })));
 }
 
 export function renderSidebar(view, cx) {

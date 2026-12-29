@@ -72,6 +72,7 @@
     }
   },
   "titlebar": "none",
+  "resizable": false,
   "traffic_lights": [
     12,
     14
@@ -250,17 +251,12 @@
       ]
     },
     {
-      "id": "footer",
-      "type": "block",
+      "id": "bottom-gap",
+      "type": "row",
       "size": {
-        "px": 28
+        "px": 6
       },
-      "content": {
-        "mod": "tendr",
-        "props": {
-          "view": "footer"
-        }
-      }
+      "children": []
     }
   ]
 }

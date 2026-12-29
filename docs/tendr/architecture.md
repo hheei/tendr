@@ -43,7 +43,7 @@ flowchart TD
 | `plugins/sftp/` | `index` 面板、`pointer` 選取與拖動（按下的位置和方向決定是框選還是拖動，見 `press`）、`ops` 主機清單與檔案操作、`transfer` 複製引擎、`overlays` 選單、`icons` 檔名顏色與大小。右邊上次的主機和資料夾記在 `tendr.sftpRight` |
 | `plugins/chat/` | `index` 畫面、`session` 連線與生命週期、`actions` 輸入與指令、`backend` moshi-hook 介面、`model` 純狀態運算、`cards` / `minimap` / `overlays` 元件、`config` 設定 |
 | `plugins/skillshare/` | `index` 視窗、`model` 純運算與腳本、`loader` 讀取、`operations` 動作、`jobs` 長時間工作、`channel` 視窗間溝通 |
-| `plugins/{tabs,pane,footer}.js` | 分頁列、pane 頂條、底部列 |
+| `plugins/{tabs,pane}.js` | 分頁列、pane 頂條 |
 | `plugins/settings/` | Settings 視窗：`window.js` 繼承 Herdr 的 Settings（外觀、分頁、搜尋），`pages.js` 是各頁內容。`build.rs` 把 Herdr 的 `main.js` 改名 `herdr.js`，連同這個資料夾、`lib/prefs.js`、`chat/config.js` 放進 `frame/settings/`，所以只能再 import 這兩個檔 |
 
 `plugins/icons/`、`themes/` 是素材（`themes/` 的每個檔都會內置）；`plugins/vendor/` 是別人的程式碼，由 `scripts/tendr-3dmol` 產生，不要手改。
