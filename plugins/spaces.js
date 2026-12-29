@@ -311,8 +311,8 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     return row(t, `space-tab-${tab.id}`, space.active && tab.active)
       .on_click(() => run("tab.select", { id: tab.id }))
       .on_mouse_down("right", (e) => openPointerPopup({ mod: "menu", width: 200, props: { tab: "tab", target: { id: tab.id, space: space.id } } }, e))
-      .child(div().w(22).h(18).flex_none().flex().items_center().justify_center().rounded(RADIUS.mark).border_1().border_color(t.input).bg(t.background)
-        .child(program?.icon && !program.tint ? image(icon).size(12) : svg(icon).size(12).text_color(t.muted)))
+      .child(div().w(18).h(14).flex_none().flex().items_center().justify_center().rounded(RADIUS.mark).border_1().border_color(t.input).bg(t.background)
+        .child(program?.icon && !program.tint ? image(icon).size(10) : svg(icon).size(10).text_color(t.muted)))
       .child(div().flex_none().max_w(120).truncate().child(name))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(note ?? ""))
       .children(tabState(t, tab));
