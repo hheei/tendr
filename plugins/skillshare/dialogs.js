@@ -5,7 +5,7 @@ import { agents, closeOverlay, hc, props as blockProps, run, setShared, shared, 
 import { DISCOVER, AUDIT } from "./scripts.js";
 import { lastLine, flag, cloneUrl, installResult, parseDiscover, parseAudit } from "./model.js";
 import { matchesFilter, nextProjectSkillFilter } from "./project-model.js";
-import { RADIUS, TEXT, button, checkbox, dot, field, row, segments, spinner, tag } from "../lib/ui.js";
+import { RADIUS, TEXT, button, checkbox, dot, field, menu, menuRow, row, segments, spinner, tag } from "../lib/ui.js";
 import {
   TALL, mono, glyphPath, icon, openDialog, dialogFrame, stepBar, note, monoBox, plural, warnBox, sectionLabel,
 } from "./shared-ui.js";
@@ -16,6 +16,7 @@ export function createDialogMethods({ channel, machineIO, sh, request, RECENT })
     initDialog(cx) {
       this.handle.focus();
       const p = blockProps() ?? {};
+      if (p.role === "projectMenu") { this.shown = true; this.leaving = false; this.gone = false; this.leave = () => { this.gone = true; closeOverlay(p.overlay); }; return; }
       this.shown = false; this.leaving = false;
       this.gone = false;
       const asked = new Promise((done) => { this.leave = () => { this.gone = true; this.releaseFilePreview(); done(); }; });
@@ -43,6 +44,8 @@ export function createDialogMethods({ channel, machineIO, sh, request, RECENT })
     },
 
     renderDialog(cx) {
+      const p = /** @type {any} */ (blockProps() ?? {});
+      if (p.role === "projectMenu") return this.dialogBody(cx);
       const on = this.shown && !this.leaving;
       return this.dialogBody(cx)
         .opacity(on ? 1 : 0).transition("opacity", { duration: this.leaving ? 150 : 200, easing: "ease-out" })
@@ -64,14 +67,34 @@ export function createDialogMethods({ channel, machineIO, sh, request, RECENT })
           [note(t, `${it.scope} · ${p.on ?? "Local"}`), note(t, wording[p.action], t.foreground)],
           [button(t, "cancel", "Cancel", close), button(t, "go", label, go, { color: p.action === "remove" ? t.ansi1 : undefined })], close, null);
       }
+      if (p.role === "projectMenu") {
+        const items = [
+          !p.missing ? menuRow(t, "pmenu-sync", "Sync", () => {
+            closeOverlay(p.overlay);
+            sendReq({ op: "projectSync", on: p.on, projectName: p.projectName });
+          }, { icon: glyphPath("sync") }) : null,
+          menuRow(t, "pmenu-delete", "Delete project", () => {
+            closeOverlay(p.overlay);
+            if (p.missing) {
+              sendReq({ op: "projectRemove", on: p.on, projectName: p.projectName, shared: Boolean(p.shared) });
+            } else {
+              openDialog({
+                width: 420, height: 190,
+                props: { role: "archiveProject", on: p.on, projectName: p.projectName, shared: Boolean(p.shared), path: p.path },
+              });
+            }
+          }, { icon: glyphPath("trash"), color: t.ansi1 }),
+        ].filter(Boolean);
+        return menu(t, "skillshare-project-menu", items);
+      }
       if (p.role === "archiveProject") {
         const go = () => { sendReq({ op: "projectRemove", on: p.on, projectName: p.projectName, shared: Boolean(p.shared) }); close(); };
-        return dialogFrame(t, "archive-project", this.handle, `Archive “${p.projectName}”?`,
+        return dialogFrame(t, "archive-project", this.handle, `Delete “${p.projectName}”?`,
           [note(t, p.shared
             ? "Detaches Skillshare skills from this project and removes it from config.yaml. Your project files stay untouched."
             : "Detaches Skillshare skills from this project and removes its local registration. Your project files stay untouched.", t.foreground),
             p.path ? note(t, p.path) : null],
-          [button(t, "cancel", "Cancel", close), button(t, "go", "Archive", go, { color: t.ansi1 })], close, null);
+          [button(t, "cancel", "Cancel", close), button(t, "go", "Delete", go, { color: t.ansi1 })], close, null);
       }
       if (p.role === "uninstall") {
         const it = p.item;

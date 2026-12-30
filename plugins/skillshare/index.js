@@ -24,8 +24,9 @@ import { createChannel } from "./channel.js";
 import { operate } from "./operations.js";
 import { findProject, loadProjects, loadDetectedProjects, loadSkillDescriptions, loadResources, loadChecks, loadMachine } from "./loader.js";
 import { dualSurfaces } from "../lib/surfaces.js";
+import { openPointerPopup } from "../lib/popup.js";
 import {
-  RADIUS, TEXT, CLEAR, button, dot, field, floating, iconButton, row, segments, spinner, stop, tag, tint, toggle,
+  RADIUS, TEXT, CLEAR, button, dot, field, floating, iconButton, menuHeight, row, segments, spinner, stop, tag, tint, toggle,
   separatedRows, surfaceCard, surfaceGroup, sectionAction, toolbarCapsule, capsuleItem, windowFrame,
 } from "../lib/ui.js";
 import {
@@ -117,7 +118,7 @@ export default class Skillshare extends View {
     cx.timer.every(1000, (cx) => {
       if (hidden()) return;
       const n = channel.notice();
-      if (n && expired(n) && this.shownNotice !== n.at) { this.shownNotice = n.at; cx.notify(); }
+      if (n && this.noticeExpired(n) && this.shownNotice !== n.at) { this.shownNotice = n.at; cx.notify(); }
       if (this.copiedNoticeText && Date.now() - this.copiedNoticeAt >= 1500) { this.copiedNoticeText = null; cx.notify(); }
     });
     cx.timer.every(MACHINES_POLL, (cx) => { if (this.view === "machines" && !hidden()) this.loadMachines(cx); });
@@ -143,6 +144,8 @@ export default class Skillshare extends View {
     this.forceSync = null;
     this.copiedNoticeText = null;
     this.copiedNoticeAt = 0;
+    this.hoveringNotice = false;
+    this.noticeHoldUntil = 0;
     this.skillOrder = new Map();
     this.hoveredRow = null;
     this.hoveredDetected = null;
@@ -565,7 +568,14 @@ export default class Skillshare extends View {
         .child(div().text_size(TEXT.tiny).text_color(sum.drift > 0 ? t.blocked : t.muted).child(String(sum.skills.length)));
       return navItem(`proj-${p.name}`, p.name, p.missing ? "nav-project-missing" : "nav-project", isActive,
         (_e, cx) => { this.skillOrder?.clear(); this.selectedDetected = null; this.selectedProject = p.name; this.view = "projects"; cx.notify(); },
-        right, Boolean(p.missing), p.name === matchedName ? dot(t.accent) : null);
+        right, Boolean(p.missing), p.name === matchedName ? dot(t.accent) : null)
+        .on_mouse_down("right", (e, cx) => {
+          cx.stop_propagation();
+          openPointerPopup({
+            mod: "tendr", width: 170, height: menuHeight(p.missing ? 1 : 2),
+            props: { view: "skillshare-dialog", role: "projectMenu", on: ctx?.on ?? null, projectName: p.name, shared: p.origin === "shared", missing: Boolean(p.missing), path: p.root || p.path || "" },
+          }, e);
+        });
     });
 
     const activeReq = this.activeOpAt(ctx?.on);
@@ -858,24 +868,24 @@ export default class Skillshare extends View {
     const globalBusy = this.busyAt(ctx.on);
     const globalReady = Object.keys(gv.raw).length > 0 && !progress.incomplete;
     const globalSyncPrimary = Boolean(due) && globalReady && !globalBusy;
-    const globalSyncCapsule = globalSyncPrimary ? null : capsuleItem(t, s, globalBusy ? "gsync-busy" : globalReady ? "sync-global" : "gsync-wait", {
-      icon: globalBusy ? spinner(t.muted) : null,
-      label: !globalReady ? (progress.incomplete ? "Unconfirmed" : "Sync") : globalBusy ? "Working…" : "Sync",
-      onClick: globalReady && !globalBusy ? sync : null,
-      disabled: !globalReady || globalBusy,
-    });
     const openGlobalImport = () => this.openInstall(ctx, {
       dest: { kind: "global", label: "Global", harnesses: gv.harnesses, activeHarnesses: gv.activeHarnesses },
     });
     const addGlobalAction = sectionAction(t, "global-import", "Add", openGlobalImport, { icon: glyphPath("plus-circle") });
+    const syncGlobalAction = sectionAction(
+      t,
+      globalBusy ? "gsync-busy" : globalReady ? "sync-global" : "gsync-wait",
+      !globalReady ? (progress.incomplete ? "Unconfirmed" : "Sync") : globalBusy ? "Working…" : "Sync",
+      globalReady && !globalBusy ? sync : () => {},
+      { icon: globalBusy ? spinner(t.muted) : glyphPath("sync"), color: globalSyncPrimary ? t.accent : t.muted, disabled: !globalReady || globalBusy },
+    );
+    const globalToolbar = h_flex().flex_none().gap(8).items_center()
+      .child(addGlobalAction)
+      .child(syncGlobalAction)
+      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 20 })));
     const header = this.pageHeader(t, "Global", {
       s,
-      right: [
-        this.kind !== "skills" ? addGlobalAction : null,
-        globalSyncPrimary ? button(t, "sync-global", "Sync", sync, { kind: "primary", pill: true }) : null,
-      ],
-      capsule: [globalSyncCapsule],
-      refreshNow,
+      right: this.kind !== "skills" ? [globalToolbar] : [],
     });
     const controls = v_flex().flex_none().px(24).pb(12).gap(10)
       .child(h_flex().gap(8).items_center()
@@ -907,7 +917,7 @@ export default class Skillshare extends View {
     else if (this.kind === "skills") {
       if (!gl.rows.length) {
         list = v_flex().px(24).pb(24)
-          .child(surfaceGroup(s, t, "Skills", "0 in Library", surfaceCard(s, [div().p(14).child(note(t, this.query ? "Nothing matches the filter." : "No skills in Library yet. Click Add to install one."))]), addGlobalAction));
+          .child(surfaceGroup(s, t, "Skills", "0 in Library", surfaceCard(s, [div().p(14).child(note(t, this.query ? "Nothing matches the filter." : "No skills in Library yet. Click Add to install one."))]), globalToolbar));
       } else {
         const orderedGlobal = this.stableOrder("global", gl.rows);
         const activeCount = orderedGlobal.filter((r) => r.enabled).length;
@@ -943,7 +953,7 @@ export default class Skillshare extends View {
               })));
         });
         list = v_flex().px(24).pb(24)
-          .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${gl.rows.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), "glist-skills"), addGlobalAction));
+          .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${orderedGlobal.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), "glist-skills"), globalToolbar));
       }
     } else if (!listed.length) {
       list = v_flex().px(24).py(12).child(note(t, this.query ? "Nothing matches the filter." : `No ${KINDS.find(([k]) => k === this.kind)[1].toLowerCase()} in Global yet.`));
@@ -968,21 +978,22 @@ export default class Skillshare extends View {
     const libBusy = this.busyAt(ctx.on);
     const libReady = Object.keys(raw).length > 0 && !progress.incomplete;
     const libSyncPrimary = Boolean(due) && libReady && !libBusy;
-    const libSyncCapsule = libSyncPrimary ? null : capsuleItem(t, s, libBusy ? "sync-busy" : libReady ? "sync-library" : "sync-wait", {
-      icon: libBusy ? spinner(t.muted) : null,
-      label: !libReady ? (progress.incomplete ? "Unconfirmed" : "Sync") : libBusy ? "Working…" : "Sync",
-      onClick: libReady && !libBusy ? sync : null,
-      disabled: !libReady || libBusy,
-    });
+    const libToolbar = h_flex().flex_none().gap(8).items_center()
+      .child(sectionAction(t, "install", "Add", () => this.openInstall(ctx), { icon: glyphPath("plus-circle") }))
+      .child(sectionAction(
+        t,
+        libBusy ? "sync-busy" : libReady ? "sync-library" : "sync-wait",
+        !libReady ? (progress.incomplete ? "Unconfirmed" : "Sync") : libBusy ? "Working…" : "Sync",
+        libReady && !libBusy ? sync : () => {},
+        { icon: libBusy ? spinner(t.muted) : glyphPath("sync"), color: libSyncPrimary ? t.accent : t.muted, disabled: !libReady || libBusy },
+      ))
+      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 20 })));
     const header = this.pageHeader(t, "Library", {
       s,
       right: [
         Boolean(this.project) ? this.scopeSwitch(t) : null,
-        sectionAction(t, "install", "Add", () => this.openInstall(ctx), { icon: glyphPath("plus-circle") }),
-        libSyncPrimary ? button(t, "sync-library", "Sync", sync, { kind: "primary", pill: true }) : null,
+        libToolbar,
       ],
-      capsule: [libSyncCapsule],
-      refreshNow,
     });
     const controls = v_flex().flex_none().px(24).pb(10).gap(10)
       .child(h_flex().child(segments(t, "kind", KINDS.map(([k, label]) => [k, `${label} ${progress.unknown.has(k) ? "…" : kc[k]}`]), this.kind, (k, cx) => { this.kind = k; cx.notify(); }, { pill: true })))
@@ -1265,27 +1276,17 @@ export default class Skillshare extends View {
       dest: { kind: "project", label: selected.name, project: selected },
     });
 
-    const archivingThis = Boolean(busy) && activeReq?.op === "projectRemove" && activeReq?.projectName === selected.name;
-    const openArchive = () => openDialog({
-      width: 420, height: 190,
-      props: { role: "archiveProject", on: ctx.on, projectName: selected.name, shared: selected.origin === "shared", path: selected.root || selected.path || "" },
-    });
-    const archiveItem = capsuleItem(t, s, `parchive-${selected.name}`, {
-      icon: archivingThis ? spinner(t.muted) : glyphPath("trash"),
-      tip: "Archive",
-      onClick: busy ? null : openArchive,
-      disabled: busy,
-      hoverColor: t.ansi1,
-    });
-
     const syncPrimary = !selected.missing && !busy && sum.drift > 0;
-    const syncCapsule = syncPrimary ? null : capsuleItem(t, s, `psync-${selected.name}`, {
-      icon: syncingThis ? spinner(t.muted) : null,
-      label: syncingThis ? "Syncing…" : "Sync",
-      onClick: selected.missing || busy ? null : syncOne,
-      disabled: selected.missing || busy,
-    });
-    const addProjAction = sectionAction(t, `padd-${selected.name}`, "Add", openProjImport, { icon: glyphPath("plus-circle") });
+    const projToolbar = h_flex().flex_none().gap(8).items_center()
+      .child(sectionAction(t, `padd-${selected.name}`, "Add", openProjImport, { icon: glyphPath("plus-circle") }))
+      .child(sectionAction(
+        t,
+        `psync-${selected.name}`,
+        syncingThis ? "Syncing…" : "Sync",
+        selected.missing || busy ? () => {} : syncOne,
+        { icon: syncingThis ? spinner(t.muted) : glyphPath("sync"), color: syncPrimary ? t.accent : t.muted, disabled: selected.missing || busy },
+      ))
+      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 20 })));
 
     const header = this.pageHeader(t, selected.name, {
       s,
@@ -1294,11 +1295,6 @@ export default class Skillshare extends View {
         selected.gitExcludeOn ? div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child("git excluded") : null,
         selected.missing ? tag(t.muted, "folder missing") : null,
       ],
-      right: [
-        syncPrimary ? button(t, `psync-${selected.name}`, "Sync", syncOne, { kind: "primary", pill: true }) : null,
-      ],
-      capsule: [syncCapsule, archiveItem],
-      refreshNow,
     });
 
     const harnessBar = h_flex().gap(6).items_center().flex_wrap()
@@ -1326,7 +1322,7 @@ export default class Skillshare extends View {
       skillRows = v_flex().px(24).child(skeleton(t, 6));
     } else if (!listed.length) {
       skillRows = v_flex().px(24).pb(24)
-        .child(surfaceGroup(s, t, "Skills", "0 in Library", surfaceCard(s, [div().p(14).child(note(t, this.query ? "Nothing matches the filter." : "No skills in Library yet. Click Add to install one."))]), addProjAction));
+        .child(surfaceGroup(s, t, "Skills", "0 in Library", surfaceCard(s, [div().p(14).child(note(t, this.query ? "Nothing matches the filter." : "No skills in Library yet. Click Add to install one."))]), projToolbar));
     } else {
       const orderedListed = this.stableOrder(`project:${selected.name}`, listed);
       const activeCount = orderedListed.filter((r) => r.enabled).length;
@@ -1347,7 +1343,7 @@ export default class Skillshare extends View {
           .child(toggle(t, `ptog-${selected.name}-${it.key}`, enabled, (cx) => toggleSkill(it, enabled, cx)));
       });
       skillRows = v_flex().px(24).pb(24)
-        .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${orderedListed.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), `plist-${selected.name}`), addProjAction));
+        .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${orderedListed.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), `plist-${selected.name}`), projToolbar));
     }
     return v_flex().id("projects-page").flex_1().min_w(0).h_full().min_h(0)
       .child(header).child(tools)
@@ -1426,6 +1422,12 @@ export default class Skillshare extends View {
           ]).loop("opacity", PULSE)))));
   }
 
+  noticeExpired(n) {
+    if (this.hoveringNotice) return false;
+    if (this.noticeHoldUntil && Date.now() < this.noticeHoldUntil) return false;
+    return expired(n);
+  }
+
   renderStatus(t, s = dualSurfaces(t)) {
     const bar = this.statusBar(t, s);
     if (!bar) return null;
@@ -1451,13 +1453,19 @@ export default class Skillshare extends View {
       cx.notify();
     };
     const isCopied = (text) => Boolean(this.copiedNoticeText === text && Date.now() - this.copiedNoticeAt < 2000);
-    if (!n || expired(n) || (n.kind !== "warn" && n.kind !== "error")) {
+    const onNoticeHover = (hovered, cx) => {
+      this.hoveringNotice = Boolean(hovered);
+      if (!hovered) this.noticeHoldUntil = Date.now() + 2500;
+      cx.notify();
+    };
+    if (!n || this.noticeExpired(n) || (n.kind !== "warn" && n.kind !== "error")) {
       if (this.stopped) {
         const text = "Pull stopped · same files changed";
         const copied = isCopied(text);
         return h_flex().id("notice").min_h(36).px(14).py(9).gap(10).items_center().rounded(RADIUS.card)
           .bg(s.card).border_1().border_color(tint(copied ? t.ansi2 : t.ansi1, "44"))
           .cursor_pointer().hover((st) => st.bg(s.rowHover))
+          .on_hover(onNoticeHover)
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => copyNotice(text, cx))
           .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : t.ansi1))
@@ -1472,12 +1480,13 @@ export default class Skillshare extends View {
     return h_flex().id("notice").min_h(36).px(14).py(9).gap(10).items_center().rounded(RADIUS.card)
       .bg(s.card).border_1().border_color(tint(copied ? t.ansi2 : accent, "44"))
       .cursor_pointer().hover((st) => st.bg(s.rowHover))
+      .on_hover(onNoticeHover)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => copyNotice(n.text, cx))
       .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : accent))
       .child(div().flex_1().min_w(0).text_size(TEXT.small).line_height("18px").text_color(copied ? t.ansi2 : t.foreground).child(copied ? "Copied" : n.text))
-      .when(Boolean(force), (el) => el.child(button(t, "force-sync", "Force sync", () => { const req = this.forceSync; this.forceSync = null; if (req) request(req); }, { small: true, pill: true })))
-      .child(iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => { this.forceSync = null; this.copiedNoticeText = null; channel.clearNotice(); }, { size: 20 }));
+      .when(Boolean(force), (el) => el.child(button(t, "force-sync", "Force sync", () => { const req = this.forceSync; this.forceSync = null; this.hoveringNotice = false; this.noticeHoldUntil = 0; if (req) request(req); }, { small: true, pill: true })))
+      .child(iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => { this.forceSync = null; this.copiedNoticeText = null; this.hoveringNotice = false; this.noticeHoldUntil = 0; channel.clearNotice(); }, { size: 20 }));
   }
 
   openConflict() {

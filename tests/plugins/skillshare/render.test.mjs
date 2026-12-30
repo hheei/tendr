@@ -16,6 +16,7 @@ function element() {
       else if (key === "id") node.id = args[0];
       else if (key === "spin") node.spinning = true;
       else if (key === "on_click") node.click = args[0];
+      else if (key === "on_mouse_down" && args[0] === "right") node.rightClick = args[1];
       else if (key === "on_key_down") node.keyDown = args[0];
       else if (key === "bg" || key === "rounded" || key === "border_1" || key === "border_color") node.style[key] = args.length ? args[0] : true;
       return el;
@@ -32,7 +33,7 @@ const gpui = {
   "gpui-base": { v_flex: element, h_flex: element, InputState: {}, Input: { new: element }, TextView: {}, HoverCard: {} },
 };
 const IMPORT = /import\s*\{([^}]+)\}\s*from\s*"([^"]+)";/g;
-const UI_MODULES = new Set(["../lib/ui.js", "./shared-ui.js", "./detail.js", "./dialogs.js"]);
+const UI_MODULES = new Set(["../lib/ui.js", "../lib/popup.js", "./shared-ui.js", "./detail.js", "./dialogs.js"]);
 
 async function resolveImports(url, source, env, cache) {
   const bindings = {};
@@ -373,7 +374,7 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   assert.ok(globalNodes.find((n) => n.id === "gtog-global:skills:mt-pty"), "Global has unified toggle");
   assert.ok(globalNodes.find((n) => n.id === "gh-global:skills:mt-pty-claude"), "Global has per-skill harness icon");
 
-  const projTree = view.renderProjects(colors, view.ctx);
+  const projTree = view.renderProjects(colors, view.ctx, undefined, () => {});
   const projText = label(projTree);
   assert.match(projText, /cupc/);
   assert.match(projText, /atoms-skill/);
@@ -385,7 +386,10 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   assert.ok(projNodes.find((n) => n.id === "ph-cupc-agents"), "has project-level agents harness chip");
   assert.ok(projNodes.find((n) => n.id === "ph-cupc-codex"), "has project-level codex harness chip");
   assert.equal(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-agents"), undefined, "does not duplicate harness toggles on each skill row");
-  assert.ok(projNodes.find((n) => n.id === "parchive-cupc"), "has compact trash archive button for managed projects");
+  assert.equal(projNodes.find((n) => n.id === "parchive-cupc"), undefined, "delete moved out of project header into sidebar context menu");
+  assert.ok(projNodes.find((n) => n.id === "padd-cupc"), "has Add action on Skills section");
+  assert.ok(projNodes.find((n) => n.id === "psync-cupc"), "has Sync action beside Add");
+  assert.ok(projNodes.find((n) => n.id === "skillshare-refresh"), "has Refresh button beside Sync");
 });
 
 test("Floating window chrome names its host, Settings-twin left rail, and Esc closes cleanly", async () => {
@@ -426,7 +430,9 @@ test("Floating window chrome names its host, Settings-twin left rail, and Esc cl
   const content = nodes.find((n) => n.id === "skillshare-content");
   assert.ok(nav, "has Settings-twin left navigation rail");
   assert.ok(content && nav.style.bg !== content.style.bg, "dual-surface rail and canvas differ");
-  assert.ok(nodes.find((n) => n.id === "proj-cupc"), "lists project directly in left navigation rail");
+  const projCupc = nodes.find((n) => n.id === "proj-cupc");
+  assert.ok(projCupc, "lists project directly in left navigation rail");
+  assert.equal(typeof projCupc.rightClick, "function", "sidebar project row supports right-click context menu");
   const hostNode = nodes.find((n) => n.id === "skillshare-host");
   assert.ok(hostNode, "header names its host");
   assert.equal(label(hostNode), "judy", "header shows host only without skillshare CLI version");
@@ -625,4 +631,11 @@ test("Status bar hides routine success notices and renders wrapped warn card wit
   noticeCard.click({}, { write_to_clipboard: (s) => copied.push(s), notify: () => {} });
   assert.deepEqual(copied, ["cupc@agents: kept local: atoms-skill, lammps-lookup, ppafm-skill, research-log"]);
   assert.match(label(view.renderStatus(colors)), /Copied/);
+
+  store.set("skillshare.notice.v1", { kind: "warn", text: "old warning", at: Date.now() - 60000 });
+  view.hoveringNotice = true;
+  assert.ok(view.renderStatus(colors), "hovering keeps an expired notice visible");
+  view.hoveringNotice = false;
+  view.noticeHoldUntil = 0;
+  assert.equal(view.renderStatus(colors), null, "expired notice disappears after hover ends");
 });
