@@ -14,7 +14,13 @@ function unzoomed(point) {
 }
 
 export function visibleEntries(p) {
-  return showHiddenFor(p.slot) ? p.entries : p.entries.filter((e) => !e.name.startsWith("."));
+  const showHidden = showHiddenFor(p.slot);
+  if (p._visCache?.entries === p.entries && p._visCache.showHidden === showHidden) {
+    return p._visCache.list;
+  }
+  const list = showHidden ? p.entries : p.entries.filter((e) => !e.name.startsWith("."));
+  p._visCache = { entries: p.entries, showHidden, list };
+  return list;
 }
 
 export function isSelected(view, slot, name) {
@@ -80,8 +86,16 @@ export function chooseInBox(view) {
   const top = box.top + view.panes[p.slot].scroll.offset().y;
   const list = visibleEntries(view.panes[p.slot]).map((e) => e.name);
   const inside = list.slice(Math.max(0, Math.floor(top / ROW)), Math.max(0, Math.floor((top + box.height) / ROW) + 1));
-  const names = p.toggle ? [...p.before.filter((n) => !inside.includes(n)), ...inside.filter((n) => !p.before.includes(n))]
-    : p.extend ? [...new Set([...p.before, ...inside])] : inside;
+  let names;
+  if (p.toggle) {
+    const insideSet = new Set(inside);
+    const beforeSet = new Set(p.before);
+    names = [...p.before.filter((n) => !insideSet.has(n)), ...inside.filter((n) => !beforeSet.has(n))];
+  } else if (p.extend) {
+    names = [...new Set([...p.before, ...inside])];
+  } else {
+    names = inside;
+  }
   if (p.dy < 0) select(view, p.slot, names, inside.at(-1), inside[0]);
   else select(view, p.slot, names, inside[0], inside.at(-1));
 }

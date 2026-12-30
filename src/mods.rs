@@ -113,12 +113,18 @@ pub fn write_workspace() -> std::io::Result<()> {
 }
 
 fn sync_frame_dir(root: &Path, shipped: &[(&str, &[u8])]) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(root).is_ok_and(|m| m.file_type().is_symlink()) {
+        std::fs::remove_file(root)?;
+    }
     std::fs::create_dir_all(root)?;
     let expected: std::collections::HashSet<&str> = shipped.iter().map(|(path, _)| *path).collect();
     fn prune(root: &Path, dir: &Path, expected: &std::collections::HashSet<&str>) {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                let _ = std::fs::remove_file(&path);
+            } else if ft.is_dir() {
                 prune(root, &path, expected);
                 let _ = std::fs::remove_dir(&path);
             } else if let Ok(rel) = path.strip_prefix(root) {
@@ -131,9 +137,19 @@ fn sync_frame_dir(root: &Path, shipped: &[(&str, &[u8])]) -> std::io::Result<()>
     }
     prune(root, root, &expected);
     for (path, bytes) in shipped {
+        let mut cur = root.to_path_buf();
+        if let Some(parent) = Path::new(path).parent() {
+            for comp in parent.components() {
+                cur.push(comp);
+                if std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+                    std::fs::remove_file(&cur)?;
+                }
+            }
+            std::fs::create_dir_all(&cur)?;
+        }
         let file = root.join(path);
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
+        if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
+            std::fs::remove_file(&file)?;
         }
         write_if_changed(&file, bytes)?;
     }
@@ -1906,14 +1922,27 @@ mod tests {
     #[test]
     fn sync_frame_dir_updates_only_changed_files_and_prunes_stale() {
         let dir = crate::test_tmp().join(format!("tendr-frame-sync-{}", std::process::id()));
+        let outside = crate::test_tmp().join(format!("tendr-frame-outside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), b"important").unwrap();
         sync_frame_dir(&dir, &[("a.js", b"one"), ("sub/b.js", b"two")]).unwrap();
         std::fs::write(dir.join("stale.js"), b"old").unwrap();
-        sync_frame_dir(&dir, &[("a.js", b"one"), ("sub/b.js", b"two-updated")]).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.join("ext-link")).unwrap();
+            std::os::unix::fs::symlink(outside.join("keep.txt"), dir.join("sub/c.js")).unwrap();
+        }
+        sync_frame_dir(&dir, &[("a.js", b"one"), ("sub/b.js", b"two-updated"), ("sub/c.js", b"new")]).unwrap();
         assert_eq!(std::fs::read(dir.join("a.js")).unwrap(), b"one");
         assert_eq!(std::fs::read(dir.join("sub/b.js")).unwrap(), b"two-updated");
+        assert_eq!(std::fs::read(dir.join("sub/c.js")).unwrap(), b"new");
         assert!(!dir.join("stale.js").exists());
+        assert!(!dir.join("ext-link").exists());
+        assert_eq!(std::fs::read(outside.join("keep.txt")).unwrap(), b"important");
         let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[test]

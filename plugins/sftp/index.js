@@ -12,7 +12,7 @@ import {
   archiveItem, discoverHosts, hostKey, listDirectory, renameItem, resolveHostHome, resolveHostPath,
 } from "./ops.js";
 import {
-  cancel, chooseInBox, clearSelection, isSelected, move, release, rowPastEdge, select, selectAll, step, visibleEntries,
+  ROW, cancel, chooseInBox, clearSelection, isSelected, move, release, rowPastEdge, select, selectAll, step, visibleEntries,
 } from "./pointer.js";
 import { cancelCopy, followCopy, runCopy } from "./transfer.js";
 import { getTendrPrefs } from "../lib/prefs.js";
@@ -463,11 +463,22 @@ export function closeSftp(view) {
   for (const p of Object.values(view.panes ?? {})) p.scroll.release();
 }
 
+function ensureRowVisible(p, row) {
+  if (row === null || row < 0) return;
+  const height = p.scroll.viewport_size?.()?.height ?? 0;
+  if (height > 0) {
+    const scrolled = p.scroll.offset?.()?.y ?? 0;
+    const top = row * ROW;
+    if (top >= scrolled && top + ROW <= scrolled + height) return;
+  }
+  p.scroll.scroll_to_item(row);
+}
+
 function showEntries(view, p, entries) {
   p.entries = entries;
   if (p.reveal) {
     const row = visibleEntries(p).findIndex((e) => e.name === p.reveal);
-    if (row >= 0) p.scroll.scroll_to_item(row);
+    if (row >= 0) ensureRowVisible(p, row);
     p.reveal = null;
   }
   const nonHidden = entries.filter((e) => !e.name.startsWith(".")).length;
@@ -498,7 +509,7 @@ function pressKey(view, e, cx) {
   }
   else if (e.key === "up" || e.key === "down") {
     const row = step(view, slot, e.key === "up" ? -1 : 1, shift);
-    if (row !== null) p.scroll.scroll_to_item(row);
+    ensureRowVisible(p, row);
   } else if (e.key === "enter") { if (only) startRename(view, slot, only.name); }
   else if (e.key === "space") { if (only && !only.dir) openEntry(view, slot, only, cx); }
   else return;
@@ -511,7 +522,7 @@ function scrollAtEdge(view, cx) {
   view.edgeScroll = true;
   cx.spawn(async (context) => {
     for (let row; (row = rowPastEdge(view)) !== null;) {
-      view.panes[view.press.slot].scroll.scroll_to_item(row);
+      ensureRowVisible(view.panes[view.press.slot], row);
       context.notify();
       await context.sleep(40);
       if (view.press?.marquee) chooseInBox(view);

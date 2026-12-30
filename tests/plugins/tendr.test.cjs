@@ -357,7 +357,7 @@ registerLazyModule("chat/index", { initChat, renderChat, closeChat });
 registerLazyModule("chat/overlays", { initChatModelOverlay, closeChatModelOverlay, renderChatMenuOverlay, renderChatSessionOverlay, renderChatActivityOverlay, renderChatMessageMenuOverlay, renderChatModelOverlay });
 `;
 
-vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + lazyRegister + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.perfApi = { dualSurfaces }; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + lazyRegister + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.perfApi = { dualSurfaces, lazyEntry, registerLazyModule }; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 async function drain() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -2279,6 +2279,41 @@ async function main() {
   const s1 = box.perfApi.dualSurfaces({ background: "#181818", foreground: "#eeeeee" });
   const s2 = box.perfApi.dualSurfaces({ background: "#181818", foreground: "#eeeeee" });
   assert.equal(s1, s2, "dualSurfaces memoizes identical theme colors");
+
+  {
+    let resolveLoad;
+    let initCalls = 0, closeCalls = 0, failInit = true;
+    const fakeKey = "test/lazy-lifecycle";
+    const entry = box.perfApi.lazyEntry("fake", fakeKey, () => new Promise((r) => { resolveLoad = r; }), {
+      init: () => { initCalls += 1; if (failInit) throw new Error("boom"); },
+      close: () => { closeCalls += 1; },
+      render: () => node("fake-ready"),
+    });
+    const earlyCloseView = {};
+    entry.init(earlyCloseView, {}, cx);
+    assert.ok(findById(entry.render(earlyCloseView, {}, cx), "lazy-loading-fake"), "shows loading indicator before async module resolves");
+    entry.close(earlyCloseView);
+    const mod = { ok: true };
+    box.perfApi.registerLazyModule(fakeKey, mod);
+    resolveLoad(mod);
+    await drain();
+    assert.equal(initCalls, 0, "closing before load resolves skips init");
+    assert.equal(closeCalls, 0, "closing before ready skips close");
+
+    const errView = {};
+    entry.init(errView, {}, cx);
+    const errTree = entry.render(errView, {}, cx);
+    assert.ok(findById(errTree, "lazy-error-fake"), "init failure renders error state");
+    entry.close(errView);
+    assert.equal(closeCalls, 0, "closing an errored view skips feature close");
+
+    failInit = false;
+    const retryView = {};
+    entry.init(retryView, {}, cx);
+    assert.equal(entry.render(retryView, {}, cx).kind, "fake-ready", "ready view delegates to render");
+    entry.close(retryView);
+    assert.equal(closeCalls, 1, "closing a ready view invokes feature close");
+  }
 
   const origPanes = box.panes;
   let panesCalls = 0;

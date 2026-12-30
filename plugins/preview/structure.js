@@ -14,6 +14,7 @@ import { structureKind } from "./structure-kind.js";
 const MOST_TEXT = 8_000_000;
 const MOST_CUBE_TEXT = 512 * 1024;
 const MOST_ATOMS = 5000;
+const MAX_CACHED_FRAMES = 12;
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
 const LOOKS = /** @type {const} */ ([["spheres", "Spheres (OVITO)"], ["sticks", "Ball and stick"]]);
 /** A color of the theme, without its opacity. @param {string} name @param {string} other @returns {`#${string}`} */
@@ -56,7 +57,13 @@ export const structurePreviewer = {
         throw new PreviewError("No structure could be read from this file");
       }
       if (read.elems.length > MOST_ATOMS) throw new PreviewError(`${read.elems.length} atoms are too many to show here`);
+      steps.delete(next);
       steps.set(next, read);
+      while (steps.size > MAX_CACHED_FRAMES) {
+        const oldest = steps.keys().next().value;
+        if (oldest === undefined) break;
+        steps.delete(oldest);
+      }
       scene.set({ ...sceneOf(read, style, parseInt(plain("dim", "#888888").slice(1), 16)), below });
       step = next;
       shown = as;

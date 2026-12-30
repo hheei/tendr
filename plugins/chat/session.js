@@ -148,18 +148,24 @@ export function initChatDetector(view, cx, opts = {}) {
     offline: false,
     attempts: 0,
     retryScheduled: false,
+    retryOnActive: false,
     closed: false,
   };
   if (!cx?.spawn) return;
   syncChatDetector(view, cx);
 }
 
-function scheduleDetectorRetry(view, cx) {
+function scheduleDetectorRetry(view, cx, { countFailure = true } = {}) {
   const d = view?.chatDetector;
   if (!d || d.closed || d.retryScheduled || !cx?.spawn) return;
+  if (window()?.active === false) {
+    d.retryOnActive = true;
+    return;
+  }
   const delay = DETECTOR_BACKOFF_MS[Math.min(d.attempts, DETECTOR_BACKOFF_MS.length - 1)];
-  d.attempts += 1;
+  if (countFailure) d.attempts += 1;
   d.retryScheduled = true;
+  d.retryOnActive = false;
   const seq = d.seq;
   cx.spawn(async (retryCx) => {
     await retryCx.sleep(delay);
@@ -167,7 +173,7 @@ function scheduleDetectorRetry(view, cx) {
     d.retryScheduled = false;
     if (!d.offline) return;
     if (window()?.active === false) {
-      scheduleDetectorRetry(view, retryCx);
+      d.retryOnActive = true;
       return;
     }
     d.host = undefined;
@@ -181,11 +187,16 @@ export function syncChatDetector(view, cx, activeSpace = undefined) {
   if (!d || d.closed || !cx?.spawn) return;
   const space = activeSpace !== undefined ? activeSpace : spaces().find((s) => s.active);
   const wantHost = space?.machine ?? null;
+  if (d.retryOnActive && d.offline && window()?.active !== false) {
+    d.retryOnActive = false;
+    d.host = undefined;
+  }
   if (d.host === wantHost) return;
   if (d.host !== undefined && d.host !== wantHost) d.attempts = 0;
   d.host = wantHost;
   d.offline = false;
   d.retryScheduled = false;
+  d.retryOnActive = false;
   const seq = ++d.seq;
 
   cx.spawn(async (spawnCx) => {

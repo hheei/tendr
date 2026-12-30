@@ -677,3 +677,24 @@ test("Project header includes Copy mode toggle beside Shared/Local and Git exclu
   assert.deepEqual(queued[1], { op: "projectEditSkillsMode", on: "judy", projectName: "agents-mono", mode: "" });
   assert.equal(view.projects[0].skills.mode, "", "toggling again resets project skills.mode to inherit merge");
 });
+
+test("Skillshare recomputeDisplay derives from snapshot + pending/hostQueue and preserves queue across context resets", async () => {
+  const { view } = await panel();
+  view.ctx = { on: "judy", folder: "/a", spaceFolder: "/a" };
+  view.snapshotRaw = { global: { targetFilters: {} } };
+  view.snapshotProjects = [
+    { name: "agents-mono", root: "/a", origin: "local", gitExcludeOn: true, targets: ["agents"], skills: { mode: "", include: [], exclude: [] } },
+  ];
+  const op = { op: "projectEditSkillsMode", on: "judy", projectName: "agents-mono", mode: "copy" };
+  view.pending = [op];
+  view.recomputeDisplay();
+  assert.equal(view.projects[0].skills.mode, "copy", "pending op overlays canonical snapshot");
+
+  view.pending = [];
+  view.recomputeDisplay();
+  assert.equal(view.projects[0].skills.mode, "", "dropping failed op cleanly rolls back to canonical snapshot");
+
+  view.queueLightOp(op);
+  view.resetContextState();
+  assert.equal(view.hostQueue("judy").length, 1, "host-scoped opQueue survives workspace context switch");
+});

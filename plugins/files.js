@@ -11,7 +11,7 @@ const FILES_SCANS = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
 const FILES_ROW_HEIGHT = 28;
 const FILES_SAVED_LIMIT = 24;
 
-async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactive }, cx, current) {
+async function filesRepoStatus(view, root, on, { after, visiting, urgent, allowInactive }, cx, current) {
   const repo = JSON.stringify([on, root]);
   const now = Date.now();
   for (const [k, scan] of FILES_SCANS) {
@@ -26,7 +26,8 @@ async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactiv
       if (!allowInactive && window()?.active === false) return null;
       let finish;
       const done = new Promise((resolve) => { finish = resolve; });
-      const next = /** @type {any} */ ({ done });
+      const next = /** @type {any} */ ({ repo, done, finish });
+      view.ownedScans?.add(next);
       next.task = cx.spawn(async (taskCx) => {
         try {
           await taskCx.sleep(25);
@@ -49,6 +50,7 @@ async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactiv
             if (next.status?.code !== 0 && FILES_SCANS.get(repo) === next) FILES_SCANS.delete(repo);
           }
         } finally {
+          view.ownedScans?.delete(next);
           finish();
         }
       });
@@ -166,6 +168,7 @@ async function loadFilesFolder(view, path, context) {
       .slice(0, Math.max(0, Math.min(FILES_PER_FOLDER, FILES_TOTAL - used)))
       .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)),
   );
+  view.treeVersion = (view.treeVersion ?? 0) + 1;
   if (entries.length > FILES_PER_FOLDER || used + entries.length > FILES_TOTAL) view.limited = true;
 }
 
@@ -184,6 +187,7 @@ function refreshFiles(view, cx) {
     view.on = on;
     view.entries = new Map();
     view.folders = new Set(saved);
+    view.treeVersion = (view.treeVersion ?? 0) + 1;
     view.pending = new Set();
     view.marks = {};
     view.error = null;
@@ -224,7 +228,7 @@ function refreshFiles(view, cx) {
       let covered = dirtyAtListing;
       if (top?.code === 0) {
         const root = top.stdout.trim();
-        const scan = await filesRepoStatus(root, on, request, loadCx, () => view.context === context);
+        const scan = await filesRepoStatus(view, root, on, request, loadCx, () => view.context === context);
         if (!scan || !filesCurrent(view, context)) return;
         const { status, started, pollAt, watchAt } = scan;
         context.lastStatus = started;
@@ -277,8 +281,10 @@ function toggleFilesFolder(view, path, cx) {
         view.entries.delete(folder);
       }
     }
+    view.treeVersion = (view.treeVersion ?? 0) + 1;
   } else {
     view.folders.add(path);
+    view.treeVersion = (view.treeVersion ?? 0) + 1;
     if (!view.entries.has(path) && !view.pending.has(path)) {
       const context = view.context;
       view.pending.add(path);
@@ -332,12 +338,30 @@ function renderFileRow(view, item, t) {
     ));
 }
 
+function filesCacheKey(view) {
+  let key = `${view.treeVersion ?? 0}:${view.root ?? ""}:${view.folders.size}:${view.entries.size}`;
+  for (const [dir, list] of view.entries) key += `|${dir}:${list.length}`;
+  return key;
+}
+
+function flatFilesRows(view) {
+  const key = filesCacheKey(view);
+  if (view._flatCache?.key === key && view._flatCache.entries === view.entries && view._flatCache.folders === view.folders) {
+    return view._flatCache.rows;
+  }
+  const rows = collectFilesRows(view, "", 0, []);
+  view._flatCache = { key, entries: view.entries, folders: view.folders, rows };
+  return rows;
+}
+
 export function initFiles(_cx) {
   return {
     shown: false,
     closed: false,
     pollToken: 0,
     pollTimerScheduled: false,
+    treeVersion: 0,
+    ownedScans: new Set(),
     saved: new Map(),
     entries: new Map(),
     folders: new Set(),
@@ -350,13 +374,18 @@ export function closeFiles(view) {
   view.closed = true;
   view.pollToken += 1;
   view.context?.watch?.pending?.cancel();
+  for (const scan of view.ownedScans ?? []) {
+    if (FILES_SCANS.get(scan.repo) === scan) FILES_SCANS.delete(scan.repo);
+    scan.finish?.();
+  }
+  view.ownedScans?.clear();
 }
 
 export function renderFiles(view, t, cx) {
   if (filesKey() !== view.context?.key) refreshFiles(view, cx);
   else refreshFilesIfDue(view, cx);
   scheduleFilesPoll(view, cx);
-  const rows = collectFilesRows(view, "", 0, []);
+  const rows = flatFilesRows(view);
   const empty = view.error || (view.loading ? "Loading files…" : view.root ? "No files" : "No folder");
   return v_flex()
     .id("files")

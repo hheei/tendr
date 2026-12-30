@@ -2,7 +2,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import {
-  exec, spaces, agents, focused, machines, shared, setShared, theme,
+  exec, spaces, agents, focused, machines, shared, setShared, theme, window,
   closeOverlay, nextCommand, readTextFile, knownAgents, props as blockProps,
 } from "herdr";
 import { SKILLSHARE_OVERLAY_KEY } from "../lib/keys.js";
@@ -42,7 +42,8 @@ export { SKILLSHARE_OVERLAY_KEY };
 
 const RECENT = "skillshare.recent.v1";
 const IN_SYNC_VIEW = "skillshare.inSyncView.v1";
-const POLL = 20000, CHECK_EVERY = 10 * 60 * 1000, MACHINES_POLL = 60000, NOTICE_MS = 4000, PROBLEM_MS = 8000;
+const POLL = 60000, CHECK_EVERY = 10 * 60 * 1000, MACHINES_POLL = 60000, NOTICE_MS = 4000, PROBLEM_MS = 8000;
+const hostQueueKey = (on) => on ?? "";
 const noticeTtl = (n) => (n.kind === "warn" || n.kind === "error" ? PROBLEM_MS : NOTICE_MS);
 const expired = (n) => Date.now() - n.at > noticeTtl(n);
 const PATHS = 'PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH';
@@ -100,6 +101,7 @@ export default class Skillshare extends View {
     this.query = "";
     this.expanded = new Set();
     this.pending = [];
+    this.opQueues = new Map();
     this.shownNotice = null;
     this.nextRequest = channel.listen();
     this.lastAgent = null;
@@ -118,10 +120,12 @@ export default class Skillshare extends View {
 
     const hidden = () => Boolean(this.closed);
     cx.timer.every(POLL, (cx) => {
-      if (hidden()) return;
-      if (!this.busyAt(this.ctx?.on)) this.refresh(cx, false);
+      if (hidden() || window()?.active === false) return;
+      if (this.busyAt(this.ctx?.on) || this.hostQueue(this.ctx?.on).length) return;
+      if (this.loadedAt && !this.project) this.refreshLight(cx);
+      else this.refresh(cx, false);
     });
-    cx.timer.every(MACHINES_POLL, (cx) => { if (this.view === "machines" && !hidden()) this.loadMachines(cx); });
+    cx.timer.every(MACHINES_POLL, (cx) => { if (this.view === "machines" && !hidden() && window()?.active !== false) this.loadMachines(cx); });
     cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "focus") this.handle.focus(); cx.notify(); } });
   }
 
@@ -143,9 +147,13 @@ export default class Skillshare extends View {
   }
 
   resetContextState() {
+    this.snapshotRaw = {};
+    this.snapshotProjects = [];
     this.raw = {};
     this.items = [];
     this.loadedAt = 0;
+    this.readSeq = 0;
+    this.appliedReadSeq = 0;
     this.projectKnown = false;
     this.checks = {};
     this.checkKey = null;
@@ -166,10 +174,35 @@ export default class Skillshare extends View {
     this.skillOrder = new Map();
     this.hoveredRow = null;
     this.hoveredDetected = null;
-    this.opQueue = [];
     this.loading = false;
     this.error = null;
     this.initSelectors();
+  }
+
+  hostQueue(on) {
+    if (!this.opQueues) this.opQueues = new Map();
+    const key = hostQueueKey(on);
+    let q = this.opQueues.get(key);
+    if (!q) {
+      q = [];
+      this.opQueues.set(key, q);
+    }
+    return q;
+  }
+
+  recomputeDisplay() {
+    const on = this.ctx?.on ?? null;
+    let state = {
+      raw: this.snapshotRaw ?? this.raw ?? {},
+      projects: this.snapshotProjects ?? this.projects ?? [],
+    };
+    const active = (this.pending ?? []).filter((r) => !r.ended && (r.on ?? null) === on);
+    const queued = this.hostQueue(on);
+    for (const req of [...active, ...queued]) {
+      state = applyOptimisticState(state, req);
+    }
+    this.raw = state.raw;
+    this.projects = state.projects;
   }
 
   initSelectors() {
@@ -234,7 +267,7 @@ export default class Skillshare extends View {
     const ctx = this.ctx;
     if (!ctx || this.loading) return;
     this.loading = true;
-    const token = this.token, ended = endedRequests(this.pending);
+    const token = this.token, seq = ++this.readSeq, ended = endedRequests(this.pending);
     cx.spawn(async (cx) => {
       try {
         const { on, folder, spaceFolder } = ctx;
@@ -243,13 +276,13 @@ export default class Skillshare extends View {
           findProject(io, on, [folder, spaceFolder]),
           loadProjects(io, on),
           loadDetectedProjects(io, on),
-          loadSkillDescriptions(io, on, this.raw?.global?.sourcePath ?? ""),
+          loadSkillDescriptions(io, on, this.snapshotRaw?.global?.sourcePath ?? this.raw?.global?.sourcePath ?? ""),
         ]);
-        if (token !== this.token) return;
+        if (token !== this.token || seq < this.appliedReadSeq) return;
         const matched = project ? null : matchRegisteredProject(projects, [folder, spaceFolder]);
         const refreshing = this.loadedAt && this.project === project;
         this.project = project;
-        this.projects = projects;
+        this.snapshotProjects = projects;
         this.detectedProjects = detectedProjects;
         this.descriptions = descriptions;
         this.matchedProject = matched;
@@ -258,14 +291,17 @@ export default class Skillshare extends View {
         if (!this.selectedProject && projects.length) this.selectedProject = matched?.name ?? projects[0]?.name ?? null;
         const wantCheck = network || Date.now() - this.checkedAt > CHECK_EVERY || this.checkKey !== `${on}:${project}`;
         const res = await loadResources(io, on, project, network, (partial) => {
-          if (token !== this.token || refreshing) return;
-          this.raw = partial.raw; this.git = partial.git; this.version = partial.version ?? this.version; this.error = null;
+          if (token !== this.token || refreshing || seq < this.appliedReadSeq) return;
+          this.snapshotRaw = partial.raw; this.git = partial.git; this.version = partial.version ?? this.version; this.error = null;
+          this.recomputeDisplay();
           this.rebuild(); cx.notify();
-        }, refreshing ? this.raw : {});
-        if (token !== this.token) return;
-        this.raw = res.raw; this.git = res.git; this.version = res.version ?? this.version; this.error = null;
+        }, refreshing ? (this.snapshotRaw ?? this.raw) : {});
+        if (token !== this.token || seq < this.appliedReadSeq) return;
+        this.appliedReadSeq = seq;
+        this.snapshotRaw = res.raw; this.git = res.git; this.version = res.version ?? this.version; this.error = null;
         const { pending, late } = afterRead(this.pending, ended, wantCheck);
         this.pending = pending;
+        this.recomputeDisplay();
         this.rebuild(); this.loadedAt = Date.now();
         cx.notify();
         if (wantCheck) {
@@ -273,12 +309,14 @@ export default class Skillshare extends View {
           const checks = await loadChecks(io, on, project);
           if (token !== this.token) return;
           this.checks = checks; this.pending = afterChecks(this.pending, late);
+          this.recomputeDisplay();
           this.rebuild(); cx.notify();
         }
       } catch (e) {
         if (token !== this.token) return;
         this.error = String(e?.message ?? e);
         this.pending = afterRead(this.pending, ended, false).pending;
+        this.recomputeDisplay();
         this.rebuild(); cx.notify();
       } finally {
         if (token === this.token) this.loading = false;
@@ -295,7 +333,7 @@ export default class Skillshare extends View {
   refreshLight(cx) {
     const ctx = this.ctx;
     if (!ctx) return;
-    const token = this.token;
+    const token = this.token, seq = ++this.readSeq;
     const { on, folder, spaceFolder } = ctx;
     cx.spawn(async (cx) => {
       try {
@@ -305,9 +343,10 @@ export default class Skillshare extends View {
           io.run(["status", "--json", "-g"], { on }),
           io.run(["diff", "--json", "-g"], { on }),
         ]);
-        if (token !== this.token) return;
-        if (this.opQueue.length || this.busyAt(on)) return;
-        this.projects = projects;
+        if (token !== this.token || seq < this.appliedReadSeq) return;
+        if (this.hostQueue(on).length || this.busyAt(on)) return;
+        this.appliedReadSeq = seq;
+        this.snapshotProjects = projects;
         this.matchedProject = this.project ? null : matchRegisteredProject(projects, [folder, spaceFolder]);
         if (this.selectedProject && !projects.some((item) => item.name === this.selectedProject)) {
           this.selectedProject = this.matchedProject?.name ?? projects[0]?.name ?? null;
@@ -316,14 +355,16 @@ export default class Skillshare extends View {
         }
         const st = parseJSON(statusRes.stdout);
         const df = parseJSON(diffRes.stdout);
-        if (this.raw?.global) {
-          const nextGlobal = { ...this.raw.global };
+        const baseRaw = this.snapshotRaw ?? this.raw;
+        if (baseRaw?.global) {
+          const nextGlobal = { ...baseRaw.global };
           const fields = statusRes.code === 0 ? statusFields(st, nextGlobal.sourcePath) : null;
           if (fields) Object.assign(nextGlobal, fields);
           if (diffRes.code === 0 && df) nextGlobal.diff = df;
-          this.raw = { ...this.raw, global: nextGlobal };
+          this.snapshotRaw = { ...baseRaw, global: nextGlobal };
         }
         this.pending = afterRead(this.pending, endedRequests(this.pending), false).pending;
+        this.recomputeDisplay();
         this.rebuild();
         cx.notify();
       } catch {
@@ -346,26 +387,27 @@ export default class Skillshare extends View {
   }
 
   queueLightOp(req) {
+    const queue = this.hostQueue(req.on);
     const keyFn = opPolicy(req.op).coalesce;
     if (keyFn) {
       const key = keyFn(req);
-      const idx = this.opQueue.findIndex((q) => opPolicy(q.op).coalesce?.(q) === key);
-      if (idx >= 0) { this.opQueue[idx] = req; return; }
+      const idx = queue.findIndex((q) => opPolicy(q.op).coalesce?.(q) === key);
+      if (idx >= 0) { queue[idx] = req; return; }
     }
-    this.opQueue.push(req);
+    queue.push(req);
   }
 
   enqueueOrRun(req, cx) {
-    this.applyOptimistic(req);
-    cx.notify();
     if (opPolicy(req.op).light && channel.busyAt(req.on)) {
       this.queueLightOp(req);
+      this.recomputeDisplay();
+      cx.notify();
       return;
     }
-    this.perform(req, cx, { optimisticDone: true });
+    this.perform(req, cx);
   }
 
-  perform(req, cx, opts = {}) {
+  perform(req, cx) {
     if (req.op === "show") {
       this.view = "library"; this.kind = "skills";
       if (this.project) this.scope = req.scope;
@@ -373,18 +415,25 @@ export default class Skillshare extends View {
       if (!this.busyAt(this.ctx?.on)) this.refresh(cx, false);
       cx.notify(); return;
     }
-    if (!opts.optimisticDone) this.applyOptimistic(req);
     const policy = opPolicy(req.op);
     if (!channel.claim(req.on, "Working…")) {
       if (policy.light) {
         this.queueLightOp(req);
+        this.recomputeDisplay();
         cx.notify(); return;
       }
       if (req.op !== "refresh") channel.say("warn", "skillshare is busy on that machine; try again when it finishes");
       return;
     }
-    this.pending.push(req); this.rebuild(); cx.notify();
-    const drop = () => { this.pending = this.pending.filter((r) => r !== req); this.rebuild(); };
+    this.pending.push(req);
+    this.recomputeDisplay();
+    this.rebuild();
+    cx.notify();
+    const drop = () => {
+      this.pending = this.pending.filter((r) => r !== req);
+      this.recomputeDisplay();
+      this.rebuild();
+    };
     cx.spawn(async (cx) => {
       const step = (text) => { channel.step(req.on, text); cx.notify(); };
       try {
@@ -402,9 +451,9 @@ export default class Skillshare extends View {
         req.ended = true;
         if (policy.resetChecks) this.checkedAt = 0;
         channel.release(req.on);
-        const nextQueued = this.opQueue.shift();
+        const nextQueued = this.hostQueue(req.on).shift();
         if (nextQueued) {
-          this.perform(nextQueued, cx, { optimisticDone: true });
+          this.perform(nextQueued, cx);
         } else if (policy.light) {
           this.refreshLight(cx);
         } else {
