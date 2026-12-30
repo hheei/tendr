@@ -151,14 +151,51 @@ export function surfaceCard(s, children, id) {
     .children(children);
 }
 
-/** A Settings-style titled section group (Title Case heading + optional muted hint + card).
- * @param {any} s @param {any} t @param {string} title @param {string | number | null | undefined} hint @param {any} card */
-export function surfaceGroup(s, t, title, hint, card) {
+/** @param {any} s @param {any} t @param {string} title @param {string | number | null | undefined} hint @param {any} card @param {any} [action] */
+export function surfaceGroup(s, t, title, hint, card, action = null) {
   return v_flex().w_full().flex_none()
     .child(h_flex().items_center().justify_between().gap(8).px(10).pb(8)
-      .child(div().text_size(TEXT.body).font_semibold().text_color(t.foreground).child(title))
-      .when(hint != null && hint !== "", (el) => el.child(div().text_size(TEXT.tiny).text_color(t.muted).child(String(hint)))))
+      .child(h_flex().min_w(0).gap(8).items_center()
+        .child(div().text_size(TEXT.body).font_semibold().text_color(t.foreground).child(title))
+        .when(Boolean(action) && hint != null && hint !== "", (el) => el.child(div().truncate().text_size(TEXT.tiny).text_color(t.muted).child(`— ${hint}`))))
+      .when(Boolean(action), (el) => el.child(action))
+      .when(!action && hint != null && hint !== "", (el) => el.child(div().text_size(TEXT.tiny).text_color(t.muted).child(String(hint)))))
     .child(card);
+}
+
+/** @param {any} t @param {string} id @param {string} label @param {Act} click
+ * @param {{ icon?: any, color?: Color, disabled?: boolean }} [look] */
+export function sectionAction(t, id, label, click, { icon, color, disabled = false } = {}) {
+  const col = color ?? t.accent;
+  const el = h_flex().id(id).h(22).px(4).gap(5).flex_none().items_center().rounded(RADIUS.mark)
+    .text_size(TEXT.small).font_medium().text_color(disabled ? t.dim : col)
+    .children(icon ? [glyph(icon, 14)] : []).child(label);
+  return disabled ? el.opacity(0.5) : pressed(el.hover((st) => st.opacity(0.72)), click);
+}
+
+/** @param {any} s @param {any[]} items */
+export function toolbarCapsule(s, items) {
+  const list = items.filter(Boolean);
+  if (!list.length) return null;
+  const sep = () => div().w(1).h(14).mx(1).flex_none().bg(s.border);
+  return h_flex().h(28).flex_none().p(2).items_center().rounded_full()
+    .bg(s.field).border_1().border_color(s.border)
+    .children(list.flatMap((it, i) => (i ? [sep(), it] : [it])));
+}
+
+/** @param {any} t @param {any} s @param {string} id
+ * @param {{ icon?: any, label?: string, tip?: string | null, onClick?: Act | null, disabled?: boolean, color?: Color, hoverColor?: Color }} opts */
+export function capsuleItem(t, s, id, { icon, label, tip = null, onClick = null, disabled = false, color, hoverColor } = {}) {
+  const baseColor = disabled ? t.dim : (color ?? (label ? t.foreground : t.muted));
+  const el = h_flex().id(id).h(24).flex_none().items_center().justify_center().rounded_full()
+    .when(Boolean(label), (it) => it.px(10).gap(5).text_size(TEXT.small).font_medium())
+    .when(!label, (it) => it.w(26))
+    .text_color(baseColor)
+    .children(icon ? [glyph(icon, label ? 13 : 14)] : [])
+    .when(Boolean(label), (it) => it.child(label))
+    .when(Boolean(tip), (it) => it.tooltip(tip));
+  if (disabled || !onClick) return el.opacity(0.5);
+  return pressed(el.hover((st) => st.bg(s.rowHover).text_color(hoverColor ?? t.foreground)), onClick);
 }
 
 /** What fills a window or dialog of Tendr's, which the app frames; windowBar goes on top. @param {any} t @param {string} id */

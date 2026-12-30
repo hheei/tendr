@@ -384,6 +384,7 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   assert.ok(projNodes.find((n) => n.id === "ptog-cupc-global:skills:atoms-skill"), "has unified toggle switch");
   assert.ok(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-agents"), "has agents harness icon");
   assert.ok(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-codex"), "has codex harness icon");
+  assert.ok(projNodes.find((n) => n.id === "parchive-cupc"), "has compact trash archive button for managed projects");
 });
 
 test("Floating window chrome names its host, Settings-twin left rail, and Esc closes cleanly", async () => {

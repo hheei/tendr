@@ -172,3 +172,22 @@ test("projectEditSkills, projectEditTargets, globalEditSkills, and applyAssignme
   assert.equal((await operate({ op: "projectRemove", on: "judy", projectName: "cupc", shared: true }, io)).kind, "done");
   assert.deepEqual(calls[0].args, ["project", "remove", "cupc", "--yes", "--json", "-g", "--shared"]);
 });
+
+test("projectSync and sync surface kept-local warnings and offer forceSync", async () => {
+  const warnText = "cupc@agents: kept local: atoms-skill (sync --force replaces them)";
+  const { io, calls } = machine({
+    jobs: {
+      "project sync cupc --json -g": { stdout: JSON.stringify({ warnings: [warnText] }) },
+      "sync --all --force --json -g": { stdout: JSON.stringify({ targets: 1 }) },
+    },
+  });
+  const res = await operate({ op: "projectSync", on: "judy", projectName: "cupc" }, io);
+  assert.equal(res.kind, "warn");
+  assert.equal(res.text, warnText);
+  assert.deepEqual(res.forceSync, {
+    op: "sync", on: "judy", project: null, scopes: ["global"], plugins: false, label: "cupc", force: true,
+  });
+  const forced = await operate(res.forceSync, io);
+  assert.equal(forced.kind, "done");
+  assert.equal(calls.at(-1), "sync --all --force --json -g");
+});

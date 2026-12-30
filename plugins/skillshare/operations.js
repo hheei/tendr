@@ -10,6 +10,16 @@ const done = (text) => ({ kind: "done", text });
 const warn = (text) => ({ kind: "warn", text });
 const error = (text) => ({ kind: "error", text });
 const outcome = (r, ok, what) => (r.code === 0 ? done(ok) : error(failure(r, what)));
+const keptLocalWarnings = (stdout) => {
+  const j = parseJSON(stdout);
+  if (!j || typeof j !== "object") return [];
+  const list = [
+    ...(Array.isArray(j.warnings) ? j.warnings : []),
+    ...(Array.isArray(j.sync?.warnings) ? j.sync.warnings : []),
+    ...((Array.isArray(j.details) ? j.details : []).flatMap((d) => (Array.isArray(d?.warnings) ? d.warnings : []))),
+  ].filter((w) => typeof w === "string" && /kept local|--force/i.test(w));
+  return [...new Set(list)];
+};
 
 export async function operate(req, io) {
   const op = OPS[req.op];
@@ -20,14 +30,33 @@ const at = (req, scope) => ({ on: req.on ?? null, cwd: scope === "project" ? req
 
 const OPS = {
   async sync(req, { job, step }) {
+    const warnings = [];
     for (const scope of req.scopes) {
-      step(req.label ? `Syncing on ${req.label}…` : `Syncing ${scope}…`);
-      const r = await job(["sync", "--all", "--json", flag(scope)], at(req, scope));
+      step(req.label ? `${req.force ? "Force syncing" : "Syncing"} on ${req.label}…` : `${req.force ? "Force syncing" : "Syncing"} ${scope}…`);
+      const args = ["sync", "--all", ...(req.force ? ["--force"] : []), "--json", flag(scope)];
+      const r = await job(args, at(req, scope));
       if (r.code !== 0) return error(failure(r, "skillshare sync"));
+      if (!req.force) warnings.push(...keptLocalWarnings(r.stdout));
       if (req.plugins) {
         const p = await job(["sync", "plugins", "--json", flag(scope)], at(req, scope));
         if (p.code !== 0) return error(failure(p, "skillshare sync plugins"));
       }
+    }
+    if (warnings.length) {
+      return {
+        ...warn(warnings[0]),
+        forceSync: {
+          op: "sync",
+          on: req.on ?? null,
+          project: req.project ?? null,
+          scopes: req.scopes,
+          plugins: Boolean(req.plugins),
+          label: req.label ?? null,
+          machines: Boolean(req.machines),
+          force: true,
+        },
+        ...(req.machines ? { machines: true } : {}),
+      };
     }
     const msg = req.label
       ? `Synced on ${req.label}`
@@ -39,7 +68,23 @@ const OPS = {
     const exec = run ?? job;
     step(`Syncing ${req.projectName}…`);
     const r = await exec(["project", "sync", req.projectName, "--json", "-g"], { on: req.on ?? null });
-    return outcome(r, `Synced project ${req.projectName}`, "skillshare project sync");
+    if (r.code !== 0) return error(failure(r, "skillshare project sync"));
+    const warnings = keptLocalWarnings(r.stdout);
+    if (warnings.length) {
+      return {
+        ...warn(warnings[0]),
+        forceSync: {
+          op: "sync",
+          on: req.on ?? null,
+          project: null,
+          scopes: ["global"],
+          plugins: false,
+          label: req.projectName,
+          force: true,
+        },
+      };
+    }
+    return done(`Synced project ${req.projectName}`);
   },
 
   async projectAdd(req, { run, job, step }) {

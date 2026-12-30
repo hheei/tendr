@@ -186,15 +186,10 @@ export function createDetailMethods({ machineIO, request }) {
             const harnessIcons = rowHarnesses.map((h) => {
               const harnessOn = curTargets.has(h);
               const active = harnessOn && on;
-              const tip = active
-                ? `${h} · active (click to deactivate)`
-                : harnessOn
-                  ? `${h} · enabled on project (turn on skill to apply)`
-                  : `${h} · inactive (click to activate)`;
               return div().id(`asg-ph-${pr.name}-${h}`).size(24).flex_none().flex().items_center().justify_center()
                 .rounded(RADIUS.mark).cursor_pointer()
                 .hover((st) => st.bg(t.hover))
-                .tooltip(tip)
+                .tooltip(h)
                 .on_mouse_down("left", stop)
                 .on_click((_e, c) => {
                   c.stop_propagation();
@@ -264,7 +259,7 @@ export function createDetailMethods({ machineIO, request }) {
         const headerBar = h_flex().id("preview-file-bar").h(34).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
           .child(svg("mods/files/file.svg").size(13).flex_none().text_color(t.muted))
           .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(TEXT.tiny).text_color(t.muted).child(this.file))
-          .child(iconButton(t, "preview-back", glyphPath("close"), "Back to Overview", (c) => this.selectFile(null, c), { size: 20 }));
+          .child(iconButton(t, "preview-back", glyphPath("close"), "Overview", (c) => this.selectFile(null, c), { size: 20 }));
         let fileContent;
         if (this.filePreview) {
           fileContent = renderFilePreview(this.filePreview, cx);

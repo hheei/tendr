@@ -64,6 +64,15 @@ export function createDialogMethods({ channel, machineIO, sh, request, RECENT })
           [note(t, `${it.scope} · ${p.on ?? "Local"}`), note(t, wording[p.action], t.foreground)],
           [button(t, "cancel", "Cancel", close), button(t, "go", label, go, { color: p.action === "remove" ? t.ansi1 : undefined })], close, null);
       }
+      if (p.role === "archiveProject") {
+        const go = () => { sendReq({ op: "projectRemove", on: p.on, projectName: p.projectName, shared: Boolean(p.shared) }); close(); };
+        return dialogFrame(t, "archive-project", this.handle, `Archive “${p.projectName}”?`,
+          [note(t, p.shared
+            ? "Detaches Skillshare skills from this project and removes it from config.yaml. Your project files stay untouched."
+            : "Detaches Skillshare skills from this project and removes its local registration. Your project files stay untouched.", t.foreground),
+            p.path ? note(t, p.path) : null],
+          [button(t, "cancel", "Cancel", close), button(t, "go", "Archive", go, { color: t.ansi1 })], close, null);
+      }
       if (p.role === "uninstall") {
         const it = p.item;
         const go = () => { sendReq({ op: "uninstall", on: p.on, project: p.project, item: it }); close(); };
