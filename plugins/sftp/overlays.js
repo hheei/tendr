@@ -49,7 +49,16 @@ export function renderSftpItemMenu(p) {
   const multi = names.length > 1;
   const item = (action, icon, label, color) => menuRow(t, `sftp-item-${action}`, label, () => {
     closeOverlay(p.overlay);
-    setShared(ITEM_ACTION_KEY, { slot: p.slot, name: p.name, names, dir: Boolean(p.dir), action, seq: Date.now() });
+    setShared(ITEM_ACTION_KEY, {
+      slot: p.slot,
+      ...("host" in p ? { host: p.host } : {}),
+      ...("root" in p ? { root: p.root } : {}),
+      name: p.name,
+      names,
+      dir: Boolean(p.dir),
+      action,
+      seq: Date.now(),
+    });
   }, { icon, color });
   const open = { overlay: p.overlay, path: p.path, machine: p.host ?? null, isDir: Boolean(p.dir) };
   return menu(t, "tendr-sftp-item-menu", [

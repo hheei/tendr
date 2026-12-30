@@ -18,8 +18,9 @@ export const stop = (_e, cx) => cx.stop_propagation();
 export const tint = (color, share = "24") => /** @type {Color} */ (`${color.slice(0, 7)}${share}`);
 
 /** A press on it is not one on what is behind it. @param {any} el @param {Act} click */
-const pressed = (el, click) => el.cursor_pointer().on_mouse_down("left", stop)
-  .on_click((_e, cx) => { cx.stop_propagation(); click(cx); });
+const pressed = (el, click) => el.role("button").cursor_pointer().on_mouse_down("left", stop)
+  .on_click((_e, cx) => { cx.stop_propagation(); click(cx); })
+  .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); click(cx); } });
 
 /** @param {any} t @param {any} el @param {boolean} on @param {Color} color */
 const quiet = (t, el, on, color) => el.bg(on ? t.selected : CLEAR).text_color(on ? t.foreground : color)
@@ -29,11 +30,14 @@ const glyph = (icon, size) => typeof icon === "string" && icon.endsWith(".svg") 
 
 /** `size`: 28, 24 in a header, 20 in a line. `icon`: the path of an svg, or an element.
  * @param {any} t @param {string} id @param {any} icon @param {string | null} tip @param {Act} click
- * @param {{ on?: boolean, size?: 28 | 24 | 20, color?: Color }} [look] */
-export function iconButton(t, id, icon, tip, click, { on = false, size = 28, color = t.muted } = {}) {
+ * @param {{ on?: boolean, size?: 28 | 24 | 20, color?: Color, disabled?: boolean }} [look] */
+export function iconButton(t, id, icon, tip, click, { on = false, size = 28, color = t.muted, disabled = false } = {}) {
   const el = div().id(id).size(size).flex_none().flex().items_center().justify_center()
-    .rounded(size === 20 ? RADIUS.mark : RADIUS.control).child(glyph(icon, size === 28 ? 15 : size === 24 ? 14 : 12));
-  return pressed(quiet(t, el, on, color), click).when(Boolean(tip), (it) => it.tooltip(tip));
+    .rounded(size === 20 ? RADIUS.mark : RADIUS.control)
+    .when(Boolean(tip), (it) => it.accessibility_label(tip).tooltip(tip))
+    .child(glyph(icon, size === 28 ? 15 : size === 24 ? 14 : 12));
+  if (disabled) return el.bg(CLEAR).text_color(t.dim).opacity(0.5);
+  return pressed(quiet(t, el, on, color), click);
 }
 
 /** `kind`: "primary" for the one thing to do, "secondary" beside it, "quiet" without a face of its own.

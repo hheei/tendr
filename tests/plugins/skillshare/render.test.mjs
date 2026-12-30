@@ -454,6 +454,7 @@ test("Projects unified toggle and harness icon update project skills and harness
     skills: { include: ["alpha"], exclude: [] }, agents: null, groups: [{ target: "cupc@agents", tools: ["agents"], skillsPath: "/home/u/cupc/.agents/skills" }],
   };
   view.projects = [cupc];
+  view.snapshotProjects = [structuredClone(cupc)];
   view.selectedProject = "cupc";
   view.projectKnown = true;
   view.loadedAt = 1;
@@ -466,9 +467,14 @@ test("Projects unified toggle and harness icon update project skills and harness
       pending: [], errors: {},
     },
   };
+  view.snapshotRaw = structuredClone(view.raw);
   view.rebuild();
   const queued = [];
-  view.enqueueOrRun = (req) => { view.applyOptimistic(req); queued.push(req); };
+  view.enqueueOrRun = (req) => {
+    queued.push(req);
+    view.pending = [...queued];
+    view.recomputeDisplay();
+  };
   const tree = view.renderProjects(colors, view.ctx);
   const nodes = flatten(tree);
   const togAlpha = nodes.find((n) => n.id === "ptog-cupc-global:skills:alpha");
@@ -646,7 +652,9 @@ test("Status bar hides routine success notices and renders wrapped warn card wit
   assert.ok(view.renderStatus(colors), "hovering keeps an expired notice visible");
   view.hoveringNotice = false;
   view.noticeHoldUntil = 0;
-  assert.equal(view.renderStatus(colors), null, "expired notice disappears after hover ends");
+  assert.ok(view.renderStatus(colors), "actionable Force sync warning persists until acted on or dismissed");
+  view.forceSync = null;
+  assert.equal(view.renderStatus(colors), null, "plain expired notice disappears after hover ends");
 });
 
 test("Project header includes Copy mode toggle beside Shared/Local and Git exclude", async () => {
@@ -654,13 +662,15 @@ test("Project header includes Copy mode toggle beside Shared/Local and Git exclu
   const { view } = await panel();
   view.ctx = { on: "judy", folder: "/home/u/agents-mono", spaceFolder: "/home/u/agents-mono" };
   view.loadedAt = Date.now();
-  view.projects = [
+  view.snapshotProjects = [
     { name: "agents-mono", root: "/home/u/agents-mono", origin: "local", gitExcludeOn: true, targets: ["agents", "claude"], skills: { mode: "", include: ["no-comments"], exclude: [] } },
   ];
+  view.projects = view.snapshotProjects;
   view.selectedProject = "agents-mono";
   view.enqueueOrRun = (req, cx) => {
     queued.push(req);
-    view.applyOptimistic(req);
+    view.pending = [req];
+    view.recomputeDisplay();
     cx?.notify?.();
   };
   const cx = { stop_propagation: () => {}, notify: () => {} };

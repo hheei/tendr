@@ -6,10 +6,10 @@ import {
 } from "../model.js";
 import { dualSurfaces } from "../../lib/surfaces.js";
 import {
-  RADIUS, TEXT, dot, field, segments, spinner, stop, toggle,
+  RADIUS, field, segments, spinner, stop,
   separatedRows, surfaceCard, surfaceGroup, sectionAction,
 } from "../../lib/ui.js";
-import { agentIcon, glyphPath, skeleton, note } from "../shared-ui.js";
+import { agentIcon, glyphPath, skeleton, note, skillRow } from "../shared-ui.js";
 
 export function createGlobalMethods({ request }) {
   return {
@@ -92,23 +92,20 @@ export function createGlobalMethods({ request }) {
                 .on_click((_e, cx) => { cx.stop_propagation(); toggleGlobalTargets(it, [h], !on, cx); })
                 .child(agentIcon(t, h, 15, { active: on }));
             });
-            return h_flex().id(`grow-${it.key}`).px(12).py(10).gap(12).items_center()
-              .cursor_pointer().hover((st) => st.bg(s.rowHover))
-              .on_mouse_down("left", stop)
-              .on_click(() => this.openPreview(it, ctx))
-              .child(v_flex().flex_1().min_w(0).gap(3)
-                .child(h_flex().min_w(0).gap(6).items_center()
-                  .when(Boolean(statusColor), (el) => el.child(dot(statusColor, 6, it.state === "missing" || it.state === "off")))
-                  .child(div().min_w(0).truncate().text_size(TEXT.body).font_medium().text_color(enabled ? t.foreground : t.muted).child(it.label))
-                  .when(Boolean(version), (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(version))))
-                .child(div().text_size(TEXT.small).line_height("17px").max_h(34).overflow_hidden().text_color(enabled ? t.muted : t.dim)
-                  .child(description || rowState(it, false))))
-              .child(h_flex().flex_none().gap(10).items_center()
-                .child(h_flex().flex_none().gap(2).items_center().children(harnessIcons))
-                .child(toggle(t, `gtog-${it.key}`, enabled, (cx) => {
-                  const targets = enabled ? [...activeSet] : gl.harnesses;
-                  toggleGlobalTargets(it, targets, !enabled, cx);
-                })));
+            return skillRow(t, s, it, {
+              id: `grow-${it.key}`,
+              enabled,
+              description: description || rowState(it, false),
+              version,
+              statusColor,
+              trailing: h_flex().flex_none().gap(2).items_center().children(harnessIcons),
+              onOpen: () => this.openPreview(it, ctx),
+              toggleId: `gtog-${it.key}`,
+              onToggle: (cx) => {
+                const targets = enabled ? [...activeSet] : gl.harnesses;
+                toggleGlobalTargets(it, targets, !enabled, cx);
+              },
+            });
           });
           list = v_flex().px(24).pb(24)
             .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${orderedGlobal.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), "glist-skills"), globalToolbar));

@@ -147,7 +147,7 @@ function renderRowItem(view, slot, list, idx, t, prefs, target, showHidden, ops)
       if (!isRenaming) ops.finishDrag(view, slot, entry.dir ? abs : p.root, context);
     })
     .on_drop((e, context) => {
-      if (!e?.paths?.length) return;
+      if (!e?.paths?.length || !p.root || p.error) return;
       ops.runTransfer(view, null, e.paths, p.host, entry.dir ? abs : p.root, slot, context);
     })
     .child(itemCore)
@@ -167,7 +167,7 @@ function renderRowItem(view, slot, list, idx, t, prefs, target, showHidden, ops)
     })
     .when(showHoverActions, (el) => el.children([
       ...(entry.dir ? [] : [iconButton(t, `sftp-preview-${slot}-${entry.name}`, sftpIcon("eye"), "Preview", (context) => ops.openEntry(view, slot, entry, context), { size: 20 })]),
-      iconButton(t, `sftp-dl-${slot}-${entry.name}`, sftpIcon("download"), "Download", (context) => ops.downloadItems(view, slot, [abs], context), { size: 20 }),
+      iconButton(t, `sftp-dl-${slot}-${entry.name}`, sftpIcon("download"), "Download", (context) => ops.downloadItems(view, slot, p.host, [abs], context), { size: 20 }),
     ].map((action) => action.on_mouse_up("left", stop))));
 }
 
@@ -350,7 +350,7 @@ export function renderHostPane(view, slot, t, ops, actions = []) {
       ops.finishDrag(view, slot, p.root, context);
     })
     .on_drop((e, context) => {
-      if (!e?.paths?.length) return;
+      if (!e?.paths?.length || !p.root || p.error) return;
       ops.runTransfer(view, null, e.paths, p.host, p.root, slot, context);
     })
     .child(hasRows

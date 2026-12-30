@@ -338,19 +338,11 @@ function renderFileRow(view, item, t) {
     ));
 }
 
-function filesCacheKey(view) {
-  let key = `${view.treeVersion ?? 0}:${view.root ?? ""}:${view.folders.size}:${view.entries.size}`;
-  for (const [dir, list] of view.entries) key += `|${dir}:${list.length}`;
-  return key;
-}
-
 function flatFilesRows(view) {
-  const key = filesCacheKey(view);
-  if (view._flatCache?.key === key && view._flatCache.entries === view.entries && view._flatCache.folders === view.folders) {
-    return view._flatCache.rows;
-  }
+  const version = view.treeVersion ?? 0;
+  if (view._flatCache?.version === version) return view._flatCache.rows;
   const rows = collectFilesRows(view, "", 0, []);
-  view._flatCache = { key, entries: view.entries, folders: view.folders, rows };
+  view._flatCache = { version, rows };
   return rows;
 }
 

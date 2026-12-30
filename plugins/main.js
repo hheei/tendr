@@ -19,32 +19,64 @@ const loadSkillshare = () => loadLazyModule("skillshare/index", () => import("./
 const loadChat = () => loadLazyModule("chat/index", () => import("./chat/index.js"));
 const loadChatOverlays = () => loadLazyModule("chat/overlays", () => import("./chat/overlays.js"));
 
-/** @param {any} v @param {string} viewId */
-function lazyStateOf(v, viewId) {
-  if (!v._lazyStates) v._lazyStates = new Map();
-  let st = v._lazyStates.get(viewId);
-  if (!st) {
-    st = { phase: "idle", error: null };
-    v._lazyStates.set(viewId, st);
-  }
-  return st;
-}
-
 /** @param {string} viewId @param {string} key @param {() => Promise<any>} load
- *  @param {{ init?: (mod: any, v: any, p: any, cx: any) => void, close?: (mod: any, v: any) => any, render: (mod: any, v: any, p: any, cx: any) => any, isReady?: (v: any) => boolean }} spec */
+ *  @param {{ init?: (mod: any, v: any, p: any, cx: any) => void, close?: (mod: any, v: any) => any, render: (mod: any, v: any, p: any, cx: any) => any }} spec */
 function lazyEntry(viewId, key, load, spec) {
+  if (!spec.init) {
+    return {
+      render(v, p, cx) {
+        const cached = peekLazyModule(key);
+        if (cached) return spec.render(cached, v, p, cx);
+        const st = v._lazyMenu?.[viewId];
+        if (!st || st.phase === "idle") {
+          const next = { phase: "loading", error: null };
+          (v._lazyMenu ??= {})[viewId] = next;
+          if (cx?.spawn) {
+            cx.spawn(async (loadCx) => {
+              try {
+                await load();
+                next.phase = "ready";
+              } catch (err) {
+                next.phase = "error";
+                next.error = String(/** @type {any} */ (err)?.message ?? err);
+              }
+              loadCx.notify();
+            });
+          }
+        }
+        const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+        const cur = v._lazyMenu?.[viewId];
+        if (cur?.phase === "error") {
+          return v_flex().id(`lazy-error-${viewId}`).size_full().items_center().justify_center().gap(8).p(16).bg(t.background)
+            .child(div().text_size(TEXT.small).text_color(t.muted).child(cur.error || "Failed to load view"))
+            .child(button(t, `lazy-retry-${viewId}`, "Retry", (retryCx) => {
+              cur.phase = "idle";
+              cur.error = null;
+              retryCx.notify();
+            }, { small: true }));
+        }
+        return v_flex().id(`lazy-loading-${viewId}`).size_full().items_center().justify_center().bg(t.background)
+          .child(spinner(t.muted, 14));
+      },
+    };
+  }
+  const stateOf = (v) => {
+    if (!v._lazy || v._lazy.viewId !== viewId) v._lazy = { viewId, phase: "idle", error: null };
+    return v._lazy;
+  };
   const initialize = (st, mod, v, p, cx) => {
     try {
       spec.init?.(mod, v, p, cx);
       st.phase = "ready";
       st.error = null;
     } catch (err) {
+      try { spec.close?.(mod, v); } catch {}
       st.phase = "error";
       st.error = String(/** @type {any} */ (err)?.message ?? err);
     }
   };
   const start = (v, p, cx) => {
-    const st = lazyStateOf(v, viewId);
+    const st = stateOf(v);
     if (st.phase === "loading" || st.phase === "closed" || st.phase === "ready") return;
     const cached = peekLazyModule(key);
     if (cached) {
@@ -69,13 +101,12 @@ function lazyEntry(viewId, key, load, spec) {
   };
   return {
     init(v, p, cx) {
-      const st = lazyStateOf(v, viewId);
-      st.phase = "idle";
-      st.error = null;
+      v._lazy = { viewId, phase: "idle", error: null };
       start(v, p, cx);
     },
     close(v) {
-      const st = lazyStateOf(v, viewId);
+      const st = v._lazy;
+      if (!st || st.viewId !== viewId) return undefined;
       const wasReady = st.phase === "ready";
       st.phase = "closed";
       if (!wasReady) return undefined;
@@ -83,10 +114,10 @@ function lazyEntry(viewId, key, load, spec) {
       return mod ? spec.close?.(mod, v) : undefined;
     },
     render(v, p, cx) {
-      const st = lazyStateOf(v, viewId);
+      const st = stateOf(v);
       if (st.phase === "idle") {
         const cached = peekLazyModule(key);
-        if (cached && (!spec.init || spec.isReady?.(v))) st.phase = "ready";
+        if (cached && !spec.init) st.phase = "ready";
         else start(v, p, cx);
       }
       if (st.phase === "ready") {
@@ -126,7 +157,6 @@ const VIEWS = {
     init: (m, v, _p, cx) => m.initSftp(v, cx),
     close: (m, v) => m.closeSftp(v),
     render: (m, v, _p, cx) => m.renderSftp(v, cx),
-    isReady: (v) => Boolean(v.panes),
   }),
   "sftp-dir-menu": lazyEntry("sftp-dir-menu", "sftp/overlays", loadSftpOverlays, { render: (m, _v, p) => m.renderSftpDirMenu(p) }),
   "sftp-item-menu": lazyEntry("sftp-item-menu", "sftp/overlays", loadSftpOverlays, { render: (m, _v, p) => m.renderSftpItemMenu(p) }),
@@ -134,19 +164,16 @@ const VIEWS = {
     init: (m, v, _p, cx) => m.initSkillshare(v, cx),
     close: (m, v) => m.closeSkillshare(v),
     render: (m, v, _p, cx) => m.renderSkillshare(v, cx),
-    isReady: (v) => Boolean(v._skillshare),
   }),
   "skillshare-dialog": lazyEntry("skillshare-dialog", "skillshare/index", loadSkillshare, {
     init: (m, v, _p, cx) => m.initSkillshareDialog(v, cx),
     close: (m, v) => m.closeSkillshareDialog(v),
     render: (m, v, _p, cx) => m.renderSkillshareDialog(v, cx),
-    isReady: (v) => Boolean(v._skillshare),
   }),
   chat: lazyEntry("chat", "chat/index", loadChat, {
-    init: (m, v, _p, cx) => m.initChat(v, cx),
+    init: (m, v, p, cx) => m.initChat(v, cx, p),
     close: (m, v) => m.closeChat(v),
     render: (m, v, _p, cx) => m.renderChat(v, cx),
-    isReady: (v) => Boolean(v.chat),
   }),
   "chat-menu": lazyEntry("chat-menu", "chat/overlays", loadChatOverlays, { render: (m, _v, p) => m.renderChatMenuOverlay(p) }),
   "chat-session-menu": lazyEntry("chat-session-menu", "chat/overlays", loadChatOverlays, { render: (m, _v, p) => m.renderChatSessionOverlay(p) }),

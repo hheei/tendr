@@ -84,8 +84,10 @@ export function marqueeBox(view, slot) {
 export function chooseInBox(view) {
   const p = view.press, box = marqueeBox(view, p.slot);
   const top = box.top + view.panes[p.slot].scroll.offset().y;
-  const list = visibleEntries(view.panes[p.slot]).map((e) => e.name);
-  const inside = list.slice(Math.max(0, Math.floor(top / ROW)), Math.max(0, Math.floor((top + box.height) / ROW) + 1));
+  const entries = visibleEntries(view.panes[p.slot]);
+  const start = Math.max(0, Math.floor(top / ROW));
+  const end = Math.max(start, Math.floor((top + box.height) / ROW) + 1);
+  const inside = entries.slice(start, end).map((e) => e.name);
   let names;
   if (p.toggle) {
     const insideSet = new Set(inside);

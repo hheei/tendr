@@ -894,11 +894,13 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "close" && x[1] === "overlay-item"));
   findById(itemMenu, "sftp-item-archive").handlers.on_click(null, cx);
   state.props = { view: "sftp" };
+  sftpMod.panes.a.root = "/tmp/auto-follow-moved";
   calls.length = 0;
   sftpMod.render(cx);
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "sh" && x[1]?.[2] === "sftp-archive" && x[1][3] === "/home/chlo/docs/notes.txt"),
-    "Archive moves item into ~/.Trash");
+    "Archive keeps snapshotted host/root even if pane A navigates away mid-action");
+  sftpMod.panes.a.root = "/home/chlo/docs";
 
   const fileRow = findById(sftpMod.render(cx), "sftp-a-notes.txt");
   assert.equal(findById(fileRow, "sftp-preview-a-notes.txt"), null, "eye hidden until hover");
@@ -1307,6 +1309,7 @@ async function main() {
     viewer.init({ view: "viewer" }, cx);
     const entries = filesMod.files.entries.get("");
     entries.push(...["a.fake", "slow.fake", "notes.txt", "w.xyz"].map((name) => ({ name, dir: false })));
+    filesMod.files.treeVersion += 1;
     const pick = async (id) => {
       findById(at("sidebar", filesMod), id).handlers.on_click(null, cx);
       at("tabs", tabsMod);
@@ -1950,8 +1953,7 @@ async function main() {
   state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.focused = { space: "s1", pane: "p1", terminal: "t7", cwd: "/repo" };
   const liveChat = new box.Tendr();
-  liveChat.view = "chat";
-  chatApi.initChat(liveChat, cx, { backend: mockBackend });
+  liveChat.init({ view: "chat", backend: mockBackend }, cx);
   await drain();
   emitEvents({ gateway: { version: "0.4.76" }, workspaces: wsTree });
   await drain();
@@ -1983,8 +1985,7 @@ async function main() {
   state.panes = [{ pane: "p1", tab: "tb1", terminal: "t4x", cwd: "/scratch", app: "codex", program: { name: "Codex", key: "codex", agent: true } }];
   state.focused = { space: "s1", pane: "p1", terminal: "t4x", cwd: "/scratch" };
   const freshCodexChat = new box.Tendr();
-  freshCodexChat.view = "chat";
-  chatApi.initChat(freshCodexChat, cx, { backend: mockBackend });
+  freshCodexChat.init({ view: "chat", backend: mockBackend }, cx);
   await drain();
   emitEvents({
     gateway: { version: "0.4.76" },
@@ -2035,8 +2036,7 @@ async function main() {
     ),
   };
   const unboundCodexChat = new box.Tendr();
-  unboundCodexChat.view = "chat";
-  chatApi.initChat(unboundCodexChat, cx, { backend: fallbackBackend });
+  unboundCodexChat.init({ view: "chat", backend: fallbackBackend }, cx);
   await drain();
   emitEvents({
     gateway: { version: "0.4.76" },
@@ -2099,8 +2099,7 @@ async function main() {
   state.panes = [{ pane: "judy/p5f", tab: "judy/tb1", terminal: "judy/t4x", cwd: "/scratch", app: "pi", program: { name: "Pi", key: "pi", agent: true } }];
   state.focused = { space: "judy/sp1", pane: "judy/p5f", terminal: "judy/t4x", cwd: "/scratch" };
   const termSwitchChat = new box.Tendr();
-  termSwitchChat.view = "chat";
-  chatApi.initChat(termSwitchChat, cx, { backend: mockBackend });
+  termSwitchChat.init({ view: "chat", backend: mockBackend }, cx);
   await drain();
   emitEvents({
     gateway: { version: "0.4.76" },
@@ -2132,8 +2131,7 @@ async function main() {
   state.panes = [{ pane: "judy/p5f", tab: "judy/tb1", terminal: "judy/t4x", cwd: "/scratch", app: "pi", program: { name: "Pi", key: "pi", agent: true } }];
   state.focused = { space: "judy/sp1", pane: "judy/p5f", terminal: "judy/t4x", cwd: "/scratch" };
   const escChat = new box.Tendr();
-  escChat.view = "chat";
-  chatApi.initChat(escChat, cx, { backend: mockBackend });
+  escChat.init({ view: "chat", backend: mockBackend }, cx);
   await drain();
   emitEvents({
     gateway: { version: "0.4.76" },
@@ -2169,8 +2167,7 @@ async function main() {
   assert.ok(escChat.chat.attachments.some((a) => a.path === "/Users/supercgor/Desktop/spec.pdf"), "dropped file appears as attachment");
 
   const freshPiChat = new box.Tendr();
-  freshPiChat.view = "chat";
-  chatApi.initChat(freshPiChat, cx, { backend: mockBackend });
+  freshPiChat.init({ view: "chat", backend: mockBackend }, cx);
   await drain();
   emitEvents({
     gateway: { version: "0.4.76" },
@@ -2199,8 +2196,7 @@ async function main() {
   state.panes = [{ pane: "p-shell", tab: "tb1", terminal: "t99", cwd: "/Downloads", app: "zsh", program: { name: "zsh", key: "zsh", agent: false } }];
   state.focused = { space: "s1", pane: "p-shell", terminal: "t99", cwd: "/Downloads" };
   const emptyChat = new box.Tendr();
-  emptyChat.view = "chat";
-  chatApi.initChat(emptyChat, cx, { backend: mockBackend });
+  emptyChat.init({ view: "chat", backend: mockBackend }, cx);
   await drain();
   emitEvents({ gateway: { version: "0.4.76" }, workspaces: { kind: "hc", groups: [] }, inbox: { items: [] } });
   await drain();
@@ -2252,8 +2248,7 @@ async function main() {
   assert.deepEqual([...visMidLong], ["t1"], "when reading the middle of a tall reply with no prompts on screen, falls back to the turn filling the viewport");
 
   const demoCheck = new box.Tendr();
-  demoCheck.view = "chat";
-  chatApi.initChat(demoCheck, cx, { backend: mockBackend });
+  demoCheck.init({ view: "chat", backend: mockBackend }, cx);
   demoCheck.chat.demoMode = true;
   demoCheck.chat.demo = chatApi.createSampleChatSession();
   const dc1 = safeRender(demoCheck);
@@ -2304,15 +2299,16 @@ async function main() {
     entry.init(errView, {}, cx);
     const errTree = entry.render(errView, {}, cx);
     assert.ok(findById(errTree, "lazy-error-fake"), "init failure renders error state");
+    assert.equal(closeCalls, 1, "init failure cleans up partial resources immediately");
     entry.close(errView);
-    assert.equal(closeCalls, 0, "closing an errored view skips feature close");
+    assert.equal(closeCalls, 1, "closing an already-errored view does not double-close");
 
     failInit = false;
     const retryView = {};
     entry.init(retryView, {}, cx);
     assert.equal(entry.render(retryView, {}, cx).kind, "fake-ready", "ready view delegates to render");
     entry.close(retryView);
-    assert.equal(closeCalls, 1, "closing a ready view invokes feature close");
+    assert.equal(closeCalls, 2, "closing a ready view invokes feature close");
   }
 
   const origPanes = box.panes;

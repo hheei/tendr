@@ -119,16 +119,20 @@ export function initSftp(view, cx) {
       return;
     }
     const pane = view.panes[target.slot];
+    const host = target.host !== undefined ? target.host : pane.host;
+    const root = target.root ?? pane.root;
     context.notify();
     context.spawn(async (c) => {
       try {
-        await renameItem(pane.host, pane.root, target.name, nextName);
-        if (view.selection.slot === target.slot && view.selection.names.has(target.name)) {
-          view.selection.names.delete(target.name);
-          view.selection.names.add(nextName);
-          if (view.selection.anchor === target.name) view.selection.anchor = nextName;
+        await renameItem(host, root, target.name, nextName);
+        if (pane.host === host && pane.root === root) {
+          if (view.selection.slot === target.slot && view.selection.names.has(target.name)) {
+            view.selection.names.delete(target.name);
+            view.selection.names.add(nextName);
+            if (view.selection.anchor === target.name) view.selection.anchor = nextName;
+          }
+          refreshPane(view, target.slot, c);
         }
-        refreshPane(view, target.slot, c);
       } catch (err) {
         notify({ title: "Rename failed", body: String(err), level: "error" });
         c.notify();
@@ -336,26 +340,27 @@ function stopCopy(view, cx) {
   cx.spawn(() => cancelCopy(job));
 }
 
-function downloadItems(view, slot, absPaths, cx) {
-  const srcPane = view.panes[slot];
+function downloadItems(view, _slot, srcHost, absPaths, cx) {
   cx.spawn(async (context) => {
     const dest = await pickFolder({ prompt: "Download here" });
     if (!dest) return;
-    runTransfer(view, srcPane.host, absPaths, null, dest, null, context);
+    runTransfer(view, srcHost, absPaths, null, dest, null, context);
   });
 }
 
-function archiveEntries(view, slot, names, cx) {
+function archiveEntries(view, slot, host, root, names, cx) {
   const p = view.panes[slot];
-  for (const name of names) {
-    if (view.selection.slot === slot) view.selection.names.delete(name);
+  if (p.host === host && p.root === root) {
+    for (const name of names) {
+      if (view.selection.slot === slot) view.selection.names.delete(name);
+    }
   }
   cx.spawn(async (context) => {
     try {
       for (const name of names) {
-        await archiveItem(p.host, p.root, name);
+        await archiveItem(host, root, name);
       }
-      refreshPane(view, slot, context);
+      if (p.host === host && p.root === root) refreshPane(view, slot, context);
     } catch (err) {
       notify({ title: "Archive failed", body: String(err), level: "error" });
       context.notify();
@@ -382,6 +387,7 @@ function openItemMenu(view, slot, entry, event) {
       view: "sftp-item-menu",
       slot,
       host: p.host,
+      root: p.root,
       path: joinPath(p.root, entry.name),
       name: entry.name,
       names,
@@ -390,36 +396,44 @@ function openItemMenu(view, slot, entry, event) {
   }, event);
 }
 
-function startRename(view, slot, name) {
-  view.renaming = { slot, name };
+function startRename(view, slot, name, host = view.panes[slot].host, root = view.panes[slot].root) {
+  view.renaming = { slot, name, host, root };
   view.renameInput.set_value(name);
   view.renameInput.focus();
 }
 
 function syncItemAction(view, cx) {
-  const act = /** @type {{ slot?: string, name?: string, names?: string[], dir?: boolean, action?: string, seq?: number } | undefined} */ (shared(ITEM_ACTION_KEY));
+  const act = /** @type {{ slot?: string, host?: string | null, root?: string | null, name?: string, names?: string[], dir?: boolean, action?: string, seq?: number } | undefined} */ (shared(ITEM_ACTION_KEY));
   if (!act || !act.seq || act.seq <= view.lastItemActionSeq) return;
   view.lastItemActionSeq = act.seq;
   if ((act.slot !== "a" && act.slot !== "b") || !act.name) return;
   const slot = act.slot;
   const p = view.panes[slot];
+  const host = act.host !== undefined ? act.host : p.host;
+  const root = act.root || p.root;
   const names = Array.isArray(act.names) && act.names.length ? act.names : [act.name];
-  const entry = p.entries.find((e) => e.name === act.name) ?? { name: act.name, dir: Boolean(act.dir) };
+  const entry = (p.host === host && p.root === root ? p.entries.find((e) => e.name === act.name) : null) ?? { name: act.name, dir: Boolean(act.dir) };
   if (act.action === "open") {
-    openEntry(view, slot, entry, cx, { notifyNow: false });
+    const abs = joinPath(root, entry.name);
+    if (entry.dir) {
+      if (p.host === host) navigatePane(view, slot, abs, cx, { notifyNow: false });
+    } else {
+      openPreviewDialog({ host, path: abs, name: entry.name });
+    }
   } else if (act.action === "rename") {
-    startRename(view, slot, entry.name);
+    if (p.host === host && p.root === root) startRename(view, slot, entry.name, host, root);
   } else if (act.action === "copy") {
     const to = slot === "a" ? "b" : "a", dst = view.panes[to];
-    const paths = names.map((n) => joinPath(p.root, n));
+    const dstHost = dst.host, dstRoot = dst.root;
+    const paths = names.map((n) => joinPath(root, n));
     cx.spawn(async (context) => {
       await context.sleep(0);
-      runTransfer(view, p.host, paths, dst.host, dst.root, to, context);
+      runTransfer(view, host, paths, dstHost, dstRoot, to, context);
     });
   } else if (act.action === "download") {
-    downloadItems(view, slot, names.map((n) => joinPath(p.root, n)), cx);
+    downloadItems(view, slot, host, names.map((n) => joinPath(root, n)), cx);
   } else if (act.action === "archive") {
-    archiveEntries(view, slot, names, cx);
+    archiveEntries(view, slot, host, root, names, cx);
   }
 }
 

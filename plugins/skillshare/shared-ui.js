@@ -2,7 +2,7 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { openOverlay, settings } from "herdr";
-import { RADIUS, TEXT, dot, row, stop, tag, windowBar, windowFrame } from "../lib/ui.js";
+import { RADIUS, TEXT, dot, row, stop, tag, toggle, windowBar, windowFrame } from "../lib/ui.js";
 
 export const TALL = 46;
 export const PULSE = { from: 0.5, to: 1, period: 1200 };
@@ -96,6 +96,23 @@ export function line(t, id, mark, name, sub, onClick, action = null, quiet = fal
       .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(sub)))
     .children([action].filter(Boolean))
     .child(icon("chevron-right", 14, t.muted));
+}
+
+export function skillRow(t, s, item, { id, enabled, description, version, statusColor, trailing = null, onOpen, onToggle, toggleId }) {
+  return h_flex().id(id).px(12).py(10).gap(12).items_center()
+    .cursor_pointer().hover((st) => st.bg(s.rowHover))
+    .on_mouse_down("left", stop)
+    .on_click(onOpen)
+    .child(v_flex().flex_1().min_w(0).gap(3)
+      .child(h_flex().min_w(0).gap(6).items_center()
+        .when(Boolean(statusColor), (el) => el.child(dot(statusColor, 6, item.state === "missing" || item.state === "off")))
+        .child(div().min_w(0).truncate().text_size(TEXT.body).font_medium().text_color(enabled ? t.foreground : t.muted).child(item.label))
+        .when(Boolean(version), (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(version))))
+      .child(div().text_size(TEXT.small).line_height("17px").max_h(34).overflow_hidden().text_color(enabled ? t.muted : t.dim)
+        .child(description)))
+    .child(h_flex().flex_none().gap(10).items_center()
+      .when(Boolean(trailing), (el) => el.child(trailing))
+      .child(toggle(t, toggleId, enabled, onToggle)));
 }
 
 export const skeleton = (t, n) => v_flex().pt(10).loop("opacity", PULSE)

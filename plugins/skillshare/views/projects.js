@@ -6,10 +6,10 @@ import { rowState, needsLook } from "../model.js";
 import { nextProjectSkillFilter, sortHarnesses } from "../project-model.js";
 import { dualSurfaces } from "../../lib/surfaces.js";
 import {
-  RADIUS, TEXT, CLEAR, button, dot, field, spinner, stop, tag, toggle,
+  RADIUS, TEXT, CLEAR, button, field, spinner, stop, tag,
   separatedRows, surfaceCard, surfaceGroup, sectionAction, capsuleItem,
 } from "../../lib/ui.js";
-import { mono, agentIcon, glyphPath, navIcon, skeleton, note, plural } from "../shared-ui.js";
+import { mono, agentIcon, glyphPath, navIcon, skeleton, note, plural, skillRow } from "../shared-ui.js";
 
 export function createProjectMethods({ request }) {
   return {
@@ -187,16 +187,19 @@ export function createProjectMethods({ request }) {
         refreshNow,
       });
 
+      const activeTargets = selected.targets ?? [];
       const harnessBar = h_flex().gap(6).items_center().flex_wrap()
         .child(div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child("Harnesses"))
         .children(projectHarnesses.map((h) => {
-          const active = (selected.targets ?? []).includes(h);
+          const active = activeTargets.includes(h);
+          const locked = active && activeTargets.length <= 1;
           return h_flex().id(`ph-${selected.name}-${h}`).h(24).px(9).gap(5).flex_none().items_center().rounded_full()
             .border_1().border_color(active ? s.border : s.subtleBorder)
             .bg(active ? s.card : CLEAR)
-            .cursor_pointer().hover((st) => st.bg(s.rowHover))
-            .on_mouse_down("left", stop)
-            .on_click((_e, cx) => toggleHarness(h, cx))
+            .when(locked, (el) => el.opacity(0.65).tooltip("Keep at least one harness"))
+            .when(!locked, (el) => el.cursor_pointer().hover((st) => st.bg(s.rowHover))
+              .on_mouse_down("left", stop)
+              .on_click((_e, cx) => toggleHarness(h, cx)))
             .child(agentIcon(t, h, 13, { active }))
             .child(div().text_size(TEXT.tiny).font_medium().text_color(active ? t.foreground : t.muted).child(h));
         }));
@@ -219,18 +222,16 @@ export function createProjectMethods({ request }) {
         const cardRows = orderedListed.map(({ item: it, enabled, description, version }) => {
           const statusColor = enabled && (needsLook(it) || it.diagnostic) ? t.blocked
             : enabled ? ({ update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[it.state] ?? null) : null;
-          return h_flex().id(`prow-${selected.name}-${it.key}`).px(12).py(10).gap(12).items_center()
-            .cursor_pointer().hover((st) => st.bg(s.rowHover))
-            .on_mouse_down("left", stop)
-            .on_click(() => this.openPreview(it, ctx))
-            .child(v_flex().flex_1().min_w(0).gap(3)
-              .child(h_flex().min_w(0).gap(6).items_center()
-                .when(Boolean(statusColor), (el) => el.child(dot(statusColor, 6, it.state === "missing" || it.state === "off")))
-                .child(div().min_w(0).truncate().text_size(TEXT.body).font_medium().text_color(enabled ? t.foreground : t.muted).child(it.label))
-                .when(Boolean(version), (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(version))))
-              .child(div().text_size(TEXT.small).line_height("17px").max_h(34).overflow_hidden().text_color(enabled ? t.muted : t.dim)
-                .child(description || rowState(it, false))))
-            .child(toggle(t, `ptog-${selected.name}-${it.key}`, enabled, (cx) => toggleSkill(it, enabled, cx)));
+          return skillRow(t, s, it, {
+            id: `prow-${selected.name}-${it.key}`,
+            enabled,
+            description: description || rowState(it, false),
+            version,
+            statusColor,
+            onOpen: () => this.openPreview(it, ctx),
+            toggleId: `ptog-${selected.name}-${it.key}`,
+            onToggle: (cx) => toggleSkill(it, enabled, cx),
+          });
         });
         skillRows = v_flex().px(24).pb(24)
           .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${orderedListed.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), `plist-${selected.name}`), projToolbar));

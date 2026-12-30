@@ -10,37 +10,37 @@ export async function findProject({ sh }, on, folders) {
   return r.stdout.trim() || null;
 }
 
-export async function loadProjects({ run }, on) {
+export async function loadProjects({ run }, on, fallback = []) {
   try {
     const r = await run(["project", "list", "--json", "-g"], { on });
-    if (r.code !== 0) return [];
+    if (r.code !== 0) return fallback;
     const j = parseJSON(r.stdout);
-    return Array.isArray(j?.projects) ? j.projects : [];
+    return Array.isArray(j?.projects) ? j.projects : fallback;
   } catch {
-    return [];
+    return fallback;
   }
 }
 
-export async function loadDetectedProjects({ sh }, on) {
+export async function loadDetectedProjects({ sh }, on, fallback = []) {
   try {
     const r = await sh(DETECTED_PROJECTS_SCRIPT, [], on);
-    if (r.code !== 0) return [];
+    if (r.code !== 0) return fallback;
     const j = parseJSON(r.stdout);
-    return Array.isArray(j) ? j : [];
+    return Array.isArray(j) ? j : fallback;
   } catch {
-    return [];
+    return fallback;
   }
 }
 export const loadT3Projects = loadDetectedProjects;
 
-export async function loadSkillDescriptions({ sh }, on, sourcePath = "") {
+export async function loadSkillDescriptions({ sh }, on, sourcePath = "", fallback = {}) {
   try {
     const r = await sh(SKILL_DESCRIPTIONS_SCRIPT, [sourcePath || ""], on);
-    if (r.code !== 0) return {};
+    if (r.code !== 0) return fallback;
     const j = parseJSON(r.stdout);
-    return j && typeof j === "object" && !Array.isArray(j) ? j : {};
+    return j && typeof j === "object" && !Array.isArray(j) ? j : fallback;
   } catch {
-    return {};
+    return fallback;
   }
 }
 
