@@ -135,6 +135,24 @@ const OPS = {
     return outcome(r, `Updated harnesses on ${req.projectName}`, "skillshare project edit");
   },
 
+  async projectEditGitExclude(req, { run, job, step }) {
+    const exec = run ?? job;
+    step(`Updating ${req.projectName}…`);
+    const flagName = req.gitExclude ? "--git-exclude" : "--no-git-exclude";
+    const r = await exec(["project", "edit", req.projectName, flagName, "--json", "-g"], { on: req.on ?? null });
+    return outcome(r, `Updated ${req.projectName}`, "skillshare project edit");
+  },
+
+  async projectSetOrigin(req, { run, job, step }) {
+    const exec = run ?? job;
+    step(`Updating ${req.projectName}…`);
+    const args = req.shared
+      ? ["project", "share", req.projectName, "--yes", "--json", "-g"]
+      : ["project", "localize", req.projectName, "--json", "-g"];
+    const r = await exec(args, { on: req.on ?? null });
+    return outcome(r, `Updated ${req.projectName}`, req.shared ? "skillshare project share" : "skillshare project localize");
+  },
+
   async globalEditSkills(req, { run, job, step }) {
     const exec = run ?? job;
     const targets = req.targets ?? [];

@@ -487,7 +487,14 @@ test("Projects unified toggle and harness icon update project skills and harness
   claudeChip.click({}, { stop_propagation: () => {}, notify: () => {} });
   assert.deepEqual(view.projects[0].targets, ["agents", "claude"]);
   assert.deepEqual(view.projects[0].skills.include, ["beta"]);
-  assert.equal(queued.length, 3);
+  const orgBtn = nodes.find((n) => n.id === "porg-cupc");
+  const gitBtn = nodes.find((n) => n.id === "pgit-cupc");
+  assert.ok(orgBtn && gitBtn, "has Shared/Local cloud icon and Git exclude icon toggles in project header");
+  orgBtn.click({}, { stop_propagation: () => {}, notify: () => {} });
+  assert.equal(view.projects[0].origin, "shared");
+  gitBtn.click({}, { stop_propagation: () => {}, notify: () => {} });
+  assert.equal(view.projects[0].gitExcludeOn, true);
+  assert.equal(queued.length, 5);
   view.skillOrder.clear();
   const afterRefresh = label(view.renderProjects(colors, view.ctx));
   assert.ok(afterRefresh.indexOf("beta") < afterRefresh.indexOf("alpha"), "clearing order snapshot re-sorts enabled skills first");

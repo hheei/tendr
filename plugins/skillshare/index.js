@@ -635,15 +635,12 @@ export default class Skillshare extends View {
   }
 
   pageHeader(t, title, { sub = null, badges = [], right = [], capsule = [], s = dualSurfaces(t), refreshNow = null } = {}) {
-    const capItems = [
-      ...capsule.filter(Boolean),
-      refreshNow ? capsuleItem(t, s, "skillshare-refresh", { icon: "mods/tendr/icons/refresh.svg", tip: "Refresh", onClick: refreshNow }) : null,
-    ].filter(Boolean);
-    const bar = toolbarCapsule(s, capItems);
+    const bar = toolbarCapsule(s, capsule.filter(Boolean));
     return h_flex().id("skillshare-page-header").h(50).flex_none().px(24).gap(8).items_center()
       .child(div().min_w(0).truncate().text_size(TEXT.title).font_semibold().text_color(t.foreground).child(title))
       .children(badges.filter(Boolean))
       .when(Boolean(sub), (el) => el.child(div().min_w(0).truncate().font_family(mono()).text_size(TEXT.tiny).text_color(t.muted).child(sub)))
+      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 24 })))
       .child(div().flex_1())
       .children(right.filter(Boolean))
       .when(Boolean(bar), (el) => el.child(bar));
@@ -881,11 +878,11 @@ export default class Skillshare extends View {
     );
     const globalToolbar = h_flex().flex_none().gap(8).items_center()
       .child(addGlobalAction)
-      .child(syncGlobalAction)
-      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 20 })));
+      .child(syncGlobalAction);
     const header = this.pageHeader(t, "Global", {
       s,
       right: this.kind !== "skills" ? [globalToolbar] : [],
+      refreshNow,
     });
     const controls = v_flex().flex_none().px(24).pb(12).gap(10)
       .child(h_flex().gap(8).items_center()
@@ -986,14 +983,14 @@ export default class Skillshare extends View {
         !libReady ? (progress.incomplete ? "Unconfirmed" : "Sync") : libBusy ? "Working…" : "Sync",
         libReady && !libBusy ? sync : () => {},
         { icon: libBusy ? spinner(t.muted) : glyphPath("sync"), color: libSyncPrimary ? t.accent : t.muted, disabled: !libReady || libBusy },
-      ))
-      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 20 })));
+      ));
     const header = this.pageHeader(t, "Library", {
       s,
       right: [
         Boolean(this.project) ? this.scopeSwitch(t) : null,
         libToolbar,
       ],
+      refreshNow,
     });
     const controls = v_flex().flex_none().px(24).pb(10).gap(10)
       .child(h_flex().child(segments(t, "kind", KINDS.map(([k, label]) => [k, `${label} ${progress.unknown.has(k) ? "…" : kc[k]}`]), this.kind, (k, cx) => { this.kind = k; cx.notify(); }, { pill: true })))
@@ -1285,16 +1282,33 @@ export default class Skillshare extends View {
         syncingThis ? "Syncing…" : "Sync",
         selected.missing || busy ? () => {} : syncOne,
         { icon: syncingThis ? spinner(t.muted) : glyphPath("sync"), color: syncPrimary ? t.accent : t.muted, disabled: selected.missing || busy },
-      ))
-      .when(Boolean(refreshNow), (el) => el.child(iconButton(t, "skillshare-refresh", "mods/tendr/icons/refresh.svg", "Refresh", refreshNow, { size: 20 })));
+      ));
+
+    const isShared = selected.origin === "shared";
+    const gitOn = Boolean(selected.gitExcludeOn);
+    const toggleOrigin = (cx) => {
+      const cur = (this.projects ?? []).find((x) => x.name === selected.name) ?? selected;
+      this.enqueueOrRun({ op: "projectSetOrigin", on: ctx.on, projectName: selected.name, shared: cur.origin !== "shared" }, cx);
+    };
+    const toggleGitExclude = (cx) => {
+      const cur = (this.projects ?? []).find((x) => x.name === selected.name) ?? selected;
+      this.enqueueOrRun({ op: "projectEditGitExclude", on: ctx.on, projectName: selected.name, gitExclude: !cur.gitExcludeOn }, cx);
+    };
+    const headerToggle = (id, iconPath, active, tip, onClick) => div().id(id).size(24).flex_none().flex().items_center().justify_center()
+      .rounded(RADIUS.control).cursor_pointer()
+      .hover((st) => st.bg(s.rowHover))
+      .tooltip(tip)
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(svg(iconPath).size(14).flex_none().text_color(active ? t.foreground : t.dim));
 
     const header = this.pageHeader(t, selected.name, {
       s,
       badges: [
-        tag(t.muted, selected.origin === "local" ? "local" : "shared"),
-        selected.gitExcludeOn ? div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child("git excluded") : null,
-        selected.missing ? tag(t.muted, "folder missing") : null,
+        headerToggle(`porg-${selected.name}`, "mods/tendr/icons/host/cloud.svg", isShared, isShared ? "Shared" : "Local", toggleOrigin),
+        headerToggle(`pgit-${selected.name}`, glyphPath("git"), gitOn, "Git exclude", toggleGitExclude),
       ],
+      refreshNow,
     });
 
     const harnessBar = h_flex().gap(6).items_center().flex_wrap()
@@ -1436,7 +1450,7 @@ export default class Skillshare extends View {
 
   statusBar(t, s = dualSurfaces(t)) {
     const n = channel.notice(), busy = channel.busyText();
-    const quietLight = new Set(["projectEditSkills", "projectEditTargets", "globalEditSkills"]);
+    const quietLight = new Set(["projectEditSkills", "projectEditTargets", "projectEditGitExclude", "projectSetOrigin", "globalEditSkills"]);
     const activeOps = this.pending.filter((r) => !r.ended);
     const onlyLightToggle = activeOps.length > 0 && activeOps.every((r) => quietLight.has(r.op));
     if (busy && !onlyLightToggle) {

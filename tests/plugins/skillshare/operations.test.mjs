@@ -145,6 +145,22 @@ test("projectEditSkills, projectEditTargets, globalEditSkills, and applyAssignme
   assert.deepEqual(calls[0].args, ["project", "edit", "cupc", "--target", "agents,claude", "--sync", "--json", "-g"]);
 
   calls.length = 0;
+  assert.equal((await operate({ op: "projectEditGitExclude", on: "judy", projectName: "cupc", gitExclude: true }, io)).kind, "done");
+  assert.deepEqual(calls[0].args, ["project", "edit", "cupc", "--git-exclude", "--json", "-g"]);
+
+  calls.length = 0;
+  assert.equal((await operate({ op: "projectEditGitExclude", on: "judy", projectName: "cupc", gitExclude: false }, io)).kind, "done");
+  assert.deepEqual(calls[0].args, ["project", "edit", "cupc", "--no-git-exclude", "--json", "-g"]);
+
+  calls.length = 0;
+  assert.equal((await operate({ op: "projectSetOrigin", on: "judy", projectName: "hheei-vpn", shared: true }, io)).kind, "done");
+  assert.deepEqual(calls[0].args, ["project", "share", "hheei-vpn", "--yes", "--json", "-g"]);
+
+  calls.length = 0;
+  assert.equal((await operate({ op: "projectSetOrigin", on: "judy", projectName: "cupc", shared: false }, io)).kind, "done");
+  assert.deepEqual(calls[0].args, ["project", "localize", "cupc", "--json", "-g"]);
+
+  calls.length = 0;
   assert.equal((await operate({ op: "globalEditSkills", on: "judy", targets: ["agents"], add: ["s1"], remove: [{ name: "s2", viaGlob: true }], clearExcludeStar: ["agents"] }, io)).kind, "done");
   assert.deepEqual(calls.map((c) => c.args), [
     ["target", "agents", "--remove-exclude", "*", "-g"],
