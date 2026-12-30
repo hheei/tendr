@@ -1,6 +1,4 @@
 // @ts-check
-// The panel on the right (props.view "viewer"): the file or the diff chosen in the sidebar.
-// It is there only while the active space has something open; tabs.js shows and hides it.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";

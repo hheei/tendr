@@ -1,5 +1,4 @@
 // @ts-check
-// Herdr's built-in pane header mod, cloned with a hover project launcher button left of the pane controls.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, spaces, props, run, shared, theme, home } from "herdr";
@@ -20,7 +19,6 @@ function folder(cwd) {
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
-/** Derive readable header colors when a TUI program paints its own background. */
 function programInk(base, background) {
   const rgb = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
   const linear = (ch) => {

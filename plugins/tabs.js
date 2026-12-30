@@ -1,5 +1,4 @@
 // @ts-check
-// Herdr's built-in tabs mod (Apache-2.0), cloned as the tab bar view.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, run, theme, window, shared, setShared, layout, settings } from "herdr";
@@ -35,7 +34,6 @@ export function renderTabs(view, cx) {
     const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
     return row(t, `tab-${c.id}`, c.active).px(10)
       .text_color(c.active ? t.foreground : t.muted)
-      // The tab in front is a piece of the terminal below it.
       .when(c.active, el => el.font_medium().bg(t.background))
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); view.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
       .on_mouse_up("left", () => {

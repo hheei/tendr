@@ -1,6 +1,4 @@
 #!/bin/sh
-# Every check, side by side, as CI runs them:  sh tests/plugins/all.sh [HOST]
-# HOST is an SSH host for the real SFTP copies (see sftp-transfer.test.mjs).
 set -u
 cd "$(dirname -- "$0")/../.." || exit 1
 host=${1-}
@@ -12,12 +10,10 @@ syntax() {
   sh tests/plugins/syntax-check.sh &&
     node -e 'for (const p of ["plugins/mod.json", "defaults/layouts/tendr.json"]) JSON.parse(require("fs").readFileSync(p))'
 }
-# Corners, text sizes and input boxes come from plugins/lib/ui.js. Settings is built from Herdr's own set.
 look() {
   ! grep -rnE '\.rounded(_[tblr]+)?\([0-9]|text_size\([0-9]|[^a-zA-Z]Input\.new\(' plugins --include='*.js' |
     grep -vE '^plugins/(lib/ui\.js|settings/|vendor/)'
 }
-# The version is pinned: others report different errors.
 types() { npx -y -p typescript@5 tsc -p jsconfig.json; }
 panel() { node tests/plugins/tendr.test.cjs; }
 skillshare() { node --test tests/plugins/skillshare/*.test.mjs; }

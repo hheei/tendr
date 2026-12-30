@@ -1,5 +1,4 @@
 // @ts-check
-// The icon of a computer in the Spaces tab: its system's, or one picked by right-click › Change icon.
 import { div, image, svg } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, notify, pickFiles, setShared, shared, theme } from "herdr";
@@ -7,14 +6,13 @@ import { HOST_EMOJI, HOST_ICONS, HOST_ICON_KEY, chosenIcon } from "./lib/host-ic
 import { openPointerPopup, pointerAt } from "./lib/popup.js";
 import { CLEAR, RADIUS, TEXT, button, field, iconButton, menu, menuHeight, menuRow, segments } from "./lib/ui.js";
 
-const ICON_FOLDER = "host-icons"; // in the app's folder, the only place pictures are drawn from
+const ICON_FOLDER = "host-icons";
 const ICON_TABS = /** @type {const} */ ([["icon", "Icons"], ["emoji", "Emoji"], ["image", "Image"]]);
 /** @type {(`#${string}` | null)[]} */
 const ICON_COLORS = [null, "#c9403a", "#cf5f1f", "#b07a1a", "#3a8550", "#2c6fd1", "#7a55c1", "#c04676", "#657080"];
 
-const EMOJI = 16; // as large as the icons beside them
+const EMOJI = 16;
 
-/** Changes what is chosen for a computer; null goes back to its system's icon. */
 export function chooseHostIcon(key, change) {
   const { [key]: old = {}, ...rest } = /** @type {any} */ (shared(HOST_ICON_KEY) ?? {});
   const next = change && { ...old, ...change };
@@ -46,7 +44,7 @@ async function pickImage(key) {
     if (!from) return;
     const ending = /\.(png|jpe?g|gif|webp|svg|bmp)$/i.exec(from)?.[0];
     if (!ending) throw new Error("Choose a PNG, JPEG, GIF, WebP, BMP or SVG file.");
-    const value = `${ICON_FOLDER}/${Date.now()}${ending.toLowerCase()}`; // a new name: pictures are cached by it
+    const value = `${ICON_FOLDER}/${Date.now()}${ending.toLowerCase()}`;
     await exec("mkdir", ["-p", `${appHome()}/${ICON_FOLDER}`]);
     const copied = await exec("cp", [from, `${appHome()}/${value}`]);
     if (copied.code !== 0) throw new Error(copied.stderr);
@@ -67,7 +65,6 @@ export function renderHostIcon(view, { key }) {
   const cells = view.tab === "icon"
     ? found(HOST_ICONS).map(([name]) => cell("icon", name, svg(`mods/tendr/icons/host/${name}.svg`).size(15).text_color(now.color ?? t.foreground)))
     : found(HOST_EMOJI).map(([emoji]) => cell("emoji", emoji, div().text_size(EMOJI).child(emoji)));
-  // Any other emoji can be typed or pasted.
   if (view.tab === "emoji" && !cells.length && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(query)) {
     cells.push(cell("emoji", query, div().text_size(EMOJI).child(query)));
   }

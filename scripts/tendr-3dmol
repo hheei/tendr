@@ -1,6 +1,4 @@
 #!/bin/sh
-# Rebuilds plugins/vendor/3dmol-parsers.js: only the file parsers of 3Dmol.js and the maths they use, no WebGL.
-#   scripts/tendr-3dmol         (needs node and npm; change the versions here to move on)
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 work=$(mktemp -d)

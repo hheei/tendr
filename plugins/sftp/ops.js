@@ -1,5 +1,4 @@
 // @ts-check
-// The SFTP panel's work on hosts: finding them, listing folders, rename and archive.
 import { home, machines, readTextFile } from "herdr";
 import { checkResult, joinPath, normalizePath, runHostShell } from "../lib/hosts.js";
 
@@ -33,7 +32,6 @@ const LIST_SCRIPT = [
   'fi',
 ].join("\n");
 
-/** Split a POSIX path into clickable breadcrumb segments: [{ label, path }]. */
 export function pathBreadcrumbs(dirPath) {
   const clean = normalizePath(dirPath);
   const crumbs = [{ label: "/", path: "/" }];
@@ -46,7 +44,6 @@ export function pathBreadcrumbs(dirPath) {
   return crumbs;
 }
 
-/** Parse concrete Host aliases and Include paths from an SSH config file. */
 export function parseSshConfigHosts(text) {
   const found = [];
   const seen = new Set();
@@ -86,7 +83,6 @@ export function hostKey(host) {
   return host ?? LOCAL_HOST_KEY;
 }
 
-/** Order and optionally filter discovered hosts using saved order & hidden sets. */
 export function orderHosts(discovered, order = [], hidden = [], showHidden = false) {
   const hiddenSet = new Set(Array.isArray(hidden) ? hidden : []);
   const byKey = new Map();
@@ -111,7 +107,6 @@ export function orderHosts(discovered, order = [], hidden = [], showHidden = fal
   return ordered.filter((h) => h === null || !hiddenSet.has(hostKey(h)));
 }
 
-/** Move `fromKey` to `toKey`'s position in a host key list. */
 export function reorderHostKeys(keys, fromKey, toKey) {
   const list = [...keys];
   const fromIdx = list.indexOf(fromKey);
@@ -122,7 +117,6 @@ export function reorderHostKeys(keys, fromKey, toKey) {
   return list;
 }
 
-/** Collect all known hosts: local (null) + Herdr machines + ~/.ssh/config (+ Includes). */
 export async function discoverHosts() {
   const seen = new Set();
   /** @type {(string | null)[]} */
@@ -165,7 +159,6 @@ function validateEntryName(name, errorMessage) {
   return clean;
 }
 
-/** Extract referenced environment variable names ($VAR or ${VAR}) from a path string. */
 export function extractPathVars(input) {
   const names = new Set();
   for (const m of String(input ?? "").matchAll(PATH_VAR_RE)) {
@@ -174,7 +167,6 @@ export function extractPathVars(input) {
   return [...names];
 }
 
-/** Expand ~ and $VAR / ${VAR} using a pre-resolved env map. */
 export function expandPathWithEnv(input, env, fallbackHome = "/") {
   const raw = String(input ?? "").trim();
   const homeDir = env.HOME || fallbackHome;
@@ -185,7 +177,6 @@ export function expandPathWithEnv(input, env, fallbackHome = "/") {
   return normalizePath(replaced, homeDir);
 }
 
-/** Query specific env variable values on a host (local, Herdr machine, or SSH host). */
 async function readHostEnv(host, varNames) {
   if (!varNames.length) return {};
   const script = 'for k in "$@"; do eval "v=\\${$k-}"; printf "%s\\0%s\\0" "$k" "$v"; done';
@@ -201,7 +192,6 @@ async function readHostEnv(host, varNames) {
   return env;
 }
 
-/** Resolve the home directory of a host (local or remote). */
 export async function resolveHostHome(host) {
   if (!host) return home();
   const env = await readHostEnv(host, ["HOME"]);
@@ -209,7 +199,6 @@ export async function resolveHostHome(host) {
   return env.HOME;
 }
 
-/** Resolve a user-entered path (supporting ~ and $VAR / ${VAR}) on the target host. */
 export async function resolveHostPath(host, rawPath, currentRoot = "/") {
   const raw = String(rawPath ?? "").trim();
   const vars = extractPathVars(raw);
@@ -223,7 +212,6 @@ export async function resolveHostPath(host, rawPath, currentRoot = "/") {
   return expandPathWithEnv(raw, env, env.HOME || currentRoot || "/");
 }
 
-/** Parse NUL-delimited LIST_SCRIPT output into sorted directory entries with ls metadata and sizes. */
 export function parseListOutput(stdout) {
   const fields = String(stdout || "").split("\0");
   /** @type {{ name: string, kind: string, dir: boolean, link: boolean, broken: boolean, exec: boolean, size: number | null }[]} */
@@ -266,14 +254,12 @@ export function parseListOutput(stdout) {
     .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
 }
 
-/** List entries in a directory on local (host=null), Herdr machine, or SSH host. */
 export async function listDirectory(host, dirPath) {
   const r = await runHostShell(host, LIST_SCRIPT, "sftp", [dirPath]);
   checkResult(r, "Cannot list directory");
   return parseListOutput(r.stdout);
 }
 
-/** Rename a file or folder in place (refuses to overwrite an existing target). */
 export async function renameItem(host, dirPath, oldName, newName) {
   const clean = validateEntryName(newName, "Invalid file name");
   const src = joinPath(dirPath, oldName);
@@ -282,7 +268,6 @@ export async function renameItem(host, dirPath, oldName, newName) {
   checkResult(await runHostShell(host, script, "sftp-mv", [src, dst]), "Rename failed");
 }
 
-/** Move a file or folder into ~/.Trash on the given host (creates ~/.Trash if missing). */
 export async function archiveItem(host, dirPath, name) {
   const clean = validateEntryName(name, "Invalid target name");
   const target = joinPath(dirPath, clean);

@@ -1,5 +1,4 @@
 // @ts-check
-// The SFTP panel's popup menus and what it remembers between openings.
 import { theme, closeOverlay, shared, setShared } from "herdr";
 import { editorMenuRow, hasOvitoRow, ovitoMenuRow } from "../lib/launcher.js";
 import { menu, menuLine, menuRow } from "../lib/ui.js";

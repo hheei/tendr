@@ -1,6 +1,4 @@
 // @ts-check
-// The Spaces tab: computers, their spaces, and what runs in each. Computers and spaces are put in order by
-// dragging, and the shortcuts follow that order. What it knows of the computers comes from Herdr's Spaces.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
@@ -17,12 +15,10 @@ import HerdrSpaces from "./herdr-spaces.js";
 
 export const MACHINE_ORDER_KEY = "tendr.spaces.machineOrder";
 
-/** Convert machine name (null for local) to stable persistence key. */
 export function machineKey(machine) {
   return machine ? String(machine) : LOCAL_MACHINE_KEY;
 }
 
-/** Order discovered machine keys by saved custom order, appending new hosts alphabetically (local first if unsaved). */
 export function orderMachineKeys(discovered, savedOrder) {
   const unique = [...new Set(discovered)];
   const saved = Array.isArray(savedOrder) ? savedOrder.filter((k) => unique.includes(k)) : [];
@@ -36,7 +32,6 @@ export function orderMachineKeys(discovered, savedOrder) {
   return [...saved, ...rest];
 }
 
-/** Move `fromKey` to `toKey`'s position in a key array. */
 export function reorderMachineKeys(keys, fromKey, toKey) {
   const list = [...keys];
   const from = list.indexOf(fromKey);
@@ -47,7 +42,6 @@ export function reorderMachineKeys(keys, fromKey, toKey) {
   return list;
 }
 
-/** Return machine keys and spaces flattened in the exact GUI sidebar order. */
 export function orderedSpaces(sp, coreMachines, savedOrder) {
   const list = sp ?? [];
   const discovered = [
@@ -88,10 +82,6 @@ function isManagedTendrSpaceAction(action) {
   );
 }
 
-/**
- * Mirror global space-navigation bindings (default or user-customized) into `layout:tendr`
- * so `space.select` / `space.next` / `space.prev` follow the GUI order when tendr is active.
- */
 export function syncLayoutTendrKeys(rawText) {
   let parsed;
   try {
@@ -140,7 +130,6 @@ export function syncLayoutTendrKeys(rawText) {
   return { changed: true, text: `${JSON.stringify(parsed, null, 2)}\n` };
 }
 
-/** Dispatch `space.select:<N>` / `space.next` / `space.prev` against GUI-ordered spaces. */
 export function executeSpaceCommand(cmd, view) {
   const { spaces: ordered } = orderedSpaces(
     spaces() ?? [],
@@ -174,11 +163,9 @@ async function syncTendrSpaceKeybindings() {
     const { changed, text } = syncLayoutTendrKeys(raw);
     if (changed) await writeTextFile(path, text, raw);
   } catch {
-    // Ignore transient keymap read/write errors (e.g. concurrent user edit).
   }
 }
 
-/** What runs in a tab: the name it was given, else the program; and what its agent is on, or its folder. */
 function tabInfo(tab) {
   const inside = panes().filter((p) => p.tab === tab.id);
   const pane = inside.find((p) => p.program?.agent) ?? inside[0];
@@ -186,7 +173,6 @@ function tabInfo(tab) {
   return {
     program,
     name: tab.named ? tab.name : program?.name || "Terminal",
-    // Agents put a mark or a spinner before their title.
     note: program?.agent ? pane.title?.replace(/^\p{S}+\s+/u, "") : shortPath(pane?.cwd),
   };
 }
@@ -199,13 +185,12 @@ function ago(at) {
 const tabState = (t, { status, changed_at }) => status === "working" || status === "blocked" || status === "done" ? statusMark(t, status)
   : changed_at ? [div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(ago(changed_at))] : [];
 
-/** Made with `new`, which also runs Herdr's init(): machines, folding, reconnecting and menus are Herdr's. */
 export class Spaces extends /** @type {any} */ (HerdrSpaces) {
   init(props, cx) {
     super.init(props, cx);
-    this.drag = null; // { kind, from, over }
-    this.hovered = null; // the machine under the pointer
-    this.asked = new Set(); // machines asked for their system
+    this.drag = null;
+    this.hovered = null;
+    this.asked = new Set();
     if (checking()) return;
     syncTendrSpaceKeybindings();
     cx.spawn(async (context) => {
@@ -214,15 +199,12 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
           if (executeSpaceCommand(cmd, this)) context.notify();
         }
       } catch {
-        // Mod copy closed or command stream ended.
       }
     });
   }
 
-  /** Herdr's asks git about every space here; this list shows none of it. */
   checkNew() {}
 
-  /** Asks a computer once which system it runs; the answer is kept, for its icon. */
   learnSystem(machine, connected, cx) {
     if (!machine || !connected || this.asked.has(machine)) return;
     this.asked.add(machine);
@@ -233,7 +215,6 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     });
   }
 
-  /** Click, or drag onto another of the same `kind`. `index` is its place, for the side the line is drawn on. */
   grip(el, t, { kind, key, index, click, drop }) {
     const drag = this.drag?.kind === kind ? this.drag : null;
     return el.relative()
@@ -293,7 +274,6 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     });
   }
 
-  /** The name above what runs in it. */
   spaceRow(space, index, t) {
     const line = h_flex().id(`space-${space.id}`).h(24).flex_none().px(8).items_center().cursor_pointer()
       .on_mouse_down("right", () => this.menu(space))
@@ -323,7 +303,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     const known = [...this.machines, ...Object.keys(this.reconnecting).map((name) => ({ name }))];
     const { machineKeys, spaces: list } = orderedSpaces(spaces(), known, shared(MACHINE_ORDER_KEY));
     const rows = [];
-    let at = -1; // the active row's place in the list
+    let at = -1;
     machineKeys.forEach((key, n) => {
       const machine = key === LOCAL_MACHINE_KEY ? null : key;
       if (folded && !list.some((s) => machineKey(s.machine) === key)) return;
@@ -333,7 +313,7 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
       list.forEach((space, i) => {
         if (machineKey(space.machine) !== key) return;
         if (space.active) at = rows.length;
-        if (folded) { // the numbers of the shortcuts
+        if (folded) {
           rows.push(this.compact({ w: space, i }, t));
           return;
         }

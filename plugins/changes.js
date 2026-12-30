@@ -1,6 +1,4 @@
 // @ts-check
-// Herdr's Changes in two parts: the list with the commit box (sidebar) and the diff (viewer).
-// Reading git, watching the folder and committing stay Herdr's; only what is drawn is here.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { settings, spaces } from "herdr";
@@ -10,7 +8,6 @@ import { folderLine } from "./lib/folder.js";
 import { isOpened, open, opened, toggleOpened } from "./lib/opened.js";
 import { TEXT, button, field, row } from "./lib/ui.js";
 
-/** Made with `new`, which also runs Herdr's init(). A part reads git only while `shown`. `path` is the file whose diff it loads. */
 class Part extends /** @type {any} */ (HerdrChanges) {
   refreshIfDue(cx) {
     if (this.shown) super.refreshIfDue(cx);
@@ -20,10 +17,9 @@ class Part extends /** @type {any} */ (HerdrChanges) {
     if (!this.shown) return;
     super.refresh(cx, force);
     this.open = this.path ?? null;
-    this.closed = true; // Herdr's would open the first file by itself
+    this.closed = true;
   }
 
-  /** At the start of every render: another folder is read at once. */
   follow(cx) {
     if (this.context && this.current(this.context)) this.refreshIfDue(cx);
     else this.refresh(cx);
@@ -38,7 +34,6 @@ class Part extends /** @type {any} */ (HerdrChanges) {
 
 export class ChangesList extends Part {
   refresh(cx, force = false) {
-    // Herdr's forces this after a commit, which takes every change, and empties the message if it went well.
     if (force && !this.message && opened()?.kind === "diff") open(null);
     super.refresh(cx, force);
   }
@@ -112,7 +107,6 @@ export class Diff extends Part {
     this.follow(cx);
     const { font_size, font_family } = /** @type {any} */ (settings());
     const size = Number(font_size);
-    // As Herdr's diffRow() is laid out.
     const rowHeight = Math.ceil(size * 1.8);
     const width = this.longest * size * 0.64 + this.gutter(size) + 20;
     const empty = this.error || (this.loading ? "Loading changes…" : this.file() ? "" : "No changes in this file");

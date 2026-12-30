@@ -1,6 +1,4 @@
 // @ts-check
-// Atoms: Tendr's Scene3D draws them, turns, moves and zooms (src/scene3d.rs); here are the file, how atoms
-// look, the list of views, and the slider of a trajectory.
 import { div, svg } from "gpui-kit";
 import { Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, theme } from "herdr";
@@ -12,9 +10,9 @@ import { RADIUS, TEXT, button, floating, iconButton, menu, menuHeight, menuLine,
 import { PreviewError } from "./error.js";
 import { STYLES, readModel, sceneOf, splitFrames, structureKind } from "./structure-model.js";
 
-const MOST_TEXT = 8_000_000; // bytes; exec gives 8 MiB at most
-const MOST_CUBE_TEXT = 512 * 1024; // the atoms come first, then millions of numbers
-const MOST_ATOMS = 5000; // more are not read in the time Herdr gives
+const MOST_TEXT = 8_000_000;
+const MOST_CUBE_TEXT = 512 * 1024;
+const MOST_ATOMS = 5000;
 const NAMES = /** @type {const} */ ([["top", "Top"], ["bottom", "Bottom"], ["front", "Front"], ["back", "Back"], ["left", "Left"], ["right", "Right"]]);
 const LOOKS = /** @type {const} */ ([["spheres", "Spheres (OVITO)"], ["sticks", "Ball and stick"]]);
 /** A color of the theme, without its opacity. @param {string} name @param {string} other @returns {`#${string}`} */
@@ -32,14 +30,14 @@ export const structurePreviewer = {
     const most = kind === "cube" ? MOST_CUBE_TEXT : MOST_TEXT;
     const text = await readTextHead(file.host, file.path, most);
     if (text === null) throw new PreviewError("This file is no longer available");
-    const cut = text.length >= most * 0.98; // a few characters may take more than a byte
+    const cut = text.length >= most * 0.98;
     if (cut && kind !== "cube" && kind !== "xyz" && kind !== "lammpstrj") throw new PreviewError("Too large to show in 3D");
     const frames = splitFrames(kind, text, cut);
-    const steps = /** @type {Map<number, import("./structure-model.js").Model>} */ (new Map()); // those read so far; smaller than their text
+    const steps = /** @type {Map<number, import("./structure-model.js").Model>} */ (new Map());
     const scene = Scene3DState();
     onClose(() => scene.release());
-    const below = frames.length > 1 ? 52 : 0; // kept free for the timeline
-    let step = 0, shown = ""; // and how it was shown
+    const below = frames.length > 1 ? 52 : 0;
+    let step = 0, shown = "";
     const looks = (/** @type {number} */ next) => [next, getTendrPrefs().structureStyle, plain("dim", "#888888")].join();
     /** @param {number} next */
     const show = (next) => {
@@ -47,7 +45,6 @@ export const structurePreviewer = {
       let read = steps.get(next);
       if (!read || (style.bond && !read.bonds)) try {
         if (!frames[next]) throw new Error("no atoms");
-        // Herdr would stop the reading of far too many without a word; here an atom is a line.
         if (/^(?:xyz|lammpstrj|gro|pdb)$/.test(kind) && frames[next].split("\n", 2 * MOST_ATOMS).length === 2 * MOST_ATOMS) throw new PreviewError("Too many atoms to show here");
         read = readModel(kind, frames[next], style.bond > 0);
       } catch (e) {
@@ -63,20 +60,18 @@ export const structurePreviewer = {
     show(0);
 
     let width = 0;
-    let choosing = false; // the list of views is open
+    let choosing = false;
     const timeline = frames.length > 1 ? SliderState.new({ min: 1, max: frames.length, step: 1, value: 1 }) : null;
     let wanted = 0, going = false;
-    /** Shows a step, as the style and the theme are now; while one is being read, only the last one asked for comes next. */
     const go = (next, cx) => {
       wanted = next;
       if (going || shown === looks(wanted)) return;
       going = true;
       cx.spawn(async (later) => {
         while (shown !== looks(wanted)) {
-          // Not at once: it may be drawing, which has 50 ms, and the steps on the way would never be seen.
           await later.sleep(1);
           const to = wanted;
-          try { show(to); } catch { // stays on the step it shows
+          try { show(to); } catch {
             if (to === step) shown = looks(to);
             else if (wanted === to) wanted = step;
           }
@@ -126,7 +121,7 @@ export const structurePreviewer = {
       menu: (e) => openPointerPopup({ mod: "tendr", width: 176, height: menuHeight(LOOKS.length), props: { view: "structure-menu" } }, e),
       render(cx) {
         const t = /** @type {Record<string, any>} */ (theme());
-        if (shown !== looks(wanted)) go(wanted, cx); // the style was changed in the menu, or the theme
+        if (shown !== looks(wanted)) go(wanted, cx);
         const close = (_e, cx) => {
           cx.stop_propagation();
           if (choosing) { choosing = false; cx.notify(); }
@@ -143,7 +138,6 @@ export const structurePreviewer = {
   },
 };
 
-/** The right-click menu of the 3D button: how atoms are drawn, here and in every structure opened later. */
 export function renderStructureMenu(p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const now = getTendrPrefs().structureStyle;

@@ -1,5 +1,4 @@
 // @ts-check
-// Floating pointer popup menus & shared state keys for Chat View.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { closeOverlay, shared, setShared, theme } from "herdr";
@@ -108,7 +107,6 @@ export function closeChatModelOverlay(view) {
   if (view) view.chatModelInput = null;
 }
 
-/** A menu row that does its work, then closes the menu. */
 const actionRow = (t, p, id, icon, label, act, look = {}) => menuRow(t, id, label, () => {
   act();
   if (p?.overlay) closeOverlay(p.overlay);
@@ -240,7 +238,6 @@ export function renderChatModelOverlay(view, p) {
       || String(m.label ?? "").toLowerCase() === currentNorm;
   };
 
-  // Ensure current custom model is visible at top only when not already represented in the catalog.
   const models = currentModel && !rawModels.some(matchesCurrent)
     ? [{ id: currentModel, rawId: currentModel, label: currentModel, options: rawModels[0]?.options ?? [] }, ...rawModels]
     : rawModels;

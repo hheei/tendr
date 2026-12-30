@@ -1,5 +1,3 @@
-// Reads small structures of each format with the vendored parsers, and checks atoms, bonds, cell and what the 3D view gets.
-//   node tests/structure.test.mjs [FILE...]    reads those files too, and says what it found
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,7 +8,6 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "tendr-structure."));
 let m;
 try {
-  // .mjs, as the repository has no package.json that says the files are modules
   fs.copyFileSync(`${root}/plugins/vendor/3dmol-parsers.js`, `${T}/3dmol-parsers.mjs`);
   fs.writeFileSync(`${T}/model.mjs`, fs.readFileSync(`${root}/plugins/preview/structure-model.js`, "utf8").replace("../vendor/3dmol-parsers.js", "./3dmol-parsers.mjs").replace("./elements.js", "./elements.mjs"));
   fs.copyFileSync(`${root}/plugins/preview/elements.js`, `${T}/elements.mjs`);
@@ -21,7 +18,6 @@ const ok = (what) => console.log(`ok   ${what}`);
 const atomsOf = (r) => r.elems.map((e, i) => [e, ...r.at.slice(3 * i, 3 * i + 3)]);
 const round = (v) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "number" ? Math.round(x * 1000) / 1000 + 0 : x)));
 const sorted = (l) => l.map((x) => JSON.stringify(round(x))).sort();
-// The 12 edges of a cell, from its vectors
 const box = ([a, b, c], o = [0, 0, 0]) => {
   const at = (i, j, k) => [0, 1, 2].map((d) => o[d] + i * a[d] + j * b[d] + k * c[d]);
   return [0, 1].flatMap((p) => [0, 1].flatMap((q) => [[at(0, p, q), at(1, p, q)], [at(p, 0, q), at(p, 1, q)], [at(p, q, 0), at(p, q, 1)]]));
@@ -41,7 +37,6 @@ for (const [name, kind] of Object.entries({ "POSCAR": "vasp", "CONTCAR-relaxed":
 }
 ok("which files are structures");
 
-// An XYZ may have its columns in any order, a cell, and numbers for elements.
 const xyz = (comment, line) => m.readModel("xyz", `3\n${comment}\n${water.map(line).join("\n")}\n`);
 const number = { O: 8, H: 1 };
 for (const [what, comment, line, cell] of [

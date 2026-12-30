@@ -1,7 +1,4 @@
 // @ts-check
-// Main-canvas Chat View shell for tendr.
-// Composes dedicated modules for session lifecycle (session.js), command/IO actions (actions.js),
-// viewport/minimap geometry (minimap.js), feed cards (cards.js), and pointer popups (overlays.js).
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState } from "gpui-base";
 import { panes, shared, theme, notify } from "herdr";
@@ -63,7 +60,6 @@ import {
 
 export { initChatDetector, syncChatDetector, closeChatDetector, closeChat };
 
-/** Consume one-shot actions dispatched from floating pointer popups (zero layout shift). */
 function consumePopupAction(view, wantHost, cx) {
   const st = chatState(view);
   const action = /** @type {any} */ (shared(CHAT_ACTION_KEY));
@@ -169,7 +165,6 @@ export function initChat(view, cx, opts = {}) {
   }
 }
 
-/** Render the single-row top Chat header. */
 function renderChatHeader(t, opts) {
   const { st, session, status, caps, wantHost, ctxPct, ctxTone, activityCount, runningActivityCount, readySessions, subagents, shells, focus } = opts;
   const ctxBarW = 48;
@@ -247,7 +242,6 @@ function renderChatHeader(t, opts) {
     }), { size: 24 }));
 }
 
-/** Render the inline Find bar when toggled open. */
 function renderChatFindBar(t, st, searchHits) {
   if (!st.findOpen) return null;
   return h_flex()
@@ -274,7 +268,6 @@ function renderChatFindBar(t, st, searchHits) {
     }, { size: 24 }));
 }
 
-/** Render clean empty/offline view (no internal URL/mux leaks; honest error-log box only on error). */
 function renderChatEmptyScreen(view, t, header, wantHost, readySessions) {
   const st = chatState(view);
   const title = st.gatewayStatus === "offline"
@@ -352,7 +345,6 @@ function renderChatEmptyScreen(view, t, header, wantHost, readySessions) {
     );
 }
 
-/** Render the sleek rounded bottom composer card. */
 function renderChatComposerCard(view, t, opts) {
   const { st, session, caps, activePane, wantHost, modelName, effortName, thinkingBars, catalogModels, sessionOpts, handleFileDrop } = opts;
   const hasDraft = Boolean(st.composer.value().trim()) || st.attachments.length > 0;
@@ -485,7 +477,6 @@ export function renderChat(view, cx) {
   const { session } = currentChatResolution(view);
   const focusedPane = focus.pane ? (panes() ?? []).find((p) => p.pane === focus.pane) : null;
 
-  // Auto-return to Term when a live agent on the focused pane exits (e.g. /quit or /exit in TUI).
   if (!st.demoMode && !st.pinnedSessionKey && focus.pane) {
     if (session) {
       st.liveAgentPaneId = focus.pane;

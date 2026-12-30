@@ -1,12 +1,11 @@
 // @ts-check
-// Which file or diff the panel on the right shows, kept for each space. The sidebar sets it, viewer.js shows it.
 import { setShared, shared, spaces } from "herdr";
 
 /**
  * A `file` has its absolute path, a `diff` the path in its repository.
  * @typedef {{ kind: "file" | "diff", host: string | null, path: string }} Opened
  */
-const OPENED = "tendr.opened"; // { [space id]: Opened }
+const OPENED = "tendr.opened";
 
 /** What the active space has open. @returns {Opened | null} */
 export function opened() {

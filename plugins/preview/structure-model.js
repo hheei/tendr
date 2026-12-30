@@ -1,6 +1,4 @@
 // @ts-check
-// From the text of a structure file to atoms, bonds and cell, and from there to what a Scene3D shows.
-// The formats are read by 3Dmol.js (plugins/vendor).
 import { conversionMatrix3, parsers } from "../vendor/3dmol-parsers.js";
 import { elementLook, symbolOf } from "./elements.js";
 
@@ -22,7 +20,6 @@ const STRUCTURES = /** @type {const} */ ([
   ["gro", /\.gro$/i],
   ["lammpstrj", /\.lammpstrj$/i],
 ]);
-// Scripts are often named after what they make: POSCAR_strain.py.
 const SCRIPT = /\.(?:py|sh|txt|md|json|png|jpg|csv|log|in|out|gz|zst|tar|zip)$/i;
 
 /** @param {string} name */
@@ -55,8 +52,6 @@ export function splitFrames(kind, text, cut) {
   return frames;
 }
 
-// 3Dmol takes the first four columns of an XYZ for the element's symbol, x, y and z. An extended one may have
-// others there, and some programs write atomic numbers.
 function orderColumns(frame) {
   const properties = /Properties\s*=\s*"?([^\s"]+)/i.exec(frame.slice(0, 20_000))?.[1].split(":") ?? [];
   let column = 0, species = -1, pos = -1;
@@ -82,7 +77,7 @@ function cellOf(cryst, kind) {
   const zero = /** @type {Vec} */ ([0, 0, 0]);
   const columns = (e, step) => [0, 1, 2].map((i) => /** @type {Vec} */ ([e[i * step], e[i * step + 1], e[i * step + 2]]));
   let cell = null;
-  if (cryst.size) { // a cube file: the vectors are those of one voxel
+  if (cryst.size) {
     const n = [cryst.size.x, cryst.size.y, cryst.size.z];
     const { matrix4, unit, origin } = cryst;
     const voxel = matrix4 ? columns(matrix4.elements, 4) : [[unit.x, 0, 0], [0, unit.y, 0], [0, 0, unit.z]];
@@ -90,10 +85,9 @@ function cellOf(cryst, kind) {
     cell = { origin: /** @type {Vec} */ (from), vectors: voxel.map((v, i) => /** @type {Vec} */ (v.map((x) => x * n[i]))) };
   } else if (cryst.matrix) {
     const e = cryst.matrix.elements;
-    // 3Dmol lays the vectors of a POSCAR the other way round.
     const vectors = kind === "vasp" ? [0, 1, 2].map((i) => /** @type {Vec} */ ([e[i], e[i + 3], e[i + 6]])) : columns(e, 3);
     cell = { origin: zero, vectors };
-  } else if (cryst.a > 1 || cryst.b > 1 || cryst.c > 1) { // 1 1 1 is how a PDB says "none"
+  } else if (cryst.a > 1 || cryst.b > 1 || cryst.c > 1) {
     cell = { origin: zero, vectors: columns(conversionMatrix3(cryst.a, cryst.b, cryst.c, cryst.alpha, cryst.beta, cryst.gamma).elements, 3) };
   }
   return cell && cell.vectors.flat().every(Number.isFinite) ? cell : null;
@@ -114,12 +108,10 @@ function cellPlace({ vectors: [a, b, c] }) {
 export function readModel(kind, frame, withBonds = true) {
   const parsed = parsers[kind](kind === "xyz" ? orderColumns(frame) : frame, {
     assignBonds: withBonds, noComputeSecondaryStructure: true,
-    // A CIF holds only the atoms that symmetry does not repeat.
     ...(kind === "cif" ? { doAssembly: true, duplicateAssemblyAtoms: true, normalizeAssembly: true } : {}),
   });
   const raw = parsed[0] ?? [];
   const cell = cellOf(parsed.modelData?.[0]?.cryst, kind);
-  // Symmetry puts an atom on a special position there several times, some of them a whole cell further.
   const place = kind === "cif" && cell ? cellPlace(cell) : null;
   const kept = new Map(), index = [];
   const elems = /** @type {string[]} */ ([]), places = /** @type {number[]} */ ([]);

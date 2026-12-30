@@ -1,5 +1,4 @@
 // @ts-check
-// Live Tendr plugin preferences backed by Herdr's shared() store.
 import { shared, setShared } from "herdr";
 
 export const TENDR_PREFS_KEY = "tendr.prefs";
@@ -50,12 +49,10 @@ export function normalizeTendrPrefs(raw) {
   };
 }
 
-/** Read live Tendr plugin preferences (sync, safe inside render). */
 export function getTendrPrefs() {
   return normalizeTendrPrefs(shared(TENDR_PREFS_KEY));
 }
 
-/** Update one or more Tendr plugin preferences and persist to shared.json. */
 export function setTendrPrefs(patch) {
   const next = normalizeTendrPrefs({ ...getTendrPrefs(), ...patch });
   setShared(TENDR_PREFS_KEY, next);
@@ -64,7 +61,6 @@ export function setTendrPrefs(patch) {
 
 export const EDITOR_KEY = "tendr.launcher.last-action";
 
-/** The app behind every "Open in" button. */
 export function chosenEditor() {
   const saved = shared(EDITOR_KEY);
   return saved === "zed" || saved === "finder" ? saved : "vscode";

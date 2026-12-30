@@ -1,7 +1,4 @@
 // @ts-check
-// Dual-host SFTP file browser panel. Copies run in transfer.js.
-// Host A is fixed to the active Space's host (clicking its badge toggles following focused terminal cwd).
-// Host B can switch to any known SSH host, and opens where it was last.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Popup, ScrollHandle, Scrollbar } from "gpui-base";
 import {
@@ -32,9 +29,7 @@ import {
 
 const MAX_HISTORY = 30;
 export const SFTP_OVERLAY_KEY = "tendr.sftpOverlay";
-// The running copy, so that a panel opened again finds it: { src, dst, names, kept, work }.
 const SFTP_COPY_KEY = "tendr.sftpCopy";
-// Where Host B was last: { host, root }.
 const SFTP_RIGHT_KEY = "tendr.sftpRight";
 
 function activeSpaceLocation() {
@@ -74,7 +69,6 @@ function pushHistory(p, prev) {
   if (p.history.length > MAX_HISTORY) p.history.shift();
 }
 
-/** The button came up over `targetDir` in a list: what was dragged there from the other one is copied. */
 function finishDrag(view, slot, targetDir, cx) {
   const drag = release(view);
   if (drag && drag.from !== slot) runTransfer(view, drag.host, drag.paths, view.panes[slot].host, targetDir, slot, cx);
@@ -105,18 +99,15 @@ export function initSftp(view, cx) {
   view.dragOverHost = null;
   view.hoveredRow = null;
   view.selection = { slot: null, names: new Set(), anchor: null, lead: null };
-  view.active = "a"; // the list the keyboard is in
+  view.active = "a";
   view.renaming = null;
   view.renameInput = InputState.new({ placeholder: "New name" });
   view.press = null;
   view.drag = null;
   view.overPane = null;
-  /** The copy in the floating bar: running, asking or failed. */
   view.copy = null;
   /** @type {Map<string, { total: number, nonHidden: number }>} */
   view.dirCounts = new Map();
-  // Baseline seq counter to any persisted shared() value so reloading the mod
-  // never replays a stale item-action command from shared.json.
   view.lastItemActionSeq = Number(/** @type {any} */ (shared(ITEM_ACTION_KEY))?.seq) || 0;
 
   view.renameInput.on("submit", (_e, context) => {
@@ -211,7 +202,7 @@ function goBack(view, slot, cx) {
 }
 
 function switchPaneHost(view, slot, nextHost, cx, { notifyNow = true } = {}) {
-  if (slot === "a") return; // Host A is fixed to the active Space's host.
+  if (slot === "a") return;
   const p = view.panes[slot];
   const seq = ++p.seq;
   p.host = nextHost;
@@ -280,7 +271,6 @@ const copyRunning = (view) => Boolean(view.copy) && !["asking", "failed"].includ
 
 function runTransfer(view, srcHost, srcPaths, dstHost, dstDir, dstSlot, cx) {
   if (!srcPaths.length || copyRunning(view)) return;
-  // Files dropped from the system can come from several folders; each folder is one copy.
   const byFolder = new Map();
   for (const path of srcPaths) {
     const dir = parentPath(path);
@@ -293,7 +283,6 @@ function runTransfer(view, srcHost, srcPaths, dstHost, dstDir, dstSlot, cx) {
 
 const copyLabel = (job) => (job.names.length === 1 ? job.names[0] : `${job.names.length} items`);
 
-// Runs copies one after the other. One that asks or fails keeps the rest waiting in job.next.
 function startCopies(view, jobs, cx, work = runCopy) {
   const [job, ...next] = jobs;
   Object.assign(job, { next, state: "checking", error: null, cancelled: false, stopping: false, done: job.done ?? 0, total: job.total ?? 0, speed: null });
@@ -351,7 +340,6 @@ function stopCopy(view, cx) {
   cx.spawn(() => cancelCopy(job));
 }
 
-/** What the bar says about a copy: the main text, and quieter details. */
 function copyStatus(job) {
   const label = copyLabel(job);
   const to = hostLabel(job.dst.host);
@@ -396,7 +384,6 @@ function renderCopyBar(view, t, bar) {
       .child(button(t, "sftp-copy-cancel", "Cancel", (context) => stopCopy(view, context))));
 }
 
-/** The running copy, over both panes. */
 function renderActionBar(view, t) {
   const bar = floating(t, h_flex().id("sftp-floating-bar").max_w_full().h(38).px(4).gap(4).items_center().text_size(TEXT.small));
   return div()
@@ -482,7 +469,7 @@ function syncItemAction(view, cx) {
     const to = slot === "a" ? "b" : "a", dst = view.panes[to];
     const paths = names.map((n) => joinPath(p.root, n));
     cx.spawn(async (context) => {
-      await context.sleep(0); // this is called while drawing, when a view must not ask to be drawn again
+      await context.sleep(0);
       runTransfer(view, p.host, paths, dst.host, dst.root, to, context);
     });
   } else if (act.action === "download") {
@@ -495,7 +482,6 @@ function syncItemAction(view, cx) {
 function syncAutoFollow(view, cx) {
   const a = view.panes.a;
   const loc = activeSpaceLocation();
-  // Host A is fixed to the active Space's host.
   if (loc.host !== a.host) {
     a.host = loc.host;
     a.root = loc.cwd;
@@ -507,7 +493,6 @@ function syncAutoFollow(view, cx) {
     refreshPane(view, "a", cx, { notifyNow: false });
     return;
   }
-  // When follow is enabled in Tendr Settings, track focused terminal pane switches and `cd` changes.
   const follow = getTendrPrefs().sftpFollowTerminal;
   if (follow && loc.cwd && (loc.cwd !== a.lastFollowedCwd || loc.cwd !== a.root && !a.followSynced)) {
     a.lastFollowedCwd = loc.cwd;
@@ -570,7 +555,6 @@ function renderRows(view, slot, t) {
     const selected = isSelected(view, slot, entry.name);
     const prevSelected = idx > 0 && isSelected(view, slot, list[idx - 1].name);
     const nextSelected = idx + 1 < list.length && isSelected(view, slot, list[idx + 1].name);
-    // Chosen rows next to each other are one block.
     const topRadius = selected && prevSelected ? 0 : RADIUS.control;
     const bottomRadius = selected && nextSelected ? 0 : RADIUS.control;
     const isRenaming = Boolean(view.renaming?.slot === slot && view.renaming?.name === entry.name);
@@ -591,7 +575,7 @@ function renderRows(view, slot, t) {
       : h_flex()
         .id(`sftp-item-${slot}-${entry.name}`)
         .h_full().gap(7).min_w(0).items_center()
-        .on_mouse_down("left", () => { view.onText = true; }) // the row's own comes next
+        .on_mouse_down("left", () => { view.onText = true; })
         .on_mouse_down("right", (e, context) => {
           context.stop_propagation();
           openItemMenu(view, slot, entry, e);
@@ -658,7 +642,6 @@ function renderRows(view, slot, t) {
 
 function renderBreadcrumbs(view, slot, p, t) {
   const all = pathBreadcrumbs(p.root || "/");
-  // Collapse middle segments behind "…" unless expanded inline on the bar.
   const collapsed = all.length > 4 && !p.crumbsExpanded;
   const shown = collapsed
     ? [all[0], { label: "…", path: "__ellipsis__" }, ...all.slice(-2)]
@@ -718,7 +701,6 @@ function closeHostDropdown(view) {
   view.hoveredHost = null;
 }
 
-/** One side; `actions` are at the end of its header. */
 function renderHostPane(view, slot, t, actions = []) {
   const p = view.panes[slot];
   const scrollId = `sftp-tree-${slot}`;
@@ -798,7 +780,7 @@ function renderHostDropdown(view, t) {
 
   return floating(t, v_flex().id("tendr-sftp-host-menu").w(224).mt(4))
     .on_mouse_down_out((_e, context) => {
-      if (view.overHostButton) return; // a click there closes it; closed here already, it would open again
+      if (view.overHostButton) return;
       closeHostDropdown(view);
       view.handle.focus();
       context.notify();
@@ -883,7 +865,6 @@ function renderHostDropdown(view, t) {
     ));
 }
 
-  // Host A follows the active Space's host (follow-cwd toggle lives in Tendr Settings); Host B opens anchored host dropdown.
   const followTerminal = getTendrPrefs().sftpFollowTerminal;
   const hostBadge = slot === "a"
     ? h_flex().id("sftp-host-a").h(24).px(8).gap(6).flex_none().items_center().text_size(TEXT.small).font_medium()
@@ -962,7 +943,6 @@ function renderHostDropdown(view, t) {
     .child(body);
 }
 
-/** The keys of Finder. An input that has the keyboard keeps them. */
 function pressKey(view, e, cx) {
   if (view.hostMenuOpen || view.renaming || view.panes.a.editingPath || view.panes.b.editingPath) return;
   const slot = view.selection.slot ?? view.active, p = view.panes[slot];
@@ -975,7 +955,7 @@ function pressKey(view, e, cx) {
     if (p.root === "/") return;
     p.reveal = baseName(p.root);
     navigatePane(view, slot, parentPath(p.root), cx);
-    select(view, slot, [p.reveal], p.reveal); // the folder it came out of, so "right" goes back in
+    select(view, slot, [p.reveal], p.reveal);
   }
   else if (e.key === "up" || e.key === "down") {
     const row = step(view, slot, e.key === "up" ? -1 : 1, shift);
@@ -987,7 +967,6 @@ function pressKey(view, e, cx) {
   cx.notify();
 }
 
-/** Keeps scrolling for as long as the box is held over the edge of the list, also when the pointer rests. */
 function scrollAtEdge(view, cx) {
   if (view.edgeScroll || rowPastEdge(view) === null) return;
   view.edgeScroll = true;
@@ -1003,7 +982,6 @@ function scrollAtEdge(view, cx) {
   });
 }
 
-/** What is being dragged, beside the pointer: the first few by name, and how many when there are more than one. */
 function renderDragged({ from, names, at }, t, view) {
   const folders = new Set(view.panes[from].entries.filter((e) => e.dir).map((e) => e.name));
   return v_flex().id("sftp-dragged").absolute().left(at.x + 22).top(at.y + 10).gap(3)

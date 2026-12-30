@@ -1,5 +1,4 @@
 // @ts-check
-// Flat, low-noise Chat message & action components (no nested box-in-box clutter).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { getAgentCapabilities } from "./backend.js";
@@ -22,7 +21,6 @@ import {
 /** @param {ChatTheme} t @param {"running" | "error" | "done"} state */
 export const chatStatusDot = (t, state) => state === "running" ? spinner(t.working) : dot(state === "error" ? t.blocked : t.done);
 
-/** Whether a card is open. */
 const fold = (t, open) => svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim);
 
 /**
@@ -56,7 +54,6 @@ export function formatToolResultText(result) {
   return JSON.stringify(result, null, 2);
 }
 
-/** Escape plain text for `TextView.html(...)` so code/diff/output stays literal and drag-selectable. */
 function escapeHtmlText(raw) {
   return String(raw ?? "")
     .replace(/&/g, "&amp;")
@@ -96,7 +93,6 @@ function renderToolBody(t, msg, actions) {
   const codeStr = !cmdStr && typeof input === "object" && input && typeof input.code === "string" ? input.code.trim() : null;
   const resultText = formatToolResultText(result);
 
-  // Keep diffs clean: show diff lines directly; only show result text on error or when there is no diff.
   const showResult = Boolean(resultText) && (state === "error" || (diff.length === 0 && !isReadLike));
   const showReadSummary = isReadLike && Boolean(resultText) && state !== "error";
 
@@ -276,7 +272,6 @@ export function renderChatFeedItem(view, t, item, ctx) {
   }
 
   if (item.kind === "agent-text") {
-    // In /v2/transcripts, thinking-only frames arrive as `{ kind: "agent-text", isThinking: true, text: "..." }`.
     const isThinkingOnly = Boolean(item.isThinking && !item.thinking);
     const thinkingText = isThinkingOnly ? String(item.text ?? "") : String(item.thinking ?? "");
     const replyText = isThinkingOnly ? "" : String(item.text ?? "");

@@ -1,8 +1,4 @@
 // @ts-check
-// Chat backend interface + Moshi Hook (127.0.0.1:24543) adapter.
-// Supports both local Herdr Core (mux=hc) and remote Herdr machines via moshi-hook's
-// built-in SSH bridge (/hosts/<sshTarget>/...).
-// First-class support is scoped to claude, codex, pi, and antigravity (agy).
 import { WebSocket } from "websocket";
 
 export const MOSHI_GATEWAY_HOST = "127.0.0.1:24543";
@@ -134,7 +130,6 @@ export function stripMachinePrefix(id, machine) {
 export function hostBridgePrefix(sshHost) {
   const h = String(sshHost || "").trim();
   if (!h) return "";
-  // moshi-hook `/hosts/<name>/` expects `user@host` or SSH alias (strip any `ssh://` scheme).
   const cleaned = h.replace(/^ssh:\/\//, "").replace(/\/.*$/, "");
   return `/hosts/${encodeURIComponent(cleaned)}`;
 }
@@ -284,8 +279,6 @@ export function mergeAgentSessions(workspaceSessions, inboxSessions) {
       continue;
     }
 
-    // Upgrade a hook-pending workspace entry ONLY when inbox matches the exact same pane or place.
-    // Never match by cwd or tab alone, or a brand-new terminal pane in the same folder would hijack an older conversation.
     let upgradedKey = null;
     for (const [k, w] of byKey.entries()) {
       if (w.sessionId || w.source !== s.source) continue;
@@ -701,7 +694,6 @@ export function createMoshiHookBackend(options = {}) {
       const home = await fetchHostHome();
       if (!home) return null;
 
-      // 1. Exact thread-title match against ~/.codex/session_index.jsonl (fast, single read)
       try {
         const indexText = await fetchFileText(`${home}/.codex/session_index.jsonl`);
         const entries = parseCodexSessionIndex(indexText);
@@ -709,7 +701,6 @@ export function createMoshiHookBackend(options = {}) {
         if (byTitle) return byTitle;
       } catch {}
 
-      // 2. Fallback: match newest rollout JSONL in ~/.codex/sessions/YYYY/MM/DD by cwd + mtime
       const refMs = Math.max(
         typeof pane?.statusChangedAt === "number" ? pane.statusChangedAt * 1000 : 0,
         opts.minActivityMs ?? 0,
@@ -791,7 +782,6 @@ export function createMoshiHookBackend(options = {}) {
       const src = normalizeChatSource(req.source);
       const baseModels = Array.isArray(base?.models) ? base.models : [];
 
-      // Enrich Pi (where moshi-hook returns empty models) or Codex (custom model_catalog_json) from host config files.
       if (src === "pi") {
         try {
           const home = await fetchHostHome();

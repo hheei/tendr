@@ -1,14 +1,10 @@
 // @ts-check
-// The icon of a computer, and what its picker (host-icon.js) offers, each with the words it is found by.
 import { div, image, svg } from "gpui-kit";
 import { shared, window } from "herdr";
 import { RADIUS, TEXT } from "./ui.js";
 
-/** What stands for this computer where computers are kept by name. */
 export const LOCAL_MACHINE_KEY = "__local__";
-/** { [machine key]: { kind?: "icon" | "emoji" | "image", value?, color? } } */
 export const HOST_ICON_KEY = "tendr.hostIcons";
-/** { [machine]: what `uname -s` says there } */
 export const HOST_OS_KEY = "tendr.hostSystems";
 
 export const chosenIcon = (key) => /** @type {any} */ (shared(HOST_ICON_KEY))?.[key] ?? {};
@@ -26,7 +22,6 @@ export function hostIcon(t, host) {
   return svg(kind === "icon" ? `mods/tendr/icons/host/${value}.svg` : systemIcon(host)).size(15).flex_none().text_color(color ?? t.foreground);
 }
 
-/** Lucide icons (license in defaults/icons), as icons/host/<name>.svg. */
 export const HOST_ICONS = [
   ["folder", "directory"],
   ["braces", "json code token curly brackets data { }"],

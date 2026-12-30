@@ -1,12 +1,10 @@
 // @ts-check
-// Text and code: highlighted, and editable where the panel allows it. Takes any file, so it goes last.
 import { Editor, EditorState } from "gpui-base";
 import { settings, theme } from "herdr";
 import { readTextHead, writeRemoteText } from "../lib/hosts.js";
 import { PreviewError } from "./error.js";
 
 const MAX_CHARS = 400000;
-// Extensions the editor highlights under another language's name.
 const LANGUAGE = {
   ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js",
   toml: "yaml", jsonc: "json", svelte: "html", vue: "html",
@@ -17,7 +15,6 @@ export const textPreviewer = {
   id: "text",
   matches: () => true,
   async open(file, { editable = false, fontSize, onClose }) {
-    // No character takes more than three bytes for each of its places in a string, so a longer file shows as one.
     const text = await readTextHead(file.host, file.path, 3 * MAX_CHARS + 1);
     if (text === null) throw new PreviewError("This file is no longer available");
     if (text.includes("\0")) throw new PreviewError("Binary file · no text preview");
@@ -58,7 +55,6 @@ export const textPreviewer = {
         const next = code.value();
         await writeRemoteText(file.host, file.path, next, saved);
         saved = next;
-        // The user may have typed on, or closed the preview, while it was written.
         body.dirty = code ? code.value() !== next : false;
       },
     });

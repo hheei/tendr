@@ -1,24 +1,15 @@
-// Balls and rods, each on a flat quad that faces the viewer: every pixel works out for itself where on the
-// surface it is, so they are round at any size, and depth decides what is in front. As seen from far away
-// (orthographic). Metal's version is made of this by build.rs.
-
 struct View {
-    // Which way in the scene is right, up, and towards the viewer.
     right: vec4<f32>,
     up: vec4<f32>,
     out: vec4<f32>,
-    // What is in the middle of the picture; w: how far anything is from `depth_center`.
     center: vec4<f32>,
     depth_center: vec4<f32>,
-    // Half the picture in the scene's units, then where `center` goes, from -1 to 1.
     half_size: vec2<f32>,
     moved: vec2<f32>,
-    // One pixel in the scene's units.
     pixel: vec4<f32>,
 }
 
 struct Ball { at: vec3<f32>, radius: f32, color: vec4<f32> }
-// `pixels`: a plain line this many pixels thick, 0 for a round rod.
 struct Rod { from_: vec3<f32>, radius: f32, to: vec3<f32>, pixels: f32, color: vec4<f32> }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -31,7 +22,6 @@ struct Pixel {
     @builtin(sample_mask) covered: u32,
 }
 
-// The four samples of a pixel, as all GPUs place them.
 const SAMPLES = array<vec2<f32>, 4>(vec2(-0.125, 0.375), vec2(0.375, 0.125), vec2(-0.375, -0.125), vec2(0.125, -0.375));
 
 fn seen(at: vec3<f32>) -> vec3<f32> {
@@ -47,7 +37,6 @@ fn depth_of(z: f32) -> f32 {
     return clamp(0.5 - 0.5 * z / view.center.w, 0.0, 1.0);
 }
 
-// Light as in OVITO: 0.4 all around, 0.6 from the viewer, and a white shine from the upper left.
 fn lit(color: vec3<f32>, normal: vec3<f32>) -> vec4<f32> {
     let light = normalize(vec3(-1.8, 1.5, -0.2));
     let shine = max(0.0, 2.0 * dot(normal, light) * normal.z - light.z);
@@ -116,7 +105,7 @@ fn rod_fragment(in: RodCorner) -> Pixel {
     let long = in.length_radius_plain.x;
     let radius = in.length_radius_plain.y;
     let flat_long = length(axis.xy);
-    if flat_long < 1e-4 { discard; } // straight at the viewer: only its end would show
+    if flat_long < 1e-4 { discard; }
     let along = axis.xy / flat_long;
     let across = vec2(-along.y, along.x);
     var samples = SAMPLES;
@@ -124,9 +113,8 @@ fn rod_fragment(in: RodCorner) -> Pixel {
     for (var i = 0u; i < 4u; i++) {
         if abs(dot(in.offset + samples[i] * view.pixel.x, across)) <= radius { covered |= 1u << i; }
     }
-    // Where the line of sight meets the surface, and how far along the rod that is.
     let side = clamp(dot(in.offset, across), -radius, radius);
-    let round = sqrt(max(0.0, radius * radius - side * side)); // at the very edge it may come out below 0
+    let round = sqrt(max(0.0, radius * radius - side * side));
     let reached = dot(in.offset, along);
     let height = (reached * axis.z + round) / flat_long;
     let far = reached * flat_long + height * axis.z;
@@ -136,7 +124,6 @@ fn rod_fragment(in: RodCorner) -> Pixel {
     return Pixel(color, depth_of(in.axis_z.w + height), covered);
 }
 
-// The finished picture, put into the window.
 @group(0) @binding(3) var picture: texture_2d<f32>;
 
 struct PictureCorner { @builtin(position) position: vec4<f32>, @location(0) at: vec2<f32> }

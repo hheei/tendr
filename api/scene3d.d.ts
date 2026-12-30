@@ -1,5 +1,3 @@
-// What src/scene3d.rs adds to the scripts, for `tsc -p jsconfig.json`; the app writes the same for mod authors.
-// api/gpui-kit.d.ts is Herdr's own and checked against it.
 import type { Context, NativeElement } from "gpui-kit";
 
 declare module "gpui-component" {

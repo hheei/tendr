@@ -1,6 +1,4 @@
 // @ts-check
-// Single Mod entrypoint: static routing by props.view.
-// Everything is imported statically (no dynamic loading). docs/architecture.md says what goes where.
 import { View } from "gpui-kit";
 import { props } from "herdr";
 import { initTabs, renderTabs } from "./tabs.js";

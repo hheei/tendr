@@ -1,6 +1,4 @@
 // @ts-check
-// The pages of Tendr's Settings window, mixed into it by window.js: `this` is that window.
-// Settings.json's keys are Herdr's; `this.change` saves them.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, hc, layout, layoutOptions, layouts, machines, notify, readTextFile, run, setShared, settings, shared, themes, updates, window, writeTextFile } from "herdr";
@@ -9,14 +7,12 @@ import { getChatConfig, setChatConfig } from "../chat/config.js";
 
 const RELEASES = "https://github.com/hheei/tendr/releases";
 export const SERVER_ICON = "frame/settings/tendr/settings/icons/server.png";
-/** Themes a page shows before "All". */
 const FEW = 5;
 
 const page = (...groups) => v_flex().w_full().gap(30).children(groups);
 const picture = (name) => image(`frame/settings/tendr/settings/icons/${name}.svg`).w_full().h(55);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-/** Whether this computer's core answers. */
 export const coreReady = () => machines().some((machine) => machine.name === null && machine.layout === "ready");
 
 /** @param {number} ms */
@@ -42,7 +38,6 @@ function saveChat(patch, cx) {
 }
 
 export const pages = {
-  // ---- parts of these pages
 
   pref(t, key, title, about) {
     return this.row(t, title, about, this.toggle(t, `tendr-${key}`, getTendrPrefs()[key], (_e, cx) => {
@@ -58,7 +53,6 @@ export const pages = {
     }));
   },
 
-  /** One of Tendr's layout options, saved as Herdr's own rows save them. */
   layoutOption(t, key, { kind, label, choices }) {
     const control = `layout:tendr:${key}`;
     const value = layoutOptions()[key];
@@ -77,7 +71,6 @@ export const pages = {
     } catch { this.core = null; }
   },
 
-  /** Its programs keep running, and the window connects again by itself. */
   restartCore(cx) {
     this.restarting = true;
     cx.notify();
@@ -93,8 +86,6 @@ export const pages = {
       cx.notify();
     });
   },
-
-  // ---- pages, by the id in window.js
 
   server(t) {
     const { version, ready, managed, updating, error } = updates().core;
@@ -124,7 +115,6 @@ export const pages = {
 
   updates(t) {
     const u = updates();
-    // Only a build that updates itself has more to say.
     if (u.checks) return super.updates(t);
     const version = (title, value) => this.row(t, title, null, div().text_size(13).text_color(t.muted).child(value ?? "—"));
     return page(this.group(t, "About", [
@@ -162,7 +152,6 @@ export const pages = {
     const zoomed = Math.round(zoom * 100);
     const shown = this.unfolded === "layouts";
 
-    // The pictures of layouts that bring one.
     const names = layouts();
     if (names.join("\n") !== this.previewsOf) this.loadPreviews(names, cx);
 
@@ -200,7 +189,6 @@ export const pages = {
     const group = (light) => {
       const title = light ? "Light" : "Dark";
       const current = light ? theme_light : theme_dark;
-      // A theme named like a layout (themes/win98.json) is that layout's own.
       const all = themes().filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)));
       const open = this.unfolded === title;
       const chosen = all.find((x) => x.name === current);
@@ -231,7 +219,6 @@ export const pages = {
   terminal(t) {
     const now = settings();
     const p = this.person;
-    // Numbers come back from the host as 32-bit floats.
     const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : a === b);
     const about = (value, used) => (same(value, used) ? null : "This layout overrides your saved value.");
     const number = (key, title, usual, by, low, high, percent) => {

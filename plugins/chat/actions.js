@@ -1,7 +1,4 @@
 // @ts-check
-// Chat View command & I/O controller: terminal surface switching, unified key/slash-command
-// transport (handling Pi's argument autocomplete), composer submission, file attach/drop,
-// composer suggestions, approvals, plans, questions, rewind, and interrupt.
 import { panes, hc, exec, run, window } from "herdr";
 import { baseName, shQuote, SSH_MUX_ARGS } from "../lib/hosts.js";
 import { createLocalEcho, detectComposerTrigger } from "./model.js";
@@ -198,7 +195,6 @@ export async function attachChatFilePaths(view, paths, wantHost, cx) {
   }
 }
 
-/** Pick a local file via the OS file dialog (no spinner while choosing; spinner only during cross-host upload). */
 export async function pickAndAttachChatFile(view, wantHost, cx) {
   const st = chatState(view);
   if (st.pickingFile || st.attaching) return;
@@ -299,8 +295,6 @@ export function submitChatComposer(view, cx) {
         paneBoundByFallback: Boolean(session.paneBoundByFallback),
         text,
       });
-      // Pi opens an argument-autocomplete popup on slash commands with args (`/thinking high`),
-      // so moshi-hook's single Enter only applies autocomplete; send a follow-up Enter to submit.
       if (needsPiArgConfirmEnter) {
         if (typeof cx.sleep === "function") await cx.sleep(120);
         try { await sendSessionKeys(st, session, ["Enter"]); } catch {}
@@ -539,7 +533,6 @@ export function handleRewindAction(view, msg, restore, cx) {
   });
 }
 
-/** Insert a quoted/cited excerpt into the composer and focus it. */
 export function insertQuotedIntoComposer(view, rawText, cx) {
   const st = chatState(view);
   const excerpt = String(rawText || "").trim().split("\n").slice(0, 4).map((l) => `> ${l}`).join("\n");
@@ -603,7 +596,6 @@ export function applyModelOrEffortChange(view, kind, payload, cx) {
   }
   if (!commandText) return;
 
-  // Optimistically reflect the chosen model/effort in the composer badge while the TUI applies it.
   if (st.sessionOptions) {
     const cur = st.sessionOptions.current ?? {};
     if (kind === "model" && payload?.modelId) {
@@ -617,13 +609,11 @@ export function applyModelOrEffortChange(view, kind, payload, cx) {
   const needsPiArgConfirmEnter = session.source === "pi" && /^\/\S+\s+\S/.test(commandText);
   cx.spawn(async (c) => {
     try {
-      // 1. Dismiss any stuck TUI modal/autocomplete and clear leftover prompt text before sending.
       try {
         await sendSessionKeys(st, session, ["Escape", "C-u"]);
         if (typeof c.sleep === "function") await c.sleep(80);
       } catch {}
 
-      // 2. Send the slash command via moshi-hook `/v1/prompt`.
       await st.backend.sendPrompt({
         source: session.source,
         sessionId: session.sessionId || null,
@@ -634,8 +624,6 @@ export function applyModelOrEffortChange(view, kind, payload, cx) {
         text: commandText,
       });
 
-      // 3. Pi's argument autocomplete consumes the first Enter on `/thinking <level>` and `/model <id>`,
-      // leaving the command sitting in the editor; send a follow-up Enter to execute it.
       if (needsPiArgConfirmEnter) {
         if (typeof c.sleep === "function") await c.sleep(140);
         try { await sendSessionKeys(st, session, ["Enter"]); } catch {}

@@ -1,8 +1,4 @@
 #!/bin/bash
-# Builds Tendr for this machine and packs it into dist/tendr-<os>-<arch>.tar.gz.
-# macOS: Tendr.app, signed ad hoc. Linux: a folder with the program, its icon and a launcher entry.
-# HERDR_APP_RELEASE stays unset on purpose: without it the app never updates itself from Herdr's
-# server and never sends usage data or feedback there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset HERDR_APP_RELEASE
@@ -19,7 +15,6 @@ esac
 
 cargo build --release --locked -p herdr-app
 bin=${CARGO_TARGET_DIR:-target}/release/herdr-app
-# This address is compiled in only when HERDR_APP_RELEASE was set.
 if grep -aq 'telemetry\.herdr\.dev/v1/feedback' "$bin"; then
   echo "tendr-package: this build could send data to Herdr's server" >&2
   exit 1

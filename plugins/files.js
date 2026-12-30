@@ -1,5 +1,4 @@
 // @ts-check
-// The Files tab of the sidebar: Herdr's built-in files mod, cloned for the "Open in <editor>" menu. A click opens the file on the right.
 import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { exec, watchFolder, settings, window } from "herdr";
@@ -8,7 +7,6 @@ import { openEditorMenu } from "./lib/launcher.js";
 import { isOpened, toggleOpened } from "./lib/opened.js";
 import { TEXT, row } from "./lib/ui.js";
 
-// The panels share data in one VM, but their host tasks belong to separate copies.
 const FILES_SCANS = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
 
 async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactive }, cx, current) {
@@ -26,7 +24,7 @@ async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactiv
       if (!allowInactive && window()?.active === false) return null;
       const next = /** @type {any} */ ({});
       next.task = cx.spawn(async (taskCx) => {
-        await taskCx.sleep(25); // Let both listeners for a watch batch join before starting Git.
+        await taskCx.sleep(25);
         if (!allowInactive && window()?.active === false) return;
         next.started = Date.now();
         try {
@@ -49,10 +47,9 @@ async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactiv
       FILES_SCANS.set(repo, next);
       scan = next;
     }
-    // Resume through our own host task, so another copy's close cannot cancel our follow-up work.
     while (current() && !scan.pollAt && !scan.task.is_done()) await cx.sleep(50);
     if (!current()) return null;
-    if (!scan.pollAt) continue; // The scanning copy closed or reloaded.
+    if (!scan.pollAt) continue;
     return scan;
   }
   return null;
@@ -275,7 +272,7 @@ function renderFilesRows(view, prefix, depth, out, t) {
     out.push(
       row(t, `file-${path}`, !entry.dir && isOpened(item))
         .w_full().pl(8 + depth * 14)
-        .drag_paths([absPath], { on: view.on ?? null }) // a terminal takes them as text
+        .drag_paths([absPath], { on: view.on ?? null })
         .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : toggleOpened(item)))
         .on_mouse_down("right", (e, cx) => {
           cx.stop_propagation();
@@ -295,7 +292,6 @@ function renderFilesRows(view, prefix, depth, out, t) {
   return out;
 }
 
-/** The tab is an object of the sidebar's; it reads only while `shown`. */
 export function initFiles(cx) {
   const view = { shown: false, saved: new Map(), entries: new Map(), folders: new Set(), pending: new Set(), marks: {} };
   cx.timer.every(500, (timerCx) => refreshFilesIfDue(view, timerCx));

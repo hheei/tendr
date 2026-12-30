@@ -1,5 +1,4 @@
 // @ts-check
-// A preview in a dialog of its own (props.view "preview"), with Save on Cmd/Ctrl+S and "Open in <editor>".
 import { div } from "gpui-kit";
 import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { hostLabel } from "../lib/hosts.js";

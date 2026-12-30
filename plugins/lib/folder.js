@@ -1,11 +1,9 @@
 // @ts-check
-// The folder of the focused terminal, which Files and Changes follow.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { focused, panes, spaces } from "herdr";
 import { TEXT } from "./ui.js";
 
-/** Where the focused terminal is; `space` is the active space's id. */
 export function terminalFolder() {
   const space = spaces().find((s) => s.active);
   const f = focused();
@@ -16,14 +14,12 @@ export function terminalFolder() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
 
-/** The end of a path, as much as says which folder it is. */
 export function shortPath(path) {
   const home = String(path ?? "").replace(/^(\/home|\/Users)\/[^/]+(?=\/|$)/, "~");
   const parts = home.split(/[\\/]/).filter(Boolean);
   return parts.length > 3 ? `…/${parts.slice(-2).join("/")}` : home;
 }
 
-/** The dim line above a list of the sidebar: which host and folder it is of. */
 export function folderLine(t, more = []) {
   const { cwd, on } = terminalFolder();
   return h_flex().h(26).flex_none().px(8).gap(6).items_center()

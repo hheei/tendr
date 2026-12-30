@@ -1,6 +1,4 @@
 // @ts-check
-// "Open in <editor>" for the pane header, Files and SFTP. The app is chosen only in Settings → Tendr;
-// files with atoms open in OVITO, with the chosen app as the other choice.
 import {
   theme, window, focused, spaces, exec,
   notify, closeOverlay,
@@ -48,7 +46,6 @@ function target(pane) {
   return cwd ? { cwd, machine: s?.machine ?? null } : null;
 }
 
-/** Open a local or remote file/folder in VS Code, Zed, or (local only) Finder/file manager. */
 async function openInExternal(action, { path, machine = null, isDir = false }) {
   const platform = window()?.platform;
   if (action === "finder") {
@@ -113,7 +110,6 @@ async function openProject(action, pane) {
   await openExternalTarget(action, { path: t.cwd, machine: t.machine, isDir: true }, "Cannot open project");
 }
 
-/** The "Open in" menu of a file or folder. */
 export function openEditorMenu({ path, machine, isDir }, event) {
   openPointerPopup({
     mod: "tendr",
@@ -142,13 +138,11 @@ export function openFileButton(t, { host, path, name }) {
   }));
 }
 
-/** One "Open in <chosen app>" menu row for a file or folder; it closes its menu. */
 export function editorMenuRow(t, { path, machine = null, isDir = false, id, overlay }) {
   const action = chosenEditor();
   return appRow(t, action, editorMenuLabel(action), () => { void openExternalTarget(action, { path, machine, isDir }); }, id, overlay);
 }
 
-/** For the files `hasOvitoRow` is true of. It goes first, as the app they open in by default. */
 export function ovitoMenuRow(t, { path, machine = null, id, overlay }) {
   return appRow(t, "ovito", "Open in OVITO", () => { void openInOvito({ host: machine, path }); }, id, overlay);
 }
@@ -158,7 +152,6 @@ const appRow = (t, app, label, open, id, overlay) => menuRow(t, id, label, () =>
 
 export function launcherButton(t, pane) {
   const action = chosenEditor();
-  // Async work belongs to a Herdr-managed task, not the UI render cycle.
   return iconButton(t, `tendr-launcher-${pane.pane}`, ICON[action], null, (cx) => { cx.spawn(async () => { await openProject(action, pane); }); },
     { size: 20, color: t.dim });
 }

@@ -1,6 +1,4 @@
 #!/bin/bash
-# Draws every icon file from one picture: a PNG of 1024 px with a clear background, given as $1.
-# Needs Python with Pillow. Commit what it writes.
 set -euo pipefail
 cp "${1:?a PNG of 1024 px}" "$(dirname "$0")/../assets/tendr/icon.png"
 cd "$(dirname "$0")/.."
@@ -13,7 +11,6 @@ assert icon.size == (1024, 1024), f"the icon must be 1024x1024, not {icon.size}"
 icon.save(f"{out}/Tendr.icns")
 icon.save(f"{out}/tendr.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 256)])
 icon.resize((160, 160), Image.LANCZOS).save("defaults/frame/welcome/herdr.png")
-# Round, for the server in Settings.
 face = icon.crop(icon.getchannel("A").point(lambda a: 255 * (a > 200)).getbbox()).resize((448, 448), Image.LANCZOS)
 circle = Image.new("L", face.size)
 ImageDraw.Draw(circle).ellipse((2, 2, 445, 445), fill=255)

@@ -1,6 +1,4 @@
 // @ts-check
-// Showing a file, for every panel that has files. A panel calls openPreview / renderPreview /
-// closePreview and never looks at file types; what a type needs is in its previewer.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
@@ -45,7 +43,6 @@ import { textPreviewer } from "./text.js";
  * }} Preview
  */
 
-// The first that matches shows the file, so special ones go before text, which takes everything.
 /** @type {Previewer[]} */
 export const PREVIEWERS = [structurePreviewer, mediaPreviewer, textPreviewer];
 
@@ -65,7 +62,7 @@ function load(preview, as, cx, { why, asked } = {}) {
   const { file, options } = preview;
   unload(preview);
   preview.as = as;
-  const free = preview.free; // a new list for each load, so it also tells whether this one still counts
+  const free = preview.free;
   const current = () => !preview.closed && preview.free === free;
   const onClose = (release) => { if (current()) free.push(release); else release(); };
   cx.spawn(async (context) => {
@@ -105,7 +102,6 @@ export function renderPreview(preview, cx) {
       : div().p(14).text_size(TEXT.small).text_color(t.dim).child(preview.error || "Loading file…")));
 }
 
-/** For a file that has a look of its own and is text too: a button that says which shows, and switches. */
 function renderBar(preview, t) {
   const { file } = preview;
   const special = PREVIEWERS.find((p) => p.matches(file));

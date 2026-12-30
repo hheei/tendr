@@ -1,6 +1,4 @@
 // @ts-check
-// The sidebar: three tabs (spaces, files, changes) and the buttons at its foot.
-// What is chosen here opens on the right: a space in the terminal, a file or a diff in viewer.js.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
@@ -42,7 +40,6 @@ export function isSidebarFolded() {
 }
 
 function railWidth() {
-  // 32px rail (Herdr's Spaces draws cells that wide) + workspace-row's 6px left padding + 6px right gap = uniform 6px spacing on both sides.
   return 32;
 }
 
@@ -71,7 +68,6 @@ function searchPaletteBox(t, mac) {
   }).flex_1().child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(mac ? "⌘⇧P" : "Ctrl⇧P"));
 }
 
-/** Top header strip of the sidebar (drag region for macOS traffic lights; search pill on Linux/Win). */
 export function renderSidebarTop() {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const w = window();
@@ -80,7 +76,6 @@ export function renderSidebarTop() {
   const folded = isSidebarFolded();
 
   if (hasLights) {
-    // Keep the top 40px strip unobstructed for macOS traffic lights (window_drag handled by layout block).
     return div().id("tendr-sidebar-top").size_full();
   }
   if (folded) {
@@ -95,11 +90,9 @@ export function renderSidebarTop() {
     .child(searchPaletteBox(t, mac));
 }
 
-// Skillshare UI is built into tendr, but its CLI runs on the active space's machine.
 function hasSkillshare(view, cx) {
   const space = spaces().find((s) => s.active);
   const on = space?.machine;
-  // Recheck on entry, retaining the last result while the probe runs.
   if (!space) view.skillshareCheck = null;
   else if (view.skillshareCheck?.on !== on) {
     const check = { on };
@@ -162,7 +155,6 @@ export function renderSidebar(view, cx) {
   return v_flex()
     .id("tendr-sidebar")
     .size_full().min_h(0).text_size(TEXT.body).text_color(t.foreground)
-    // On macOS the strip above has the traffic lights in place of the search box.
     .when(mac && !folded && !w?.fullscreen, (el) => el.child(
       h_flex().flex_none().pb(6).child(searchPaletteBox(t, mac)),
     ))

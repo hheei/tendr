@@ -1,5 +1,3 @@
-//! macOS: the scene on GPUI's Metal device. The shader is scene.wgsl, made into Metal's by build.rs.
-
 use super::{Frame, Shape};
 use gpui_apple::custom_pass::{CustomDraw, CustomPass};
 use objc2::{rc::Retained, runtime::ProtocolObject};
@@ -14,7 +12,6 @@ type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
 
 const COLOR: MTLPixelFormat = MTLPixelFormat::BGRA8Unorm;
 const DEPTH: MTLPixelFormat = MTLPixelFormat::Depth32Float;
-// Where build.rs puts the shader's bindings.
 const VIEW: usize = 2;
 const BALLS: usize = 3;
 const RODS: usize = 4;
@@ -30,7 +27,6 @@ struct Pipelines {
 thread_local!(static PIPELINES: RefCell<Option<Rc<Pipelines>>> = const { RefCell::new(None) });
 
 impl Pipelines {
-    /// GPUI has one device for all windows.
     fn of(device: &Device) -> Option<Rc<Self>> {
         PIPELINES.with_borrow_mut(|known| {
             if known.is_none() {
@@ -53,10 +49,9 @@ impl Pipelines {
             descriptor.setFragmentFunction(function("fragment").as_deref());
             descriptor.setRasterSampleCount(samples);
             descriptor.setDepthAttachmentPixelFormat(DEPTH);
-            // SAFETY: a pipeline has eight color attachments.
             let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
             color.setPixelFormat(COLOR);
-            if samples == 1 { // the finished picture, its colors already times its alpha
+            if samples == 1 {
                 color.setBlendingEnabled(true);
                 color.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
                 color.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
@@ -96,7 +91,6 @@ struct Kept {
     pipelines: Option<Rc<Pipelines>>,
     target: Option<Target>,
     buffers: Option<Buffers>,
-    /// What the picture shows.
     drawn: Option<Frame>,
 }
 
@@ -129,7 +123,6 @@ impl CustomDraw for Pass {
         }
         let (Some(pipelines), Some(target), Some(buffers)) = (&kept.pipelines, &kept.target, &kept.buffers) else { return };
         let descriptor = MTLRenderPassDescriptor::new();
-        // SAFETY: a pass has eight color attachments.
         let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
         color.setTexture(Some(&target.smooth));
         color.setResolveTexture(Some(&target.picture));
@@ -144,7 +137,6 @@ impl CustomDraw for Pass {
         let Some(encoder) = commands.renderCommandEncoderWithDescriptor(&descriptor) else { return };
         encoder.setDepthStencilState(Some(&pipelines.nearer));
         let view = NonNull::from(&frame.view).cast();
-        // SAFETY: Metal copies the view, whose layout is the shader's.
         unsafe {
             encoder.setVertexBytes_length_atIndex(view, size_of::<super::View>(), VIEW);
             encoder.setFragmentBytes_length_atIndex(view, size_of::<super::View>(), VIEW);
@@ -152,7 +144,6 @@ impl CustomDraw for Pass {
         for (pipeline, data, slot, count) in [(&pipelines.balls, &buffers.balls, BALLS, frame.shape.balls.len()), (&pipelines.rods, &buffers.rods, RODS, frame.shape.rods.len())] {
             let Some(data) = data else { continue };
             encoder.setRenderPipelineState(pipeline);
-            // SAFETY: the buffer holds `count` of what the shader reads there.
             unsafe {
                 encoder.setVertexBuffer_offset_atIndex(Some(data), 0, slot);
                 encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(MTLPrimitiveType::TriangleStrip, 0, 4, count);
@@ -166,7 +157,6 @@ impl CustomDraw for Pass {
         let kept = self.0.0.borrow();
         let (Some(pipelines), Some(target)) = (&kept.pipelines, &kept.target) else { return };
         encoder.setRenderPipelineState(&pipelines.picture);
-        // SAFETY: the texture is the one the shader reads; it needs no buffer.
         unsafe {
             encoder.setFragmentTexture_atIndex(Some(&target.picture), PICTURE);
             encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
@@ -177,7 +167,6 @@ impl CustomDraw for Pass {
 fn target(device: &Device, size: [u32; 2]) -> Option<Target> {
     let texture = |format, samples: usize, usage| {
         let descriptor = MTLTextureDescriptor::new();
-        // SAFETY: the size is above zero and that of a part of the window.
         unsafe {
             descriptor.setWidth(size[0] as usize);
             descriptor.setHeight(size[1] as usize);
@@ -188,7 +177,6 @@ fn target(device: &Device, size: [u32; 2]) -> Option<Target> {
         }
         descriptor.setPixelFormat(format);
         descriptor.setUsage(MTLTextureUsage::RenderTarget | usage);
-        // What only lasts for the pass needs no memory on Apple's own GPUs.
         let fleeting = samples > 1 && device.supportsFamily(MTLGPUFamily::Apple1);
         descriptor.setStorageMode(if fleeting { MTLStorageMode::Memoryless } else { MTLStorageMode::Private });
         device.newTextureWithDescriptor(&descriptor)
@@ -199,6 +187,5 @@ fn target(device: &Device, size: [u32; 2]) -> Option<Target> {
 
 fn buffer(device: &Device, bytes: &[u8]) -> Option<Buffer> {
     let start = NonNull::from(bytes.first()?).cast();
-    // SAFETY: Metal copies the bytes.
     unsafe { device.newBufferWithBytes_length_options(start, bytes.len(), MTLResourceOptions::StorageModeShared) }
 }

@@ -1,5 +1,3 @@
-//! Linux: the scene on GPUI's wgpu device.
-
 use super::{Frame, Shape};
 use gpui_wgpu::{custom_pass::{CustomDraw, CustomPass}, wgpu::{self, util::DeviceExt as _}};
 use std::{any::Any, cell::RefCell, rc::Rc};
@@ -76,7 +74,6 @@ struct Kept {
     pipelines: Option<Rc<Pipelines>>,
     target: Option<Target>,
     buffers: Option<Buffers>,
-    /// What the picture shows.
     drawn: Option<Frame>,
 }
 

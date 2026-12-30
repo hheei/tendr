@@ -1,5 +1,3 @@
-// Runs the media previewer with the real tools of this computer, and checks what Herdr would be given to draw.
-//   node tests/preview-media.test.mjs [HOST]    also a video and large pictures on HOST (needs ffmpeg there)
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -22,7 +20,6 @@ globalThis.herdrExec = (cmd, args, { timeout = 30_000 }) => new Promise((resolve
     else resolve({ code: err ? Number(err.code) || 1 : 0, stdout, stderr });
   });
 });
-// What `render` asks for: the path given to image().
 const KIT = `const el = new Proxy({}, { get: (_t, k) => k === "src" ? globalThis.drawn : () => el });
 export const div = () => el; export const image = (p) => { globalThis.drawn = p; return el; };`;
 
@@ -79,12 +76,11 @@ try {
         ssh(`cat >${dir}/v.mp4`, fs.readFileSync(mp4));
         isStill(await show(host, `${dir}/v.mp4`)); ok(`video on ${host}`);
 
-        // Large pictures: smaller where its ffmpeg makes WebP, else as they are.
         const webp = ssh('PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; ffmpeg -hide_banner -encoders 2>/dev/null | grep -c libwebp_anim || :') === "1";
         const make = (f, src, ...more) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", src, ...more, `file:${T}/f/${f}`]);
         const noise = "color=red@0.4:s=2000x1000:r=10,format=rgba,noise=alls=60";
         make("p.png", noise, "-frames:v", "1");
-        fs.renameSync(`${T}/f/p.png`, `${T}/f/100%d.png`); // ffmpeg would take %d for a number
+        fs.renameSync(`${T}/f/p.png`, `${T}/f/100%d.png`);
         make("p.jpg", noise, "-frames:v", "1", "-q:v", "1", "-pix_fmt", "yuvj444p");
         make("t.tiff", noise, "-frames:v", "1");
         make("g.GIF", "testsrc2=s=2000x1000:r=10,noise=alls=30", "-frames:v", "4");

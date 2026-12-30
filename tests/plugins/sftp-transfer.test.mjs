@@ -1,9 +1,3 @@
-// Real copies with the panel's own code, sh, tar and SSH:
-//   node tests/sftp-transfer.test.mjs            this computer only
-//   node tests/sftp-transfer.test.mjs HOST       also to, from and on HOST (needs sshd and key login)
-// Uses only fresh temporary folders on both and removes them. With HOST this computer also poses as a
-// second remote host, through an sshd that talks over a pipe and listens nowhere: "posedirect" can be
-// reached from HOST (at the address in POSE_ADDRESS, or Tailscale's), "poserelay" cannot.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -17,7 +11,6 @@ const host = process.argv[2] ?? null;
 const BIG = Number(process.env.BIG ?? 200e6);
 const sh = (script, ...args) => execFileSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
 
-// The modules, with Herdr's exec imitated: no stdin, its own session, group ended on return, a deadline.
 fs.mkdirSync(`${T}/mod`);
 const MODULES = { hosts: "lib/hosts.js", ops: "sftp/ops.js", transfer: "sftp/transfer.js" };
 for (const [name, file] of Object.entries(MODULES)) {
@@ -63,7 +56,6 @@ const on = (h, script, ...args) => {
   if (!h) return sh(script, ...args);
   return execFileSync(`${T}/bin/ssh`, [h, `sh -c ${[script, "sh", ...args].map(ops.shQuote).join(" ")}`], { encoding: "utf8" });
 };
-// Kinds, modes, whole-second times, link targets and contents.
 const digest = (h, dir) => on(h, `cd "$1" && find . ! -name '._*' | LC_ALL=C sort | while IFS= read -r f; do
   if stat -c %a / >/dev/null 2>&1; then m=$(stat -c '%a %Y' "$f"); else m=$(stat -f '%Lp %m' "$f"); fi
   if [ -L "$f" ]; then echo "$f -> $(readlink "$f")"; elif [ -d "$f" ]; then echo "$f $m"; else echo "$f $m $(cksum <"$f")"; fi; done`, dir);
@@ -72,9 +64,7 @@ async function copy(from, dir, names, to, todir, extra = {}, watch = () => {}) {
   try { job.result = await runCopy(job, { sleep, changed: () => watch(job) }); } catch (e) { job.result = "failed"; job.error = e.message; }
   return job;
 }
-// Replacing a file changes its folder's time. A cut tar stream also leaves its folder with a default mode.
 const timeless = (d) => d.replace(/^(\.|\.\/a b) (\d+) \d+$/gm, "$1 $2");
-// The lines that differ, so a failure says which file it is about.
 const unlike = (got, want) => {
   const [g, w] = [got, want].map((d) => d.trimEnd().split("\n"));
   return [...g.filter((l) => !w.includes(l)).map((l) => `+ ${l}`), ...w.filter((l) => !g.includes(l)).map((l) => `- ${l}`)];
@@ -133,7 +123,6 @@ try {
     j = await copy(null, src, ["tree"], to, dir, { existing: "replace" });
     check(`${at}: replace`, [j.result, timeless(digest(to, `${dir}/tree`))], ["done", timeless(want)]);
 
-    // The panel closes in the middle of a tar stream; a new one follows the same copy.
     let work;
     const gone = { src: { host: null, dir: src }, dst: { host: to, dir }, names: ["small"] };
     await Promise.race([runCopy(gone, { sleep: () => new Promise(() => {}), changed: () => {} }), (async () => { while (!gone.work) await sleep(50); await sleep(300); work = { ...gone.work }; })()]);
@@ -150,7 +139,6 @@ try {
   const interrupted = async (to) => {
     const at = to ? "host" : "here", dir = folder(to, "interrupted");
     let j;
-    // Stop a large file in the middle, and continue.
     const seen = [];
     let big1 = null;
     const arrives = spawn(to ? `${T}/bin/ssh` : "sh", to ? [to, `while [ ! -s ${dir}/big.bin ]; do sleep 0.02; done`]
@@ -169,15 +157,12 @@ try {
     check(`${at}: progress only grows`, seen.every((n, i) => !i || n >= seen[i - 1]) && (seen.at(-1) ?? 0) <= BIG);
     on(to, 'rm -rf "$1"', dir);
   };
-  // Side by side, what does not depend on each other. The next part breaks connections, so it is last.
   const first = places.find(([name]) => name === "to host");
   if (first) await place(first);
-  for (const to of host ? [null, host] : [null]) await interrupted(to); // needs exact timing
+  for (const to of host ? [null, host] : [null]) await interrupted(to);
   await Promise.all([...places.filter((x) => x !== first).map(place), again(null), ...(host ? [again(host)] : [])]);
 
   if (host) {
-    // The connection breaks: a cut tar stream leaves a file that only looks complete.
-    // Not in one second: the receiver may still be busy with the end of the cut stream.
     const cut = async (file) => {
       const dir = folder(host, `cut${file}`);
       let work = null;
@@ -193,7 +178,6 @@ try {
     const order = sh('cd "$1" && find small -type f', src).trim().split("\n").map((f) => f.slice(6));
     await Promise.all([1, 3, 5].map((i) => cut(order[i])));
 
-    // Cancel a copy between two other hosts: the far side must stop too.
     const from = folder(host, "far"), to = folder("posedirect", "far-to");
     await copy(null, src, ["big.bin"], host, from);
     let stop, j = await copy(host, from, ["big.bin"], "posedirect", to, {}, (x) => { if (x.state === "copying" && x.done > 0 && !stop) stop = cancelCopy(x); });
@@ -203,7 +187,6 @@ try {
     j = await copy(host, from, ["big.bin"], "posedirect", to);
     check("direct: continued", [j.result, sh('cksum <"$1"', `${to}/big.bin`)], ["done", big]);
 
-    // Failures are reported, also by servers that lose exit codes.
     const fails = async (what, f) => check(what, await f().then(() => "ok", (e) => { console.log(`     ${e.message}`); return "error"; }), "error");
     await fails("a missing folder is an error", () => ops.listDirectory(host, `${R}/nope`));
     await fails("renaming a missing file is an error", () => ops.renameItem(host, R, "nope", "b"));
@@ -217,7 +200,6 @@ try {
     await ops.writeRemoteText(host, f, "", "three\n檔四");
     check("save: empty text", await ops.readTextHead(host, f, 100), "");
   }
-  // A file brought here to be shown: any bytes, any name, and a reason when it cannot be.
   for (const h of host ? [null, host] : [null]) {
     const dir = folder(h, "bring"), f = `${dir}/it's 圖.png`, out = `${T}/brought-${h ?? "here"}`;
     on(h, 'head -c 300000 /dev/urandom >"$1"', f);

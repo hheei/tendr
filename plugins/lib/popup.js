@@ -1,13 +1,4 @@
 // @ts-check
-// Single architectural entrypoint for pointer-anchored popup overlays.
-//
-// Why this exists:
-// Herdr's root window updates `self.pointer` via `capture_any_mouse_down`. Any
-// floating `OverlayKind::Window` or `Dialog` (such as SFTP) calls `.occlude()`,
-// which blocks hit-testing on the root window — leaving `self.pointer` frozen
-// at whatever was last clicked on the main window (e.g. the top-right Sftp button).
-// Passing explicit `at: { x, y }` from GPUI's `MouseButtonEvent.position` bypasses
-// `self.pointer` completely so popups always follow the actual cursor.
 import { closeOverlay, openOverlay, setShared } from "herdr";
 
 /**

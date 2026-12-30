@@ -1,5 +1,3 @@
-// Types for plugins/: // @ts-check in each file, checked by `tsc -p jsconfig.json`.
-// The declarations are the ones this app writes for mod authors.
 {
   "compilerOptions": {
     "target": "es2022",

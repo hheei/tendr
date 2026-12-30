@@ -1,6 +1,4 @@
 // @ts-check
-// Chat View session lifecycle: gateway/SSH connection, workspace & inbox sync,
-// Codex fallback discovery, transcript streaming, draft persistence, and background detector.
 import { focused, panes, spaces, hc, shared, setShared } from "herdr";
 import {
   createMoshiHookBackend,
@@ -335,9 +333,6 @@ export function currentChatResolution(view) {
   const matched = resolveWorkspaceAgent(st.sessions, target);
   if (matched) return { session: matched };
 
-  // When Herdr sees an agent process running in the focused terminal (e.g. a brand-new Pi/Codex
-  // session before its first prompt creates a hook sessionId), synthesize a fresh pane-scoped
-  // session rather than attaching an unrelated older conversation from inbox.
   if (target.terminal) {
     const activePane = target.pane ? (panes() ?? []).find((p) => p.pane === target.pane) : null;
     if (st.gatewayStatus === "connected" && activePane?.program?.agent) {

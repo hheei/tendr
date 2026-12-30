@@ -1,10 +1,4 @@
 #!/bin/bash
-# Installs a package made by scripts/tendr-package for this person:
-#   scripts/tendr-install dist/tendr-<os>-<arch>.tar.gz
-#   scripts/tendr-install --previous        puts the version before back
-# macOS: ~/Applications/Tendr.app. Linux: ~/.local/share/tendr and a launcher entry.
-# The new version is tried first, the one it replaces is kept beside it, and any
-# failure puts that one back. A Tendr that is open keeps running the old version until it is reopened.
 set -euo pipefail
 case "$(uname -s)" in
   Darwin) packed=Tendr.app; app="$HOME/Applications/Tendr.app"; program=Contents/MacOS/Tendr ;;

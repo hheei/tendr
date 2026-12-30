@@ -1,5 +1,4 @@
 // @ts-check
-// How OVITO 3.18 shows each element by default: its color and its radius in Å.
 const TABLE = `
 H ffffff 0.46, He d9ffff 1.22, Li cc80ff 1.57, Be c2ff00 1.47, B ffb5b5 2.01, C 909090 0.77, N 3050f8 0.74, O ff0d0d 0.74,
 F 80b2ff 0.74, Ne b2e3f5 0.74, Na ab5cf2 1.91, Mg 8aff00 1.6, Al bfa6a6 1.43, Si f0c8a0 1.18, P ff8000 1.07, S b2b200 1.05,
@@ -19,7 +18,7 @@ const ELEMENTS = new Map(TABLE.trim().split(/,\s*/).map((row) => {
   return [elem, { color: parseInt(color, 16), radius: Number(radius) }];
 }));
 
-const SYMBOLS = [...ELEMENTS.keys()]; // the table goes from hydrogen on, without a gap
+const SYMBOLS = [...ELEMENTS.keys()];
 /** The symbol for an atomic number, or what was given. @param {string} species */
 export const symbolOf = (species) => (/^\d+$/.test(species) && SYMBOLS[Number(species) - 1]) || species;
 

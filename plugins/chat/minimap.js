@@ -1,8 +1,4 @@
 // @ts-check
-// Right-edge turn minimap modeled after T3 Code & Gemini:
-// - Idle ticks are uniform width (MINIMAP_BASE_WIDTH); ONLY hover expands a smooth cosine wave packet.
-// - Tick color reflects actual viewport visibility (all meaningfully visible turns colored; tiny edge slivers ignored).
-// - Scroll tracking self-calibrates against GPUI's prepaint element bounds on every wheel event so it never drifts.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { TEXT, floating, iconButton } from "../lib/ui.js";
@@ -105,14 +101,11 @@ export function computeVisibleTurnIds(sections, turnHeights, scrollY, viewportH,
       bestId = sec.id;
     }
 
-    // Color every turn whose prompt sits inside the viewport.
-    // Trailing reply lines from an earlier turn whose prompt is off-screen above do NOT color that earlier turn.
     if (secTop >= viewTop - 8 && secTop <= viewBottom - 20) {
       visible.push(sec.id);
     }
   }
 
-  // When scrolled inside the middle of a single long reply (no prompt on screen), color the turn filling the viewport.
   if (visible.length === 0 && bestId) visible.push(bestId);
   return visible;
 }

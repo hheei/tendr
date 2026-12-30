@@ -1,6 +1,4 @@
 // @ts-check
-// Pure Chat View state reducer, local-echo reconciliation, tool grouping, mini-diff & checklist extraction,
-// prompt outline/search helpers, and rich sample session matching Moshi Desktop's UX.
 
 /**
  * @typedef {{
@@ -346,7 +344,6 @@ export function groupChatItems(messages, density = "compact") {
     const st = toolStateOf(msg);
 
     if (density === "zen" || density === "errors") {
-      // Keep running or failed tool calls so active work and errors stay visible.
       if (st === "done") { i++; continue; }
     }
 
@@ -572,12 +569,6 @@ export function thinkingLevelBars(effort) {
   return null;
 }
 
-/**
- * Rich built-in sample session showcasing Moshi Desktop's full Chat View UX:
- * centered reading column, thinking block, grouped file ops with auto-expanded newest mini diff,
- * bash group, checklist card, turn recap footer, prompt minimap, subagents + shells,
- * context gauge, single-line expandable approval bar, and slash/file suggestions.
- */
 export function createSampleChatSession() {
   const now = Date.now();
   return {

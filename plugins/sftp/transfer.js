@@ -1,26 +1,12 @@
 // @ts-check
-// Copies files and folders between any two hosts with one tar stream (ported from myrex).
-// Files are written under their final names. What a cut copy left behind is found by comparing both
-// sides, so running the same copy again continues it. File contents are never staged on this computer.
-//
-// Herdr's exec has no stdin, gives output only at the end and stops after 10 minutes, and a view's
-// calls hang for ever once it closes. So the whole copy is one detached sh script here; the panel only
-// reads its small log. A panel opened later picks it up again (followCopy).
 import { exec, writeTextFile } from "herdr";
 import { SSH_MUX_ARGS, joinPath, runHostShell, shQuote } from "../lib/hosts.js";
 
-// Files from this size on go as plain bytes, one by one, so that a cut one can continue where it
-// stopped. The rest goes in one tar stream, and at most one file of it has to be sent again.
 const LARGE = 32 * 1024 * 1024;
-const LONG = 600_000; // the longest exec Herdr allows
+const LONG = 600_000;
 
-// When bsdtar's input is cut it still gives the unfinished file its full size (padded with zeros) and
-// its final time, so it looks complete. (Its folder may keep a default mode.) The receiver then sets this time on the last files written,
-// which means "not to be trusted": 1980-01-02 03:17:11 UTC.
 const SUSPECT = 315631031, SUSPECT_TOUCH = "198001020317.11";
 
-// MANIFEST <dir> <names...>: everything below the names that exist, as kind|mode|size|mtime|path \1
-// link target \0, and "end" last: Herdr cuts output at 8 MiB without saying so.
 const MANIFEST = `cd -- "$1" || exit 1
 shift
 command -v tar >/dev/null || { echo "tar is not installed" >&2; exit 1; }
@@ -46,9 +32,6 @@ if [ "$2" = plain ]; then
   if tar --version 2>/dev/null | grep -q bsdtar; then x=--no-xattrs; fi
 fi
 exec tar --no-recursion $x -cf - --null -T -`;
-// $2 and on: the names being copied. Nothing outside them is ever touched.
-// With bsdtar it runs in a process group of its own and ignores hangups: when a connection is lost, some
-// SSH servers kill the command's group a moment later, before the time is set.
 const RX = `cd -- "$1" || exit 1
 shift
 tar --version 2>/dev/null | grep -q bsdtar || exec tar --no-same-owner -xpvf - 2>&1
@@ -65,16 +48,12 @@ const TX_REST = 'cd -- "$1" && exec tail -c "+$2" -- "$3"';
 const RX_NEW = 'cd -- "$1" && rm -f -- "$2" && cat >"$2" && chmod "$3" "$2" && TZ=UTC0 touch -t "$4" "$2"';
 const RX_REST = 'cd -- "$1" && cat >>"$2" && chmod "$3" "$2" && TZ=UTC0 touch -t "$4" "$2"';
 const DIR_TIMES = 'cd -- "$1" && TZ=UTC0 xargs -0 -n 2 touch -t';
-const WHO = 'uname -a; id -u; ls -di -- "$1"'; // which machine, user and folder a path really is
+const WHO = 'uname -a; id -u; ls -di -- "$1"';
 
 const inner = (script, args) => `sh -c ${shQuote(script)} sh ${args.map((a) => shQuote(a)).join(" ")}`;
-// The copy has connections of its own. A shared one behind a jump host dies as soon as the exec that
-// opened it returns, because Herdr then ends the jump host's process too. The first value of an ssh
-// option counts, so this turns sharing off.
 const onHost = (host, script, args) => host
   ? `ssh -o ControlPath=none ${SSH_MUX_ARGS.map(shQuote).join(" ")} -- ${shQuote(host)} ${shQuote(inner(script, args))}`
   : inner(script, args);
-// From one remote host to another, which has its own SSH settings and none of ours.
 const fromRemote = (t, script, args) =>
   `ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -p ${t.port} -l ${shQuote(t.user)} -- ${shQuote(t.hostname)} ${shQuote(inner(script, args))}`;
 
@@ -89,7 +68,6 @@ async function runOn(side, script, args, timeout = LONG) {
   return r.stdout;
 }
 
-/** Everything below `names` on one side: a list in find's order, and the same by path. */
 async function manifest(side, names) {
   const records = (await runOn(side, MANIFEST, [side.dir, ...names])).split("\0");
   if (records.pop() !== "" || records.pop() !== "end") throw new Error("Too many files at once; copy the folders inside one by one");
@@ -100,7 +78,7 @@ async function manifest(side, names) {
     if (!m || m[5].includes("\n")) throw new Error("A file name has a line break, which is not supported");
     if (m[5].includes("\ufffd")) throw new Error(`A file name is not valid UTF-8: ${m[5].slice(2)}`);
     const kind = KINDS[m[1]];
-    if (!kind) { skipped++; continue; } // sockets, pipes and devices
+    if (!kind) { skipped++; continue; }
     const e = { kind, mode: m[2], size: Number(m[3]), mtime: Number(m[4]), path: m[5], target: m[6] };
     list.push(e);
     index.set(e.path, e);
@@ -108,7 +86,6 @@ async function manifest(side, names) {
   return { list, index, skipped };
 }
 
-// Splits items into groups whose arguments fit in one command line.
 function groups(items, text) {
   const out = [[]];
   let size = 0;
@@ -121,7 +98,6 @@ function groups(items, text) {
   return out.filter((g) => g.length);
 }
 
-// Checksums of the first `size` bytes of each file, in order.
 async function checksums(side, items) {
   const sums = [];
   for (const group of groups(items, (it) => it.entry.path)) {
@@ -132,7 +108,6 @@ async function checksums(side, items) {
   return sums;
 }
 
-/** What is left to do: files to send, files to continue, and files that differ and need a yes. */
 export async function planCopy(src, dst, names) {
   const [from, to] = await Promise.all([manifest(src, names), manifest(dst, names)]);
   if (!from.list.length) throw new Error("Nothing to copy: the source is gone");
@@ -166,8 +141,6 @@ function addNew(p, e) {
   (e.kind === "file" && e.size >= LARGE ? p.large : p.send).push(e);
 }
 
-// How the source can log in to the destination itself, or null. It must be the same machine, user and
-// folder this computer sees, not another one with the same address.
 async function directTarget(src, dst) {
   try {
     const seen = await runOn(dst, WHO, [dst.dir], 20_000);
@@ -187,13 +160,10 @@ const utcStamp = (seconds) => {
   return `${d.replace(/-/g, "")}${t.slice(0, 2)}${t.slice(3, 5)}.${t.slice(6, 8)}`;
 };
 
-// sender | receiver. sh has no portable pipefail, so both exit codes are looked at. "@ok" in the log is
-// the result: some SSH servers do not pass on exit codes.
 const pipeline = (tx, rx) => `exec 4>&1; c=$({ { ${tx}; echo "t$?" >&3; } | { ${rx} >&4; echo "r$?" >&3; }; } 3>&1)
 [ "$(echo $c)" = "t0 r0" ] || [ "$(echo $c)" = "r0 t0" ] || exit 1
 printf "\\n@ok\\n"`;
 
-/** The script of a copy, and what it reads: { script, list, times }. */
 export function copyScript(src, dst, names, p, target) {
   const same = src.host === dst.host;
   const atSource = Boolean(src.host) && (same || Boolean(target));
@@ -201,7 +171,6 @@ export function copyScript(src, dst, names, p, target) {
     const send = atSource ? inner(tx, txArgs) : onHost(src.host, tx, txArgs);
     const receive = target ? fromRemote(target, rx, rxArgs) : same ? inner(rx, rxArgs) : onHost(dst.host, rx, rxArgs);
     const both = pipeline(send, receive);
-    // The far side says which process group to end when the copy is cancelled.
     const cmd = atSource ? onHost(src.host, `echo "@pg $(ps -o pgid= -p $$)"; ${both}`, []) : `( ${both}\n)`;
     return `${cmd} <${input}\ntail -n 3 "$d/log" | grep -q "^@ok$" || exit 1\n`;
   };
@@ -213,7 +182,6 @@ export function copyScript(src, dst, names, p, target) {
     script += `echo "@file ${i}"\n` + step(TX_REST, [src.dir, String(it.size + 1), e.path],
       it.fresh ? RX_NEW : RX_REST, [dst.dir, e.path, e.mode, utcStamp(e.mtime)], "/dev/null");
   });
-  // Adding a file changed its folder's time. Put it back.
   const touched = new Set(p.large.map((e) => e.path.slice(0, e.path.lastIndexOf("/"))));
   const times = p.all.filter((e) => e.kind === "dir" && touched.has(e.path)).flatMap((e) => [utcStamp(e.mtime), e.path]);
   if (times.length) script += `${onHost(dst.host, DIR_TIMES, [dst.dir])} <"$d/times"\n`;
@@ -228,27 +196,21 @@ const local = async (script, args = [], timeout = 30_000) => {
 };
 
 const ALIVE = 'alive() { p=$(cat "$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z; }';
-// Makes the job's folder, and removes those of jobs that ended a day ago with no panel to see it.
 const MAKE = `${ALIVE}
 for o in "\${TMPDIR:-/tmp}"/tendr-copy.*; do
   [ -d "$o" ] && [ -n "$(find "$o" -prune -mtime +0)" ] && ! alive "$o" && rm -rf "$o"
 done
 mktemp -d "\${TMPDIR:-/tmp}/tendr-copy.XXXXXX"`;
-// Herdr ends an exec's process group when it returns, and what carries its HC_SCOPE. The job gets a
-// group of its own: setsid where it exists (Linux), or sh job control (macOS).
 const START = `d=$1; for f in run list times; do cat "$d/$f".* >"$d/$f" 2>/dev/null; rm -f "$d/$f".*; done
 unset HC_SCOPE; if command -v setsid >/dev/null 2>&1; then bg() { exec setsid "$@"; }; else set -m; bg() { exec "$@"; }; fi
 bg sh -c 'echo $$ >"$1/pid"; sh "$1/run" "$1" >>"$1/log" 2>>"$1/err" </dev/null; echo $? >"$1/code"' job "$d" >/dev/null 2>&1 </dev/null &
 i=0; while [ ! -s "$d/pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -s "$d/pid" ]`;
-// Prints: exit code or "run" or "dead" | files tar has started | the single file it is at
-// No folder: another panel followed the same copy, saw it end and cleaned up. finish() has the answer.
 const LOOK = `${ALIVE}
 [ -d "$1" ] || { echo "0|0|"; exit; }
 cd "$1" || exit 1
 if [ -s code ]; then s=$(cat code); elif alive .; then s=run; elif [ -s code ]; then s=$(cat code); else s=dead; fi
 echo "$s|$(grep -c '^x\\{0,1\\} \\{0,1\\}\\./' log)|$(sed -n 's/^@file //p' log | tail -n 1)"`;
 const COMPLAINT = 'cd "$1" && { grep -v "^[[:space:]]*$" err; grep -v "^@" log | grep -v "^x\\{0,1\\} \\{0,1\\}\\./" | grep -v "^[[:space:]]*$"; } 2>/dev/null | grep -v -e "Exiting with failure" -e "Error exit delayed" | tail -n 1';
-// Prints the group on the source host, which has to be ended there.
 const STOP = 'cd "$1" 2>/dev/null && p=$(cat pid) && { kill -s TERM -- "-$p"; sed -n "s/^@pg *//p" log | tail -n 1; } 2>/dev/null; exit 0';
 
 function utf8Length(text) {
@@ -257,7 +219,6 @@ function utf8Length(text) {
   return n;
 }
 
-// Herdr writes at most 1 MiB at once, so long files are written in parts; START joins them.
 async function writeParts(path, text) {
   const size = utf8Length(text) === text.length ? 900_000 : 250_000;
   for (let at = 0, i = 0; at < text.length; i++) {
@@ -268,7 +229,6 @@ async function writeParts(path, text) {
   }
 }
 
-/** Why a copy makes no sense, or null. */
 export function refuseCopy(src, dst, names) {
   if (names.join(" ").length > 30000) return "Too many items at once; copy their folder instead";
   if (src.host !== dst.host) return null;
@@ -277,12 +237,6 @@ export function refuseCopy(src, dst, names) {
   return inside ? "A folder cannot be copied into itself" : null;
 }
 
-/**
- * Copies job.names from job.src to job.dst ({ host, dir }). Resolves to "done", "cancelled", or "asking"
- * when job.differ files are there with other contents: run it again with job.existing = "replace" or
- * "keep". Throws when it fails; running it again continues it.
- * Sets job.state, total, done, route and work ({ dir }, while the script runs), calling changed().
- */
 export async function runCopy(job, { sleep, changed }) {
   const { src, dst } = job;
   const names = job.names.map((n) => `./${n}`);
@@ -307,13 +261,12 @@ export async function runCopy(job, { sleep, changed }) {
     if (job.cancelled) { await local('rm -rf "$1"', [dir]); return "cancelled"; }
     set({ state: "copying", work: { dir } });
     await local(START, [dir]);
-    if (job.cancelled) await cancelCopy(job); // asked while it was starting
+    if (job.cancelled) await cancelCopy(job);
     await follow(job, { sleep, changed }, p, made.single);
   }
   return finish(job, changed);
 }
 
-/** Waits for a copy that an earlier panel started, and checks it. The same results as runCopy. */
 export async function followCopy(job, tools) {
   Object.assign(job, { state: "copying" });
   tools.changed();
@@ -323,7 +276,6 @@ export async function followCopy(job, tools) {
 
 async function follow(job, { sleep, changed }, p, single) {
   const dir = job.work.dir;
-  // Bytes there before each file of the tar stream, and before each single file.
   const before = [job.done];
   for (const e of p?.send ?? []) before.push(before.at(-1) + (e.kind === "file" ? e.size : 0));
   const base = before.at(-1);
@@ -358,7 +310,6 @@ async function follow(job, { sleep, changed }, p, single) {
   }
 }
 
-// An exit code is not enough: look again.
 async function finish(job, changed) {
   if (job.cancelled) return "cancelled";
   job.state = "verifying";
@@ -373,7 +324,6 @@ async function finish(job, changed) {
   return "done";
 }
 
-/** Stops a running copy. What has arrived stays, and copying again continues it. */
 export async function cancelCopy(job) {
   job.cancelled = true;
   const work = job.work;

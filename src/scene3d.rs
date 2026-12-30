@@ -1,9 +1,3 @@
-//! The 3D view mods can show: `import { Scene3D, Scene3DState } from "gpui-component"`. A mod gives balls,
-//! rods and lines; drawing them, and turning, moving and zooming, is all done here.
-//!
-//! It is drawn on GPUI's own device through `Window::paint_custom` (`vendor/`, marked TENDR), by
-//! `scene3d/wgpu.rs` on Linux and `scene3d/metal.rs` on macOS, with one shader. Windows shows nothing.
-
 use bytemuck::{Pod, Zeroable};
 use gpui::{prelude::*, *};
 use herdr_shell::{
@@ -29,7 +23,6 @@ mod gpu {
 }
 
 type Vec3 = [f32; 3];
-/// Which way in the scene is right, up, and towards the viewer. Right is always level: z never leans.
 type Axes = [Vec3; 3];
 
 const VIEWS: [(&str, Axes); 6] = [
@@ -51,7 +44,6 @@ fn minus(a: Vec3, b: Vec3) -> Vec3 {
     std::array::from_fn(|i| a[i] - b[i])
 }
 
-/// Turns around z by `dx` and tips towards the viewer by `dy`, in radians, up to straight above or below.
 fn turned([right, up, out]: Axes, dx: f32, dy: f32) -> Axes {
     use std::f32::consts::FRAC_PI_2;
     let (s, c) = (right[1].atan2(right[0]) - dx).sin_cos();
@@ -59,7 +51,6 @@ fn turned([right, up, out]: Axes, dx: f32, dy: f32) -> Axes {
     [[c, s, 0.], [-s * sa, c * sa, ca], [s * ca, -c * ca, sa]]
 }
 
-// These three are laid out as in scene.wgsl.
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 #[repr(C)]
 struct Ball {
@@ -74,7 +65,6 @@ struct Rod {
     from: Vec3,
     radius: f32,
     to: Vec3,
-    /// A plain line this many pixels thick, 0 for a round rod.
     pixels: f32,
     color: [f32; 4],
 }
@@ -96,12 +86,10 @@ struct View {
 struct Shape {
     balls: Vec<Ball>,
     rods: Vec<Rod>,
-    /// Everything lies within `reach` of `center`.
     center: Vec3,
     reach: f32,
 }
 
-/// One picture. Equal ones need not be drawn again.
 #[derive(Clone, Debug)]
 struct Frame {
     shape: Rc<Shape>,
@@ -117,22 +105,17 @@ impl PartialEq for Frame {
 struct Drag {
     at: Point<Pixels>,
     moves: bool,
-    /// A hand is never quite still, and a click should not turn anything.
     still: bool,
 }
 
 struct Scene {
     shape: Rc<Shape>,
     gpu: Rc<gpu::Gpu>,
-    /// Where the first shape was: later ones do not move the camera, or a trajectory would jump about.
     home: Option<(Vec3, f32)>,
     axes: Axes,
     zoom: f32,
-    /// Where the center is, from the middle of the picture.
     moved: Point<f32>,
-    /// What everything turns around, if not the middle.
     pivot: Option<Vec3>,
-    /// Kept free below, for something of the mod's.
     below: f32,
     bounds: Bounds<Pixels>,
     drag: Option<Drag>,
@@ -164,13 +147,11 @@ impl Scene {
         self.pivot.or(self.home.map(|home| home.0)).unwrap_or_default()
     }
 
-    /// Pixels for one of the scene's units.
     fn scale(&self) -> f32 {
         let (width, height) = (self.bounds.size.width.as_f32(), self.bounds.size.height.as_f32() - self.below);
         0.47 * width.min(height).max(1.) / self.home.map_or(1., |home| home.1) * self.zoom
     }
 
-    /// Where the center goes, from the top left.
     fn middle(&self) -> Point<f32> {
         let size = self.bounds.size;
         point(size.width.as_f32() / 2. + self.moved.x, (size.height.as_f32() - self.below) / 2. + self.moved.y)
@@ -196,7 +177,6 @@ impl Scene {
         VIEWS.iter().find(|(_, axes)| *axes == self.axes).map(|(name, _)| *name)
     }
 
-    /// Turns by as much as a drag of `by` pixels does.
     fn turn(&mut self, by: Point<f32>, window: &mut Window, cx: &mut Context<Self>) {
         let named = self.name().is_some();
         self.axes = turned(self.axes, by.x * 0.01, by.y * 0.01);
@@ -223,7 +203,6 @@ impl Scene {
         Ok(())
     }
 
-    /// The middle of the picture stays where it is.
     fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) {
         let next = (self.zoom * factor).clamp(0.2, 40.);
         self.moved = self.moved.map(|v| v * next / self.zoom);
@@ -231,8 +210,6 @@ impl Scene {
         cx.notify();
     }
 
-    /// The ball at this place in the window becomes what everything turns around, or the middle again
-    /// where there is none. Nothing moves on the screen.
     fn turn_around(&mut self, at: Point<Pixels>) {
         let (scale, middle, from) = (self.scale(), self.middle(), self.center());
         let x = ((at.x - self.bounds.left()).as_f32() - middle.x) / scale;
@@ -251,7 +228,7 @@ impl Scene {
 
     fn drag_to(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(drag) = &mut self.drag else { return };
-        if event.pressed_button.is_none() { // let go outside the window
+        if event.pressed_button.is_none() {
             self.drag = None;
             return;
         }
@@ -278,16 +255,13 @@ impl Scene {
     }
 }
 
-/// Which way x, y and z point, in a corner.
 fn tripod(axes: Axes) -> Div {
     const MIDDLE: f32 = 38.;
     let mut arms: [(usize, Point<f32>); 3] = std::array::from_fn(|i| (i, point(axes[0][i], -axes[1][i])));
     arms.sort_by(|a, b| axes[2][a.0].total_cmp(&axes[2][b.0]));
     let end = |v: Point<f32>| v.map(|v| px(MIDDLE + 25. * v));
-    // One that points at the viewer has no arm to see.
     let long = |v: Point<f32>| v.x.hypot(v.y);
     let names = arms.map(|(i, tip)| {
-        // Past the tip, or between the backs of the others.
         let to = if long(tip) > 0.12 { tip } else { arms.iter().filter(|arm| arm.0 != i).fold(point(0., 0.), |sum, arm| sum - arm.1) };
         let at = end(to * ((long(tip).max(0.12) + 0.32) / long(to).max(1e-6)));
         let (name, color) = AXES[i];
@@ -326,7 +300,6 @@ impl Render for Scene {
                 if this.drag.is_none() {
                     return;
                 }
-                // Also what happens outside of it.
                 let moving = scene.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture {
@@ -358,7 +331,6 @@ impl Render for Scene {
                 cx.stop_propagation();
                 scene.zoom_by(1. + event.delta, cx);
             }))
-            // Beside what is below, or above it where there is no room.
             .child(tripod(self.axes).left(px(6.)).bottom(px(if self.bounds.size.width < px(660.) { self.below + 6. } else { 6. })))
             .when(self.pivot.is_some(), |el| {
                 el.child(div().absolute().left(px(middle.x - 5.)).top(px(middle.y - 5.)).size(px(10.)).rounded_full().border_2().border_color(rgb(0x3b82f6)).bg(white()))
@@ -366,8 +338,6 @@ impl Render for Scene {
     }
 }
 
-/// `{ balls: { at, radius, color }, rods: { ends, radius, color }, lines: { ends, color }, below }`: all but
-/// `below` are Float32Arrays; places have three numbers, ends two places, and colors are 0xRRGGBB.
 fn shape(data: &Data) -> anyhow::Result<Shape> {
     let floats = |part: &str, name: &str, count: usize| -> anyhow::Result<&[f32]> {
         match field(data, part).and_then(|part| field(part, name)) {
@@ -427,7 +397,6 @@ fn field<'a>(data: &'a Data, name: &str) -> Option<&'a Data> {
 
 type State = Entity<Scene>;
 
-/// What the scripts get.
 pub fn components() -> FrozenComponentRegistry {
     let state = StateDescriptor::new("Scene3DState", "Scene3DState", vec![], |_, _, cx| Ok(Box::new(cx.new(|_| Scene::new()))))
         .with_documentation("What a Scene3D shows, and from where. Call `release` when it is no longer needed.")
@@ -503,7 +472,7 @@ impl ComponentMaterializer for Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::prelude::v1::test; // not GPUI's
+    use std::prelude::v1::test;
 
     #[test]
     fn turning_never_leans() {

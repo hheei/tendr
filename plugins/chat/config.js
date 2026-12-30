@@ -1,6 +1,4 @@
 // @ts-check
-// Static Chat View configuration with optional user override from `~/.config/tendr/tendr-chat.json`.
-// Tool visibility and display defaults live in config rather than cluttering popup menus.
 import { appHome, readTextFile, setShared, shared } from "herdr";
 
 export const CHAT_CONFIG_KEY = "tendr.chat.config";
@@ -45,14 +43,12 @@ export function normalizeChatConfig(raw) {
   };
 }
 
-/** Return the active Chat View configuration (sync, safe inside render). */
 export function getChatConfig() {
   const live = typeof shared === "function" ? shared(CHAT_CONFIG_KEY) : null;
   if (live && typeof live === "object") return normalizeChatConfig(live);
   return cachedConfig ?? DEFAULT_CHAT_CONFIG;
 }
 
-/** Update the cached Chat View configuration and broadcast via shared() so Chat View refreshes live. */
 export function setChatConfig(patch) {
   cachedConfig = normalizeChatConfig({ ...getChatConfig(), ...patch });
   loadedOnce = true;
@@ -60,7 +56,6 @@ export function setChatConfig(patch) {
   return cachedConfig;
 }
 
-/** Load optional `~/.config/tendr/tendr-chat.json` once asynchronously. */
 export async function loadChatConfig() {
   if (loadedOnce) return getChatConfig();
   loadedOnce = true;
@@ -71,7 +66,6 @@ export async function loadChatConfig() {
       if (typeof setShared === "function") setShared(CHAT_CONFIG_KEY, cachedConfig);
     }
   } catch {
-    // Missing or invalid user file -> silently keep defaults.
   }
   return getChatConfig();
 }
