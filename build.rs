@@ -30,12 +30,10 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     let root = base.join(folder);
     walk(&root, base, &root, &mut lines);
     if name == "DEFAULT_MODS" {
-        // Tendr's own mod: plugins/ is installed as mods/tendr.
         println!("cargo:rerun-if-changed=plugins");
         let mut ours = Vec::new();
         walk(&base.join("plugins"), base, &base.join("plugins"), &mut ours);
         lines.extend(ours.into_iter().map(|line| line.replacen("(\"", "(\"tendr/", 1)));
-        // plugins/changes.js and spaces.js extend these mods of Herdr's; a mod can import only its own files.
         for name in ["changes", "spaces"] {
             let from = format!("(\"{name}/main.js\"");
             let line = lines.iter().find(|line| line.contains(&from)).unwrap();
@@ -43,8 +41,6 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         }
     }
     if name == "FRAME_MODS" {
-        // Settings is Herdr's window, renamed, with plugins/settings/ on top (see its window.js).
-        // A mod can import only its own files, so what that uses of plugins/ is copied in too.
         for line in &mut lines {
             *line = line.replace("(\"settings/main.js\"", "(\"settings/herdr.js\"");
         }
@@ -54,7 +50,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         for folder in ["settings", "lib", "chat"] {
             walk(&plugins.join(folder), base, &plugins, &mut ours);
         }
-        ours.retain(|line| ["(\"settings/", "(\"lib/prefs.js", "(\"chat/config.js"].iter().any(|wanted| line.contains(wanted)));
+        ours.retain(|line| ["(\"settings/", "(\"lib/prefs.js", "(\"lib/surfaces.js", "(\"chat/config.js"].iter().any(|wanted| line.contains(wanted)));
         lines.extend(ours.into_iter().map(|line| line.replacen("(\"", "(\"settings/tendr/", 1)));
         lines.push("    (\"settings/main.js\", b\"import Herdr from './herdr.js';\\nimport { tendrSettings } from './tendr/settings/window.js';\\nexport default tendrSettings(Herdr);\\n\"),".into());
     }
@@ -62,7 +58,6 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join(file), code).unwrap();
 }
 
-/// The 3D shader is written once, in WGSL; this makes the Metal one of it. What has binding n there is at n + 2 here, as GPUI has the buffers 0 and 1.
 fn metal_shader(wgsl: &Path) {
     use naga::back::msl;
     let module = naga::front::wgsl::parse_str(&std::fs::read_to_string(wgsl).unwrap()).expect("scene.wgsl");
@@ -94,7 +89,6 @@ fn main() {
     println!("cargo:rerun-if-changed=src/scene3d/scene.wgsl");
     metal_shader(&base.join("src/scene3d/scene.wgsl"));
 
-    // Windows takes the window, taskbar and Start menu icon from the program file.
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=assets/tendr/tendr.ico");

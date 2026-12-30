@@ -1,23 +1,14 @@
 // @ts-check
-// Tendr's Settings window: Herdr's own (defaults/frame/settings) with
-// another look and other pages. build.rs puts the two together as frame/settings:
-//   main.js          export default tendrSettings(Herdr's Settings)
-//   herdr.js         defaults/frame/settings/main.js
-//   tendr/settings/  this folder, with the two files of plugins/ it imports beside it
-// What Herdr's window keeps doing: reading and saving settings.json, scrolling, focus, the
-// machines and alerts pages, the font list and the options of other layouts.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
 import { updates } from "herdr";
+import { darkSurfaces } from "../lib/surfaces.js";
 import { SERVER_ICON, coreReady, pages } from "./pages.js";
 
 const NONE = "#00000000";
 const chrome = (name) => `mods/workspace-chrome/${name}.svg`;
-/** A picture of this folder, as build.rs places it. */
 const own = (name) => `frame/settings/tendr/settings/icons/${name}.svg`;
 
-// Pages that take the place of one of Herdr's keep its id, so its links open them.
-// `find` is what the search looks through beside the title.
 export const PAGES = [
   { id: "server", title: "Server", icon: "server", find: "herdr-core hc version restart terminals logout" },
   null,
@@ -40,7 +31,6 @@ export const PAGES = [
   { id: "alerts", title: "Notifications", icon: "notifications",
     find: "alerts sounds play system" },
 ];
-/** Herdr's sections without a page of their own here. */
 const MOVED = { keyboard: "terminal", privacy: "updates" };
 const HERDRS = ["updates", "machines", "look", "alerts"];
 
@@ -50,25 +40,6 @@ export function pagesFor(query) {
   return PAGES.filter((page) => page && words.every((word) => `${page.title} ${page.find}`.toLowerCase().includes(word)));
 }
 
-/** `#rrggbb`, part of the way to another. */
-function mix(from, to, part) {
-  const [a, b] = [from, to].map((color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)));
-  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * part).toString(16).padStart(2, "0")).join("");
-}
-
-/** A dark theme's surfaces: the page is darker than the list beside it, and little stands out from it. */
-function darkSurfaces(base, ink) {
-  const canvas = mix(base, "#000000", 0.22);
-  const tint = (part) => mix(canvas, ink, part);
-  return {
-    rail: base, canvas, card: tint(0.03),
-    navActive: mix(base, ink, 0.05), navHover: mix(base, ink, 0.03), field: mix(base, ink, 0.075),
-    control: tint(0.095), controlHover: tint(0.14), chosen: tint(0.2), switchOff: tint(0.125), switchOffHover: tint(0.17),
-    border: tint(0.13), subtleBorder: tint(0.08), rowHover: tint(0.085),
-  };
-}
-
-/** The parts every page is made of, in place of those in Herdr's ui.js. */
 const parts = {
   heading(t, title, hint) {
     return h_flex().items_center().justify_between().gap(8).px(10).pb(10)
@@ -125,7 +96,6 @@ const parts = {
       .child(h_flex().rounded_full().bg(t.control).child(button("minus", "−", onMinus)).child(button("plus", "+", onPlus)));
   },
 
-  /** What is chosen, and a list below it while `this.picking` is `id`. */
   dropdown(t, id, label, list, toggle) {
     const open = this.picking === id;
     const trigger = h_flex().id(`st-f-${id}`).role("button").max_w_full().h(26).gap(8).items_center().cursor_pointer()
@@ -160,7 +130,7 @@ const parts = {
     return this.dropdown(t, id, options.find(([value]) => value === current)?.[1] ?? "", () =>
       v_flex().id(`st-list-${id}`).p(4).rounded(10).border_1().border_color(t.popup_edge).bg(t.popover).shadow_lg()
         .on_mouse_down_out((_e, cx) => {
-          if (this.overPicker !== id) close(cx); // a click there closes it; closed here already, it would open again
+          if (this.overPicker !== id) close(cx);
         })
         .children(options.map(([value, label]) => h_flex().id(`${id}-${label}`).role("button")
           .h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.rowHover))
@@ -172,7 +142,6 @@ const parts = {
           .child(div().text_size(13).text_color(t.foreground).child(label)))));
   },
 
-  /** A row that opens something: more rows below it, or a web page. */
   more(t, id, title, about, value, onClick, open = false) {
     return this.row(t, title, about, h_flex().gap(6).items_center()
       .child(div().text_size(13).text_color(t.muted).child(value))
@@ -180,7 +149,6 @@ const parts = {
       .id(id).role("button").cursor_pointer().on_click(onClick);
   },
 
-  /** A picture to choose by, with a ring around the chosen one. */
   tile(t, id, label, chosen, picture, onClick, width = 78) {
     return v_flex().id(id).role("button").aria_selected(chosen).accessibility_label(label).tooltip(label)
       .w(width).gap(4).items_center().cursor_pointer().on_click(onClick)
@@ -192,7 +160,6 @@ const parts = {
 
 /** @param {any} Herdr the class defaults/frame/settings/main.js exports */
 export function tendrSettings(Herdr) {
-  // Herdr's window gets its parts mixed in the same way, so `super` reaches them.
   class Settings extends Herdr {
     init(props, cx) {
       this.search = InputState.new({ placeholder: "Search Settings" });
@@ -209,7 +176,6 @@ export function tendrSettings(Herdr) {
       this.unfolded = null;
       if (this.search.value()) this.search.set_value("");
       if (HERDRS.includes(id)) return super.selectSection(id, cx);
-      // Herdr's window leaves its page and scrolls to the top; then this page takes the place.
       if (this.section === "look") this.section = null;
       super.selectSection("look", cx);
       this.section = id;
@@ -222,7 +188,6 @@ export function tendrSettings(Herdr) {
 
     colors(theme) {
       const t = super.colors(theme);
-      // In a light theme Herdr's palette lifts the chosen page to the card's white.
       if (t.navActive === t.card) return { ...t, chosen: t.card, field: t.navHover };
       return { ...t, ...darkSurfaces(t.canvas, t.foreground) };
     }
@@ -241,7 +206,6 @@ export function tendrSettings(Herdr) {
         .when(Boolean(action), (el) => el.child(action));
     }
 
-    /** The Mac's window buttons. Only closing does something here, so only it has its color. */
     lights(t) {
       const light = () => div().size(14).flex_none().rounded_full();
       const empty = () => light().bg(t.control).border_1().border_color(t.border);
@@ -264,7 +228,6 @@ export function tendrSettings(Herdr) {
       if (this.section === "server") await this.readCore();
     }
 
-    /** The core this window talks to, first in the list. */
     serverRow(t) {
       const chosen = this.section === "server";
       return h_flex().id("st-server").role("button").h(44).flex_none().gap(8).px(8).items_center().rounded(8).cursor_pointer()
@@ -303,7 +266,6 @@ export function tendrSettings(Herdr) {
             .when(!found.length, (el) => el.child(div().px(9).text_size(12).text_color(t.muted).child("No results")))));
     }
   }
-  // Methods keep `super` only in the object they are written in, whose prototype is Herdr's.
   for (const part of [parts, pages]) {
     Object.setPrototypeOf(part, Herdr.prototype);
     Object.assign(Settings.prototype, part);

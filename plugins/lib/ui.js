@@ -1,19 +1,15 @@
 // @ts-check
-// What every view of Tendr is drawn with: one set of corners, text sizes, buttons, rows, menus and windows.
-// A view uses these and makes none of its own; tests/plugins/all.sh refuses other corners, text sizes and input boxes.
-// Settings is the exception: it is built from Herdr's own set.
 import { div, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
 
 /** @typedef {import("gpui-kit").Color} Color */
 /** @typedef {(cx: any) => void} Act */
 
-/** Things in a line, what is pressed or typed in, what floats or groups, and windows (as Herdr's panes). Dots are round. */
 export const RADIUS = { mark: 4, control: 7, card: 10, window: 11 };
 export const TEXT = { title: 15, body: 13, small: 12, tiny: 11 };
 export const CLEAR = /** @type {Color} */ ("#00000000");
-const LINE = 28; // rows and controls; the small ones, in a header or a line, are 24
-const MENU_LINE = 26; // as Herdr's menus, which open next to these
+const LINE = 28;
+const MENU_LINE = 26;
 
 export const stop = (_e, cx) => cx.stop_propagation();
 
@@ -28,7 +24,6 @@ const pressed = (el, click) => el.cursor_pointer().on_mouse_down("left", stop)
 const quiet = (t, el, on, color) => el.bg(on ? t.selected : CLEAR).text_color(on ? t.foreground : color)
   .when(!on, (it) => it.hover((s) => s.bg(t.hover).text_color(t.foreground)));
 
-/** The path of an svg, or what is drawn as it is. */
 const glyph = (icon, size) => typeof icon === "string" && icon.endsWith(".svg") ? svg(icon).size(size).flex_none() : icon;
 
 /** `size`: 28, 24 in a header, 20 in a line. `icon`: the path of an svg, or an element.
@@ -42,16 +37,17 @@ export function iconButton(t, id, icon, tip, click, { on = false, size = 28, col
 
 /** `kind`: "primary" for the one thing to do, "secondary" beside it, "quiet" without a face of its own.
  * @param {any} t @param {string} id @param {any} label @param {Act} click
- * @param {{ kind?: "primary" | "secondary" | "quiet", icon?: any, small?: boolean, on?: boolean, disabled?: boolean, color?: Color }} [look] */
-export function button(t, id, label, click, { kind = "secondary", icon, small = false, on = false, disabled = false, color } = {}) {
-  const el = h_flex().id(id).h(small ? 24 : LINE).px(small ? 8 : 10).gap(6).flex_none().items_center().justify_center()
-    .rounded(RADIUS.control).text_size(TEXT.small).when(kind === "primary", (it) => it.font_medium())
+ * @param {{ kind?: "primary" | "secondary" | "quiet", icon?: any, small?: boolean, on?: boolean, disabled?: boolean, color?: Color, pill?: boolean }} [look] */
+export function button(t, id, label, click, { kind = "secondary", icon, small = false, on = false, disabled = false, color, pill = false } = {}) {
+  const el = h_flex().id(id).h(small ? 24 : LINE).px(pill ? 12 : small ? 8 : 10).gap(6).flex_none().items_center().justify_center()
+    .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control))
+    .text_size(TEXT.small).when(kind === "primary", (it) => it.font_medium())
     .children(icon ? [glyph(icon, small ? 12 : 14)] : []).child(label);
   if (disabled) return el.bg(kind === "quiet" ? CLEAR : t.raised).text_color(t.dim);
   if (kind === "quiet") return pressed(quiet(t, el, on, color ?? t.muted), click);
   return pressed(kind === "primary"
     ? el.bg(t.picked).text_color(t.foreground).hover((s) => s.opacity(0.88))
-    : el.bg(on ? t.selected : t.raised).border_1().border_color(on ? t.accent : t.border).text_color(color ?? t.foreground).hover((s) => s.bg(t.hover)), click);
+    : el.bg(on ? t.selected : t.raised).when(!pill || on, (it) => it.border_1().border_color(on ? t.accent : t.border)).text_color(color ?? t.foreground).hover((s) => s.bg(t.hover)), click);
 }
 
 /** A line of a list; the caller adds what is in it and what a click does. @param {any} t @param {string} id @param {boolean} [on] */
@@ -78,21 +74,25 @@ export function menuRow(t, id, label, click, { icon, on = false, note, color } =
 
 export const menuLine = (t) => div().h(1).my(4).flex_none().bg(t.border);
 
-/** For openPointerPopup. */
 export const menuHeight = (rows, lines = 0) => 12 + rows * MENU_LINE + lines * 9;
 
 /** One of a few. @param {any} t @param {string} id @param {readonly (readonly [string, any])[]} choices @param {string} now
- *  @param {(id: string, cx: any) => void} pick */
-export function segments(t, id, choices, now, pick) {
-  return h_flex().h(LINE).flex_none().p(2).gap(2).items_center().rounded(RADIUS.control).bg(t.hover).text_size(TEXT.small)
-    .children(choices.map(([value, label]) => pressed(h_flex().id(`${id}-${value}`).h_full().px(9).gap(5).items_center().rounded(RADIUS.control - 2)
-      .bg(value === now ? t.background : CLEAR).text_color(value === now ? t.foreground : t.muted), (cx) => pick(value, cx)).child(label)));
+ *  @param {(id: string, cx: any) => void} pick @param {{ pill?: boolean }} [look] */
+export function segments(t, id, choices, now, pick, { pill = false } = {}) {
+  return h_flex().h(pill ? 26 : LINE).flex_none().p(2).gap(2).items_center()
+    .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control))
+    .bg(t.hover).text_size(TEXT.small)
+    .children(choices.map(([value, label]) => pressed(h_flex().id(`${id}-${value}`).h_full().px(pill ? 11 : 9).gap(5).items_center()
+      .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control - 2))
+      .bg(value === now ? t.background : CLEAR).text_color(value === now ? t.foreground : t.muted)
+      .when(pill && value === now, (it) => it.font_semibold().shadow_xs()), (cx) => pick(value, cx)).child(label)));
 }
 
-/** A box to type in. @param {any} t @param {string} id @param {any} input @param {{ icon?: string, small?: boolean, on?: boolean }} [look] */
-export function field(t, id, input, { icon, small = false, on = false } = {}) {
-  return h_flex().id(id).h(small ? 24 : LINE).min_w(0).px(8).gap(6).items_center().cursor_text()
-    .rounded(RADIUS.control).border_1().border_color(on ? t.accent : CLEAR).bg(t.hover)
+/** A box to type in. @param {any} t @param {string} id @param {any} input @param {{ icon?: string, small?: boolean, on?: boolean, pill?: boolean, bg?: Color }} [look] */
+export function field(t, id, input, { icon, small = false, on = false, pill = false, bg } = {}) {
+  return h_flex().id(id).h(small ? 24 : LINE).min_w(0).px(pill ? 10 : 8).gap(6).items_center().cursor_text()
+    .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control))
+    .border_1().border_color(on ? t.accent : CLEAR).bg(bg ?? t.hover)
     .on_mouse_down("left", stop)
     .children(icon ? [glyph(icon, 12).text_color(t.dim)] : [])
     .child(Input.new(input).flex_1().min_w(0).h_full().text_size(TEXT.small).text_color(t.foreground));
@@ -122,9 +122,44 @@ export function checkbox(t, on) {
     .children(on ? [svg("mods/workspace-chrome/check.svg").size(10).text_color(t.solid_foreground)] : []);
 }
 
+/** A macOS-style pill switch. @param {any} t @param {string} id @param {boolean} on @param {Act | null} click @param {{ disabled?: boolean }} [look] */
+export function toggle(t, id, on, click, { disabled = false } = {}) {
+  const knob = /** @type {Color} */ ("#ffffff");
+  const track = div().id(id).w(36).h(16).flex_none().rounded_full().p(1).flex().items_center()
+    .bg(on ? t.accent : t.input)
+    .when(on, (el) => el.justify_end())
+    .when(disabled, (el) => el.opacity(0.5))
+    .child(div().w(21).h(14).rounded_full().bg(knob));
+  return disabled || !click ? track : pressed(track.when(!on, (el) => el.hover((s) => s.bg(t.selected))), click);
+}
+
 /** What floats over a view: a bar or a list. @param {any} t @param {any} el */
 export const floating = (t, el) => el.rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover).shadow_lg()
   .on_mouse_down("left", stop);
+
+/** Interleave Settings-style inset dividers between card rows. @param {any} s @param {any[]} rows */
+export function separatedRows(s, rows) {
+  return rows.flatMap((r, i) => (i ? [div().h(1).mx(10).flex_none().bg(s.border), r] : [r]));
+}
+
+/** A borderless Settings-style surface card (soft whisper-border in light mode).
+ * @param {any} s @param {any[]} children @param {string} [id] */
+export function surfaceCard(s, children, id) {
+  return v_flex().when(Boolean(id), (el) => el.id(id)).flex_none()
+    .rounded(RADIUS.card).overflow_hidden().bg(s.card)
+    .when(Boolean(s.light), (el) => el.border_1().border_color(s.subtleBorder))
+    .children(children);
+}
+
+/** A Settings-style titled section group (Title Case heading + optional muted hint + card).
+ * @param {any} s @param {any} t @param {string} title @param {string | number | null | undefined} hint @param {any} card */
+export function surfaceGroup(s, t, title, hint, card) {
+  return v_flex().w_full().flex_none()
+    .child(h_flex().items_center().justify_between().gap(8).px(10).pb(8)
+      .child(div().text_size(TEXT.body).font_semibold().text_color(t.foreground).child(title))
+      .when(hint != null && hint !== "", (el) => el.child(div().text_size(TEXT.tiny).text_color(t.muted).child(String(hint)))))
+    .child(card);
+}
 
 /** What fills a window or dialog of Tendr's, which the app frames; windowBar goes on top. @param {any} t @param {string} id */
 export function windowFrame(t, id) {

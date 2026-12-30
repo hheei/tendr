@@ -8,8 +8,6 @@ import { findProject, loadProjects, loadT3Projects, loadResources, loadMachine, 
 import { createRunner, AT_ONCE } from "../../../plugins/skillshare/jobs.js";
 import { GIT_STATUS, READ_SKILL, READ_EXTRA, READ_FILE, START, NOT_RUN } from "../../../plugins/skillshare/model.js";
 
-// A fake machine answering by command: `jobs` and `runs` keyed by skillshare args joined by
-// spaces, `scripts` by script. `seen` records each call's options.
 function machine({ jobs = {}, runs = {}, scripts = {} } = {}) {
   const seen = [];
   const ok = { code: 0, stdout: "", stderr: "" };
@@ -46,7 +44,6 @@ test("resources and source publish before a slow plugin read, and failures stay 
   };
   const updates = [];
   const read = loadResources(io, null, null, false, (value) => updates.push(value));
-  // Drain only immediate reads: the plugins promise is deliberately still unresolved.
   for (let i = 0; i < 20; i++) await Promise.resolve();
   const partial = updates.at(-1);
   assert.ok(partial, "publish partial results without waiting for plugins");
@@ -107,9 +104,6 @@ test("a scope whose list did not parse carries the CLI's error", async () => {
   assert.equal((await loadResources(io, null, null, false)).error, "global list: config not found");
 });
 
-// Another machine as Herdr reaches it: each exec and each file read is a call into that machine,
-// and Herdr refuses a call while 16 run. A refused exec reaches the runner as main.js's adapter
-// passes it on; a refused read as a rejection. Each call takes 5 ms, each job 5 ms.
 function remoteMachine() {
   const LIMIT = "`herdr.exec`: 16 execs are running already";
   const answers = { ...resources("-g"), ...resources("-p"), "status --json -g": { stdout: '{"source":{"path":"/src"}}' }, "status --json -p": emptyStatus };
@@ -130,7 +124,6 @@ function remoteMachine() {
     return { code: 0, stdout: script === GIT_STATUS ? "norepo\n" : "", stderr: "" };
   }).catch((e) => ({ code: NOT_RUN, stdout: "", stderr: String(e.message ?? e) }));
   const readText = (path) => call(() => files.get(path) ?? null);
-  // One view task's session, as main.js's machineIO gives it.
   const io = createRunner({ exec, readText, pollMs: 20 }).session();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   return { state, io: { sh: io.sh, run: io.run, job: (args, opt) => io.job(args, { ...opt, sleep }) } };
@@ -176,7 +169,6 @@ test("each scope's target names and folders come from its own status", async () 
   assert.deepEqual([raw.global.targets, raw.project.targets], [["claude", "codex", "off"], ["cursor", "off"]]);
   assert.deepEqual([raw.global.skillTargets, raw.global.agentTargets, raw.project.agentTargets], [["claude", "codex"], ["claude"], ["cursor"]]);
   assert.deepEqual(raw.project.targetPaths, [{ name: "cursor", path: "/cursor/skills" }, { name: "off", path: undefined }]);
-  // A project's relative extras paths start from its folder.
   assert.deepEqual([raw.project.root, raw.global.root], ["/work/app", null]);
 });
 
@@ -213,18 +205,15 @@ test("another file of a skill is Markdown only when its name says so", async () 
 });
 
 test("an extra's preview reads its file, or a folder extra's files and the first of them", async () => {
-  // A folder extra is listed as extras sync sees it (READ_EXTRA), not as a skill (READ_SKILL).
   const { io } = machine({ scripts: { [READ_EXTRA]: { code: 1, stdout: "a.md\nb.md\n@@\n" }, [READ_SKILL]: { code: 1, stdout: ".metadata.json\na.md\nb.md\n@@\n" }, [READ_FILE]: { stdout: "# Rules\n" } } });
   const file = await loadPreview(io, null, null, { kind: "extras", extra: "file", dir: "/src/agents", file: "AGENTS.md" });
   assert.deepEqual([file.files, file.file, file.dir, file.body], [["AGENTS.md"], "AGENTS.md", "/src/agents", "# Rules\n"]);
   const folder = await loadPreview(io, null, null, { kind: "extras", extra: "folder", dir: "/src/rules" });
   assert.deepEqual([folder.files, folder.file, folder.body], [["a.md", "b.md"], "a.md", "# Rules\n"]);
-  // An empty folder and one that can't be opened say which.
   const empty = machine({ scripts: { [READ_EXTRA]: { code: 1, stdout: "@@\n" } } });
   assert.match((await loadPreview(empty.io, null, null, { kind: "extras", extra: "folder", dir: "/src/empty" })).error, /has no files/);
   const closed = machine({ scripts: { [READ_EXTRA]: { code: 3 } } });
   assert.equal((await loadPreview(closed.io, null, null, { kind: "extras", extra: "folder", dir: "/src/x" })).error, "/src/x could not be read.");
-  // A folder's SKILL.md comes from READ_EXTRA's own read, so nothing is read twice.
   const reads = [];
   const skill = machine({ scripts: { [READ_EXTRA]: { stdout: "AGENTS.md\nSKILL.md\n@@\n---\nname: r\n---\nSkill body\n" } } });
   const sh = skill.io.sh;
@@ -234,12 +223,10 @@ test("an extra's preview reads its file, or a folder extra's files and the first
 });
 
 test("a folder extra with more files than the preview lists says so", async () => {
-  // READ_EXTRA lists one name past the 40 shown, so the preview knows the list goes on.
   const names = (n) => Array.from({ length: n }, (_, i) => `f${String(i).padStart(2, "0")}.md`).join("\n");
   const read = async (n) => loadPreview(machine({ scripts: { [READ_EXTRA]: { code: 1, stdout: `${names(n)}\n@@\n` }, [READ_FILE]: { stdout: "x" } } }).io, null, null, { kind: "extras", extra: "folder", dir: "/src/rules" });
   const long = await read(41), full = await read(40);
   assert.deepEqual([long.files.length, long.more, full.files.length, Boolean(full.more)], [40, true, 40, false]);
-  // A SKILL.md past the cut is still shown first, and the list stays at 40.
   const skill = await loadPreview(machine({ scripts: { [READ_EXTRA]: { stdout: `${names(41)}\n@@\nBody\n` } } }).io, null, null, { kind: "extras", extra: "folder", dir: "/src/rules" });
   assert.deepEqual([skill.files.length, skill.files[0], skill.file, skill.more], [40, "SKILL.md", "SKILL.md", true]);
 });

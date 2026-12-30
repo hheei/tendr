@@ -3,9 +3,6 @@ import assert from "node:assert/strict";
 import { operate } from "../../../plugins/skillshare/operations.js";
 import { CONFLICTS, PREVIEW, RESOLVE, ABORT, METADATA_STAGES, METADATA_WRITE } from "../../../plugins/skillshare/model.js";
 
-// A fake machine. `jobs` maps skillshare args (joined by spaces) to results, or to a list of
-// results for repeated runs; `scripts` does the same for our scripts, keyed by the script.
-// `calls` records what ran, in order.
 function machine({ jobs = {}, scripts = {} } = {}) {
   const calls = [];
   const ok = { code: 0, stdout: "", stderr: "" };

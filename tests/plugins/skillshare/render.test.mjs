@@ -5,9 +5,8 @@ import { compileFunction } from "node:vm";
 import { BUSY } from "../../../plugins/skillshare/channel.js";
 import { buildItems, previewTargets } from "../../../plugins/skillshare/model.js";
 
-// Render the actual view against a tiny UI tree, without starting Herdr or any CLI.
 function element() {
-  const node = { nodes: [] };
+  const node = { nodes: [], style: {} };
   const el = new Proxy(node, { get(target, key) {
     if (key in target) return target[key];
     return (...args) => {
@@ -17,7 +16,8 @@ function element() {
       else if (key === "id") node.id = args[0];
       else if (key === "spin") node.spinning = true;
       else if (key === "on_click") node.click = args[0];
-        else if (key === "on_key_down") node.keyDown = args[0];
+      else if (key === "on_key_down") node.keyDown = args[0];
+      else if (key === "bg" || key === "rounded" || key === "border_1" || key === "border_color") node.style[key] = args.length ? args[0] : true;
       return el;
     };
   } });
@@ -26,43 +26,73 @@ function element() {
 const flatten = (node) => typeof node === "object" && node ? [node, ...node.nodes.flatMap(flatten)] : [];
 const label = (node) => node.nodes.map((child) => typeof child === "object" ? label(child) : child).join(" ");
 
-const colors = new Proxy({}, { get: () => "#888888" });
+const colors = new Proxy({}, { get: (_t, key) => (key === "background" ? "#171a21" : key === "foreground" ? "#eef1f6" : "#888888") });
 const gpui = {
   "gpui-kit": { View: class {}, div: element, image: element, svg: element },
   "gpui-base": { v_flex: element, h_flex: element, InputState: {}, Input: { new: element }, TextView: {}, HoverCard: {} },
 };
 const IMPORT = /import\s*\{([^}]+)\}\s*from\s*"([^"]+)";/g;
+const UI_MODULES = new Set(["../lib/ui.js", "./shared-ui.js", "./detail.js", "./dialogs.js"]);
 
-/** The controls of lib/ui.js, drawn with the same tiny elements. */
-async function controls(url) {
-  const source = await readFile(url, "utf8");
-  const names = [...source.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]);
-  const bound = { ...gpui["gpui-kit"], ...gpui["gpui-base"] };
-  return compileFunction(`${source.replace(IMPORT, "").replace(/^export /gm, "")}\nreturn { ${names} };`, Object.keys(bound))(...Object.values(bound));
-}
-
-async function panel(dialogProps = {}, overrides = {}) {
-  const shared = new Map();
-  const url = new URL("../../../plugins/skillshare/index.js", import.meta.url);
-  const source = await readFile(url, "utf8"), bindings = {};
-  const imports = [...source.matchAll(IMPORT)];
-  for (const [, names, specifier] of imports) {
+async function resolveImports(url, source, env, cache) {
+  const bindings = {};
+  for (const [, names, specifier] of source.matchAll(IMPORT)) {
     let exports;
     if (gpui[specifier]) exports = gpui[specifier];
-    else if (specifier === "../lib/ui.js") exports = await controls(new URL(specifier, url));
-    else if (specifier === "herdr") {
-      exports = Object.fromEntries(["exec", "hc", "run", "spaces", "agents", "focused", "machines", "setShared", "theme", "layout", "openOverlay", "closeOverlay", "nextCommand", "readTextFile", "knownAgents", "props"].map((key) => [key, () => {}]));
-      exports.shared = (key) => shared.get(key);
-      exports.settings = () => ({});
-      exports.theme = () => colors;
-      exports.props = () => dialogProps;
-    } else exports = await import(new URL(specifier, url));
+    else if (specifier === "herdr") exports = env.herdr;
+    else if (specifier === "../preview/index.js") exports = env.preview;
+    else if (UI_MODULES.has(specifier)) exports = await loadUiModule(new URL(specifier, url), env, cache);
+    else exports = await import(new URL(specifier, url));
     for (const name of names.split(",").map((name) => name.trim()).filter(Boolean)) {
       const [key, alias = key] = name.split(/\s+as\s+/);
       bindings[alias] = exports[key];
     }
   }
-  const body = source.replace(IMPORT, "").replace(/^export const SKILLSHARE_OVERLAY_KEY/m, "const SKILLSHARE_OVERLAY_KEY").replace(/export function initSkillshare[\s\S]*$/, "").replace("export default class", "return class");
+  return bindings;
+}
+
+async function loadUiModule(url, env, cache) {
+  const key = url.href;
+  if (cache.has(key)) return cache.get(key);
+  const source = await readFile(url, "utf8");
+  const bindings = await resolveImports(url, source, env, cache);
+  for (const [k, v] of Object.entries(env.overrides ?? {})) {
+    if (k in bindings) bindings[k] = v;
+  }
+  const names = [...source.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]);
+  const body = `${source.replace(IMPORT, "").replace(/^export /gm, "")}\nreturn { ${names.join(", ")} };`;
+  const exports = compileFunction(body, Object.keys(bindings))(...Object.values(bindings));
+  cache.set(key, exports);
+  return exports;
+}
+
+async function panel(dialogProps = {}, overrides = {}) {
+  const shared = new Map();
+  const herdr = Object.fromEntries(["exec", "hc", "run", "spaces", "agents", "focused", "machines", "setShared", "theme", "layout", "openOverlay", "closeOverlay", "nextCommand", "readTextFile", "knownAgents", "props"].map((key) => [key, () => {}]));
+  herdr.shared = (key) => shared.get(key);
+  herdr.settings = () => ({});
+  herdr.theme = () => colors;
+  herdr.props = () => dialogProps;
+  Object.assign(herdr, overrides);
+  const env = {
+    herdr,
+    overrides,
+    preview: {
+      openPreview: (file) => ({ file, closed: false }),
+      renderPreview: (prev) => element().id(`file-preview-${prev.file.name}`).child(`Preview:${prev.file.name}`),
+      closePreview: (prev) => { if (prev) prev.closed = true; },
+    },
+  };
+  const cache = new Map();
+  const url = new URL("../../../plugins/skillshare/index.js", import.meta.url);
+  const source = await readFile(url, "utf8");
+  const bindings = await resolveImports(url, source, env, cache);
+  const body = source
+    .replace(IMPORT, "")
+    .replace(/^export const SKILLSHARE_OVERLAY_KEY/m, "const SKILLSHARE_OVERLAY_KEY")
+    .replace(/export function initSkillshare[\s\S]*$/, "")
+    .replace("export default class", "class")
+    + "\nreturn Skillshare;";
   Object.assign(bindings, overrides);
   const Panel = compileFunction(body, Object.keys(bindings))(...Object.values(bindings));
   const view = new Panel();
@@ -153,12 +183,9 @@ test("another scope's failure never overrides an empty successful selected scope
 test("unknown plugin previews never claim synchronization in About or Targets", async () => {
   const { view } = await panel();
   const item = { kind: "plugins", state: "unknown", label: "cached", scope: "global", targets: ["codex"], src: "test" };
-  for (const pane of ["main", "targets"]) {
-    view.pane = pane;
-    const text = label(view.renderPreview(colors, { item, targets: [{ name: "codex", text: "sync status unknown", warn: false }] }, () => {}));
-    assert.doesNotMatch(text, /in sync|In sync/);
-    assert.match(text, /unknown|unconfirmed/);
-  }
+  const text = label(view.renderPreview(colors, { item, targets: [{ name: "codex", text: "sync status unknown", warn: false }] }, () => {}));
+  assert.doesNotMatch(text, /in sync|In sync/);
+  assert.match(text, /unknown|unconfirmed/);
 });
 
 test("Source dialog preserves read errors instead of reporting a non-repository", async () => {
@@ -200,8 +227,8 @@ test("an extra whose source is missing needs a look on Overview and in Library, 
     extras: [{ name: "gone", source_dir: "/src/gone", file_count: 0, targets: [{ path: "/home/me/.claude/rules", mode: "merge", status: "no source" }] }] } };
   view.rebuild();
   const overview = label(view.renderOverview(colors, view.ctx));
-  assert.match(overview, /NEED A LOOK/);
-  assert.doesNotMatch(overview, /HOOKS NEED A LOOK|WAITING TO SYNC|Everything is in sync/);
+  assert.match(overview, /Need a look/);
+  assert.doesNotMatch(overview, /Hooks need a look|Waiting to sync|Everything is in sync/i);
   assert.match(overview, /1 extra needs a look/);
   assert.match(overview, /gone/);
   const library = label(view.renderLibrary(colors, view.ctx));
@@ -217,25 +244,21 @@ test("an extra whose source is missing stays on Overview while extras are read a
     view.raw = { global: { list: [], diff: { targets: [] }, targets: ["claude"], extras, ...read } };
     view.rebuild();
     const overview = label(view.renderOverview(colors, view.ctx));
-    assert.match(overview, /SYNC STATUS UNCONFIRMED · 1/);
+    assert.match(overview, /Sync status unconfirmed 1/);
     assert.match(overview, /gone/);
   }
 });
 
-test("the preview of an extra whose source is missing says so in every tab, with nothing to retry", async () => {
+test("the preview of an extra whose source is missing says so with nothing to retry", async () => {
   const { view } = await panel({ role: "preview" });
   const [item] = buildItems("global", { extras: [{ name: "gone", source_dir: "/src/gone", source_exists: false, file_count: 0, targets: [{ path: "/home/me/.claude/rules", mode: "merge", status: "no source" }] }] });
   view.doc = { gone: "/src/gone is missing. Create it, or remove the extra." };
-  view.pane = "main";
-  const main = label(view.renderPreview(colors, { item, targets: previewTargets(item) }, () => {}));
-  assert.match(main, /Source missing/);
-  assert.match(main, /The source is missing/);
-  assert.match(main, /\/src\/gone is missing/);
-  assert.doesNotMatch(main, /could not be read|Try again/);
-  view.pane = "targets";
-  const targets = label(view.renderPreview(colors, { item, targets: previewTargets(item) }, () => {}));
-  assert.match(targets, /Source missing, so a sync can't send it/);
-  assert.doesNotMatch(targets, /In sync with/);
+  const text = label(view.renderPreview(colors, { item, targets: previewTargets(item) }, () => {}));
+  assert.match(text, /Source missing/);
+  assert.match(text, /The source is missing/);
+  assert.match(text, /\/src\/gone is missing/);
+  assert.match(text, /Source missing, so a sync can't send it/);
+  assert.doesNotMatch(text, /could not be read|Try again|In sync with/);
 });
 
 test("memory notes are listed apart from the extras, without a sync state or a count", async () => {
@@ -254,14 +277,13 @@ test("memory notes are listed apart from the extras, without a sync state or a c
 });
 
 test("an extra's preview shows its frontmatter above the document, and highlights the file it shows", async () => {
-  const { view } = await panel({ role: "preview" }, { TextView: { markdown: element },
+  const { view } = await panel({ role: "preview", item: { kind: "extras", extra: "folder" } }, { TextView: { markdown: element },
     loadPreview: async () => ({ files: ["SKILL.md", "rules.md"], file: "rules.md", dir: "/src/rules", meta: [{ key: "paths", value: "src/**" }], body: "Body" }) });
   const item = { kind: "extras", extra: "folder", key: "global:extras:rules", label: "rules", scope: "global", state: "ok", rows: [], dir: "/src/rules" };
   const cx = { spawn: (fn) => fn(cx), notify: () => {} };
   await view.loadDoc(cx);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(view.file, "rules.md");
-  view.pane = "main";
   const text = label(view.renderPreview(colors, { item, targets: [] }, () => {}));
   assert.match(text, /paths/);
   assert.match(text, /src\/\*\*/);
@@ -320,25 +342,44 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   };
   view.rebuild();
 
-  const ovText = label(view.renderOverview(colors, view.ctx));
-  assert.match(ovText, /Scope.*Skills.*agents.*claude.*antigravity/);
-  assert.match(ovText, /Global/);
+  const ovTree = view.renderOverview(colors, view.ctx);
+  const ovText = label(ovTree);
+  assert.match(ovText, /Global.*1 skill/);
+  assert.match(ovText, /Projects.*Name.*Skills/);
   assert.match(ovText, /cupc/);
+  const ovNodes = flatten(ovTree);
+  for (const h of ["agents", "claude", "antigravity"]) {
+    assert.ok(ovNodes.find((n) => n.id === `ov-gh-${h}`), `Overview Global grid has ${h} cell`);
+  }
+  for (const h of ["agents", "claude", "codex"]) {
+    assert.ok(ovNodes.find((n) => n.id === `mx-h-${h}`), `Overview Projects header has ${h} icon column`);
+  }
+  assert.equal(ovNodes.find((n) => n.id === "mx-h-antigravity"), undefined, "Projects matrix excludes global-only antigravity");
 
-  const globalText = label(view.renderGlobal(colors, view.ctx));
+  const globalTree = view.renderGlobal(colors, view.ctx);
+  const globalText = label(globalTree);
   assert.match(globalText, /mt-pty/);
   assert.match(globalText, /Persistent SSH shell panes/);
-  assert.doesNotMatch(globalText, /atoms-skill/);
+  assert.match(globalText, /atoms-skill/, "Global lists full Library skills enabled-first");
+  assert.ok(globalText.indexOf("mt-pty") < globalText.indexOf("atoms-skill"), "enabled Global skills appear before disabled skills");
+  const globalNodes = flatten(globalTree);
+  assert.ok(globalNodes.find((n) => n.id === "gtog-global:skills:mt-pty"), "Global has unified toggle");
+  assert.ok(globalNodes.find((n) => n.id === "gh-global:skills:mt-pty-claude"), "Global has per-skill harness icon");
 
-  const projText = label(view.renderProjects(colors, view.ctx));
-  assert.match(projText, /Projects/);
+  const projTree = view.renderProjects(colors, view.ctx);
+  const projText = label(projTree);
   assert.match(projText, /cupc/);
   assert.match(projText, /atoms-skill/);
   assert.match(projText, /Atomistic structure tools/);
-  assert.doesNotMatch(projText, /mt-pty/);
+  assert.match(projText, /mt-pty/, "Projects lists full Library including disabled skills");
+  assert.ok(projText.indexOf("atoms-skill") < projText.indexOf("mt-pty"), "enabled skills appear before disabled skills");
+  const projNodes = flatten(projTree);
+  assert.ok(projNodes.find((n) => n.id === "ptog-cupc-global:skills:atoms-skill"), "has unified toggle switch");
+  assert.ok(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-agents"), "has agents harness icon");
+  assert.ok(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-codex"), "has codex harness icon");
 });
 
-test("Floating window chrome names its host, Tendr-style T3 sidebar, and Esc closes cleanly", async () => {
+test("Floating window chrome names its host, Settings-twin left rail, and Esc closes cleanly", async () => {
   const closed = [];
   const { view } = await panel({ role: "panel", overlay: "ov-ss" }, {
     closeOverlay: (id) => closed.push(id),
@@ -357,22 +398,31 @@ test("Floating window chrome names its host, Tendr-style T3 sidebar, and Esc clo
     name: "cupc", origin: "shared", path: "/home/u/cupc", root: "~/cupc", targets: ["agents", "claude"],
     skills: { include: ["atoms-skill"], exclude: [] }, agents: null, groups: [],
   }];
-  view.t3Projects = [
-    { title: "cupc", path: "/home/u/cupc" },
-    { title: "herdr-mods", path: "/home/u/code/herdr-mods" },
+  view.detectedProjects = [
+    { title: "cupc", path: "/home/u/cupc", source: "kettu" },
+    { title: "simat", path: "/home/u/code/simat", source: "kettu" },
+    { title: "herdr-mods", path: "/home/u/code/herdr-mods", source: "t3" },
   ];
   view.raw = { global: { targets: ["agents", "claude"], list: [], diff: { targets: [] }, pending: [], errors: {} } };
   view.rebuild();
 
   const root = view.render({ spawn: () => {}, notify: () => {} });
   const text = label(root);
-  assert.match(text, /Skills/);
-  assert.match(text, /Overview Global Projects Library Machines/);
-  assert.match(text, /Detected in T3/);
-  assert.match(text, /herdr-mods/);
-  assert.ok(flatten(root).find((n) => n.id === "skillshare-host"), "header names its host");
-  assert.ok(flatten(root).find((n) => n.id === "skillshare-refresh"), "header has refresh button");
-  assert.ok(flatten(root).find((n) => n.id === "skillshare-close"), "header has close button");
+  assert.match(text, /Overview.*Global.*Library.*Machines.*Projects/);
+  assert.match(text, /Detected/);
+  assert.match(text, /simat.*Kettu/);
+  assert.match(text, /herdr-mods.*T3/);
+  const nodes = flatten(root);
+  const nav = nodes.find((n) => n.id === "skillshare-nav");
+  const content = nodes.find((n) => n.id === "skillshare-content");
+  assert.ok(nav, "has Settings-twin left navigation rail");
+  assert.ok(content && nav.style.bg !== content.style.bg, "dual-surface rail and canvas differ");
+  assert.ok(nodes.find((n) => n.id === "proj-cupc"), "lists project directly in left navigation rail");
+  const hostNode = nodes.find((n) => n.id === "skillshare-host");
+  assert.ok(hostNode, "header names its host");
+  assert.equal(label(hostNode), "judy", "header shows host only without skillshare CLI version");
+  assert.ok(nodes.find((n) => n.id === "skillshare-refresh"), "header has refresh button");
+  assert.ok(nodes.find((n) => n.id === "skillshare-close"), "header has close button");
 
   root.keyDown({ key: "escape" }, { stop_propagation: () => {}, notify: () => {} });
   assert.deepEqual(closed, ["ov-ss"]);
@@ -380,11 +430,11 @@ test("Floating window chrome names its host, Tendr-style T3 sidebar, and Esc clo
   assert.deepEqual(view.defaultProjectTargets(), ["agents"]);
 });
 
-test("Removing a skill optimistically updates state and transfers hover to the next row", async () => {
+test("Projects unified toggle and harness icon update project skills and harnesses independently", async () => {
   const { view } = await panel();
   const cupc = {
     name: "cupc", origin: "local", path: "/home/u/cupc", root: "~/cupc", targets: ["agents"],
-    skills: { include: ["alpha", "beta"], exclude: [] }, agents: null, groups: [{ target: "cupc@agents", tools: ["agents"], skillsPath: "/home/u/cupc/.agents/skills" }],
+    skills: { include: ["alpha"], exclude: [] }, agents: null, groups: [{ target: "cupc@agents", tools: ["agents"], skillsPath: "/home/u/cupc/.agents/skills" }],
   };
   view.projects = [cupc];
   view.selectedProject = "cupc";
@@ -392,23 +442,94 @@ test("Removing a skill optimistically updates state and transfers hover to the n
   view.loadedAt = 1;
   view.raw = {
     global: {
-      targets: ["agents", "cupc@agents"],
-      skillTargets: ["agents", "cupc@agents"],
+      targets: ["agents", "claude", "cupc@agents"],
+      skillTargets: ["agents", "claude", "cupc@agents"],
       list: [{ name: "alpha", kind: "skill", relPath: "alpha" }, { name: "beta", kind: "skill", relPath: "beta" }],
       diff: { targets: [{ name: "cupc@agents", items: [] }] },
       pending: [], errors: {},
     },
   };
   view.rebuild();
-  view.hoveredRow = "p:cupc:global:skills:alpha";
   const queued = [];
   view.enqueueOrRun = (req) => { view.applyOptimistic(req); queued.push(req); };
   const tree = view.renderProjects(colors, view.ctx);
-  const rmBtn = flatten(tree).find((n) => n.id === "rm-p:cupc:global:skills:alpha");
-  assert.ok(rmBtn, "hovering alpha reveals remove button");
-  rmBtn.click({}, { stop_propagation: () => {}, notify: () => {} });
-  assert.equal(view.hoveredRow, "p:cupc:global:skills:beta", "hover transfers immediately to the row sliding up");
-  assert.deepEqual(view.projects[0].skills.include, ["beta"], "optimistic update removes alpha immediately");
-  assert.equal(queued.length, 1);
-  assert.deepEqual(queued[0].include, ["beta"]);
+  const nodes = flatten(tree);
+  const togAlpha = nodes.find((n) => n.id === "ptog-cupc-global:skills:alpha");
+  assert.ok(togAlpha, "unified toggle exists");
+  togAlpha.click({}, { stop_propagation: () => {}, notify: () => {} });
+  assert.deepEqual(view.projects[0].skills.include, []);
+  assert.deepEqual(view.projects[0].skills.exclude, ["*"]);
+  assert.deepEqual(view.projects[0].targets, ["agents"]);
+  const togBeta = nodes.find((n) => n.id === "ptog-cupc-global:skills:beta");
+  togBeta.click({}, { stop_propagation: () => {}, notify: () => {} });
+  assert.deepEqual(view.projects[0].skills.include, ["beta"]);
+  const claudeIcon = nodes.find((n) => n.id === "ph-cupc-global:skills:alpha-claude");
+  assert.ok(claudeIcon, "harness icon exists on row");
+  claudeIcon.click({}, { stop_propagation: () => {}, notify: () => {} });
+  assert.deepEqual(view.projects[0].targets, ["agents", "claude"]);
+  assert.deepEqual(view.projects[0].skills.include, ["beta"]);
+  assert.equal(queued.length, 3);
+});
+
+test("Skill detail dialog opens to Overview + Apply with Files-style tree and instant file preview", async () => {
+  const item = { kind: "skills", scope: "global", key: "global:skills:atoms-skill", name: "atoms-skill", label: "atoms-skill", rel: "atoms-skill", src: "_repo", state: "ok" };
+  const assignments = {
+    globalHarnesses: [
+      { name: "agents", enabled: true, viaGlob: false, exact: true, emptyExcluded: false, lastInclude: false },
+      { name: "claude", enabled: false, viaGlob: false, exact: false, emptyExcluded: false, lastInclude: false },
+    ],
+    projects: [
+      { name: "cupc", tools: ["agents", "claude"], enabled: true, exact: true, viaGlob: false, include: ["atoms-skill"], exclude: [], missing: false },
+      { name: "scratch", tools: ["agents"], enabled: false, exact: false, viaGlob: false, include: [], exclude: ["*"], missing: false },
+    ],
+  };
+  const props = { role: "preview", item, on: "judy", targets: [], assignments, description: "Atomistic structure tools", version: "v1.0" };
+  const { view } = await panel(props, { TextView: { markdown: element } });
+  view.file = null;
+  view.previewFolders = new Set();
+  view.doc = {
+    dir: "/src/atoms-skill",
+    files: ["SKILL.md", "scripts/convert.py"],
+    meta: [{ key: "name", value: "atoms-skill" }, { key: "description", value: "Atomistic structure tools" }, { key: "version", value: "v1.0" }],
+    body: "# Atoms Skill",
+  };
+  const cx = { stop_propagation: () => {}, notify: () => {}, spawn: (fn) => fn(cx) };
+
+  const overviewTree = view.renderPreview(colors, props, () => {}, cx);
+  const overviewText = label(overviewTree);
+  assert.doesNotMatch(overviewText, /Document.*Targets.*Details/);
+  assert.match(overviewText, /Overview/);
+  assert.match(overviewText, /Atomistic structure tools/);
+  assert.match(overviewText, /GLOBAL HARNESSES/);
+  assert.match(overviewText, /PROJECTS/);
+  assert.match(overviewText, /cupc/);
+  assert.match(overviewText, /scratch/);
+
+  const dirBtn = flatten(overviewTree).find((n) => n.id === "pdir-scripts");
+  assert.ok(dirBtn, "scripts folder row in tree");
+  dirBtn.click({}, cx);
+  assert.equal(view.previewFolders.has("scripts"), true);
+  const expandedTree = view.renderPreview(colors, props, () => {}, cx);
+  const pyRow = flatten(expandedTree).find((n) => n.id === "file-scripts/convert.py");
+  assert.ok(pyRow, "convert.py visible after expanding scripts/");
+  pyRow.click({}, cx);
+  assert.equal(view.file, "scripts/convert.py");
+  const fileTree = view.renderPreview(colors, props, () => {}, cx);
+  assert.match(label(fileTree), /Preview:convert\.py/);
+
+  const pyRowAgain = flatten(fileTree).find((n) => n.id === "file-scripts/convert.py");
+  pyRowAgain.click({}, cx);
+  assert.equal(view.file, null);
+  assert.equal(view.filePreview, null);
+
+  const overviewNodes = flatten(view.renderPreview(colors, props, () => {}, cx));
+  const cupcCodex = overviewNodes.find((n) => n.id === "asg-ph-cupc-codex");
+  assert.ok(cupcCodex, "all project harnesses (including codex) are listed on every project row");
+  cupcCodex.click({}, cx);
+  assert.equal(view.assignProjectTargets.get("cupc").has("codex"), true);
+  assert.match(label(view.renderPreview(colors, props, () => {}, cx)), /Apply & Sync/);
+  const scratchToggle = flatten(view.renderPreview(colors, props, () => {}, cx)).find((n) => n.id === "asg-ptog-scratch");
+  assert.ok(scratchToggle, "project toggle in Overview");
+  scratchToggle.click({}, cx);
+  assert.equal(view.assignProjects.has("scratch"), true);
 });

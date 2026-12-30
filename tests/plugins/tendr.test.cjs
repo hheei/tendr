@@ -1,16 +1,13 @@
-// Headless behavior checks for the unified tendr mod (pane header + launcher, tabs, sftp).
 const strict = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-// The Mod runs in a context of its own, so its objects have other prototypes than the ones written here.
 const assert = { ...strict, deepEqual: (actual, expected, message) => strict.deepEqual(structuredClone(actual), expected, message) };
 
 const root = path.join(__dirname, "../..");
 const modDir = path.join(root, "plugins");
 
-// Load the static ESM modules into one VM context with mocked Herdr/GPUI globals.
 function stripImportsExports(file) {
   return fs.readFileSync(file, "utf8")
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\s*$/gm, "")
@@ -107,7 +104,6 @@ const state = {
   sshConfig: "Host *\n  AddKeysToAgent yes\nHost judy\n  HostName 10.0.0.1\nHost mac-mini\n  HostName 10.0.0.2\n",
 };
 
-// Every EditorState made, newest last.
 const editors = [];
 const box = {
   View: class {},
@@ -277,6 +273,7 @@ const box = {
 };
 
 const bundle = [
+  "lib/surfaces.js",
   "lib/ui.js",
   "lib/prefs.js",
   "lib/popup.js",
@@ -323,18 +320,15 @@ const bundle = [
   "main.js",
 ].map((rel) => stripImportsExports(path.join(modDir, rel))).join("\n");
 
-// Third-party, with many names of its own.
 const parsers = `const { conversionMatrix3, parsers } = (() => {
 ${fs.readFileSync(path.join(modDir, "vendor/3dmol-parsers.js"), "utf8").replace(/^export \{[\s\S]*?\};?\s*$/m, "return { conversionMatrix3, parsers };")}
 })();\n`;
 
-// Tendr's Settings runs on Herdr's, so a change upstream makes to that window shows here.
 const herdrSettings = `const HerdrSettings = (() => {
 ${["ui", "store", "pages/look", "pages/keyboard", "pages/herd", "pages/alerts", "pages/updates", "pages/privacy", "main"]
     .map((name) => stripImportsExports(path.join(root, `defaults/frame/settings/${name}.js`))).join("\n")}
 return Settings; })();\n`;
 
-// The same for the mods Tendr extends. The app's View runs init() when a mod makes one with `new`.
 const herdrMods = ["Changes", "Spaces"].map((name) => `const Herdr${name} = (() => {
 const View = class { constructor(props) { this.init(props, newViewCx); } };
 ${stripImportsExports(path.join(root, `defaults/mods/${name.toLowerCase()}/main.js`))}
@@ -342,7 +336,6 @@ return ${name}; })();\n`).join("");
 
 vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
-// Lets started work run. It must not wait for that work: a folder watch never ends.
 async function drain() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 }
@@ -367,12 +360,10 @@ function collectText(rootNode, out = []) {
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 async function main() {
-  // 1. Static layout points tabs, pane header, and sftp panel at tendr; and the panel on the right at the viewer.
   assert.deepEqual(findLayout(layoutTree, "tabs").content, { mod: "tendr", props: { view: "tabs" } });
   assert.deepEqual(findLayout(layoutTree, "main").content.pane.header.content, { mod: "tendr", props: { view: "pane" } });
   assert.equal(findLayout(layoutTree, "main").content.pane.veil, 0.25, "unfocused panes use veil dimming");
   assert.ok(layoutTree.options?.pane_veil && layoutTree.options?.pane_gap && layoutTree.options?.pane_focus, "tendr.json declares layout options");
-  // Validate every bundled theme JSON conforms to Herdr's strict ThemeFile schema
   const themeDir = path.join(root, "themes");
   const themeFiles = fs.readdirSync(themeDir).filter((f) => f.endsWith(".json"));
   assert.ok(themeFiles.length >= 42, `expected 42+ themes, got ${themeFiles.length}`);
@@ -397,20 +388,17 @@ async function main() {
   assert.deepEqual(mainSurface.children.map((c) => c.id), ["main", "chat-surface"]);
   assert.deepEqual(findLayout(layoutTree, "chat-surface").content, { mod: "tendr", props: { view: "chat" } });
 
-  // 2. Pane header view: launcher button appears on hover, left of the split/zoom/close buttons, and uses the pane's own cwd
   const paneMod = new box.Tendr();
   paneMod.init({ view: "pane", pane: "p1", terminal: "term-1" });
   const unhovered = paneMod.render(cx);
   assert.equal(findById(unhovered, "ph-r-p1"), null, "unfocused pane hides split buttons until hover");
   assert.equal(findById(unhovered, "tendr-launcher-p1"), null, "unfocused pane hides launcher until hover");
-  // Focused pane shows controls subtly at rest (Rex-style), and displays git branch when present
   state.panes[0].focused = true;
   state.panes[0].branch = "main";
   const focusedIdle = paneMod.render(cx);
   assert.ok(findById(focusedIdle, "ph-r-p1"), "focused pane keeps controls visible at rest");
   assert.ok(findById(focusedIdle, "tendr-launcher-p1"), "focused pane keeps launcher visible at rest");
   assert.ok(collectText(focusedIdle).join(" ").includes("main"), "pane header renders git branch");
-  // Split unfocused pane dims header and hides controls until hovered
   state.panes[0].focused = false;
   state.panes[0].branch = null;
   state.panes.push({ ...state.panes[0], pane: "p2", terminal: "term-2", focused: true });
@@ -429,7 +417,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code" && x[1][0] === "/home/user/project with spaces"),
     "uses this pane's own cwd rather than focused()");
 
-  // The app is chosen in Settings → Tendr and nowhere else
   assert.equal(button.handlers["on_mouse_down:right"], undefined, "no quick setting on the pane launcher");
   const settingsWindow = new box.Settings();
   settingsWindow.init({}, cx);
@@ -454,7 +441,6 @@ async function main() {
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "/home/user/project with spaces"));
 
-  // Finder
   await chooseEditor("Finder");
   button = findById(paneMod.render(cx), "tendr-launcher-p1");
   assert.equal(button.kids[0].icon, "mods/tendr/icons/finder.svg");
@@ -463,7 +449,6 @@ async function main() {
   await drain();
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "xdg-open"));
 
-  // Remote workspace guards local file manager, allows Zed Remote SSH and VS Code Remote SSH
   calls.length = 0;
   state.spaces = [{ id: "s1", name: "x", folder: "/home/user", machine: "gpu-server", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   button.handlers.on_click(null, cx);
@@ -484,7 +469,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "code"
     && x[1][0] === "--remote" && x[1][1] === "ssh-remote+gpu-server"));
 
-  // 3. Tab bar: only Sftp on the right, as a floating window
   calls.length = 0;
   state.props = { view: "tabs" };
   state.spaces = [{ id: "local", name: "x", machine: null, active: true, tabs: [] }];
@@ -502,7 +486,6 @@ async function main() {
   assert.ok(calls.some((c) => c[0] === "close" && c[1] === "overlay-1"), "second click closes floating Sftp window");
   assert.equal(preferences["tendr.sftpOverlay"], null);
 
-  // Unified sidebar toggle sits at left of tab bar (same icon/button when expanded or folded)
   const sidebarToggle = findById(tabsTree, "tendr-sidebar-toggle");
   assert.ok(sidebarToggle, "unified sidebar toggle renders at left of tab bar");
   const sidebarNode = (function findSidebar(n) {
@@ -512,7 +495,6 @@ async function main() {
   })(layoutTree);
   const origSidebarSize = sidebarNode.size;
 
-  // Sidebar: custom machine ordering, drag-reorder, folded rail
   assert.deepEqual(
     Array.from(box.sidebarApi.orderMachineKeys(["judy", "__local__", "ileqm"], ["judy"])),
     ["judy", "__local__", "ileqm"],
@@ -536,7 +518,6 @@ async function main() {
   assert.equal(collectText(findById(railTree, "space-s-local"))[0], "1", "the rail counts as the shortcuts do");
   assert.equal(collectText(findById(railTree, "space-s-ileqm"))[0], "2", "the rail counts as the shortcuts do");
   assert.equal(collectText(findById(railTree, "space-s-judy"))[0], "3", "the rail counts as the shortcuts do");
-  // Drag judy machine header onto __local__ in expanded sidebar -> saves custom machine order
   sidebarNode.size = origSidebarSize;
   const expandedSidebarTree = sidebarMod.render(cx);
   findById(expandedSidebarTree, "machine-judy").handlers["on_mouse_down:left"](null, cx);
@@ -544,13 +525,12 @@ async function main() {
   findById(expandedSidebarTree, "machine-local").handlers["on_mouse_up:left"](null, cx);
   assert.deepEqual(Array.from(preferences[box.sidebarApi.MACHINE_ORDER_KEY]), ["judy", "__local__", "ileqm"], "dragging machine header persists custom order");
 
-  // Computers, spaces and what runs in them, and no other words
   const prevPanes = state.panes;
   state.spaces[2].tabs = [{ id: "j1", name: "1", active: true }, { id: "j2", name: "build", named: true }];
   state.panes = [{ pane: "p9", tab: "j1", title: "\u2733 Fix the relaxation", program: { name: "Claude Code", agent: true, icon: "icons/claude.svg" } },
     { pane: "p10", tab: "j3", title: "zsh", cwd: "/home/chlo/work", program: { name: "zsh", shell: true } }];
   state.spaces[1].tabs = [{ id: "i1", name: "1", active: true }]; 
-  state.spaces[2].tabs.push({ id: "j3", name: "3" }); // a shell: its folder
+  state.spaces[2].tabs.push({ id: "j3", name: "3" });
   sidebarMod.spaces.machines = [{ name: "judy", state: "connected" }, { name: "sccpu", state: "needs_login" }];
   const spacesTree = findById(sidebarMod.render(cx), "tendr-spaces");
   assert.deepEqual(Array.from(collectText(spacesTree)),
@@ -560,7 +540,6 @@ async function main() {
   sidebarMod.spaces.machines = [];
   state.panes = prevPanes;
 
-  // Right-click › Change icon: found by a word, tinted, and back to the system's
   findById(sidebarMod.render(cx), "machine-judy").handlers["on_mouse_down:right"]({ position: { x: 40, y: 90 } }, cx);
   state.props = { ...calls.at(-1)[1].props, overlay: "o1" };
   findById(new box.Tendr().render(cx), "host-change-icon").handlers.on_click(null, cx);
@@ -584,7 +563,6 @@ async function main() {
   assert.deepEqual(JSON.parse(JSON.stringify(preferences["tendr.hostIcons"])), {});
   state.props = { view: "sidebar" };
 
-  // GUI-ordered space shortcuts (space.select:<N>, space.next, space.prev) follow MACHINE_ORDER_KEY
   state.spaces = [
     { id: "s-local", name: "Downloads", machine: null, active: false, tabs: [] },
     { id: "s-ileqm", name: "lmxu", machine: "ileqm", active: false, tabs: [] },
@@ -604,11 +582,9 @@ async function main() {
   assert.equal(box.sidebarApi.executeSpaceCommand("space.prev", sidebarMod.spaces), true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(callMark).find((c) => c[0] === "run" && c[1] === "space.select"))), ["run", "space.select", { id: "s-local" }], "space.prev steps back from judy to __local__ in GUI order");
 
-  // Foot: Skills shows only where the active space's host has the CLI
   state.skillshareHosts = [null, "new-workstation"];
   state.skillshareProbes = [];
   const guiSpaces = state.spaces;
-  // Not returned by the async function: await would take the fake element, which has every method, for a promise.
   const skillsButton = () => findById(safeRender(sidebarMod), "sidebar-skills");
   const onMachine = async (machine) => {
     state.spaces = [{ id: `on-${machine}`, name: "x", active: true, machine, tabs: [] }];
@@ -629,7 +605,6 @@ async function main() {
   }
   state.spaces = guiSpaces;
 
-  // syncLayoutTendrKeys mirrors default + custom global bindings into layout:tendr without hardcoding keys
   const customKeysRaw = JSON.stringify({
     global: {
       "ctrl-1": "space.select:1",
@@ -655,7 +630,6 @@ async function main() {
   }, "mirrors custom global bindings, removes stale tendr.space.* entries, and keeps user's non-space overrides");
   assert.equal(box.sidebarApi.syncLayoutTendrKeys(synced.text).changed, false, "syncLayoutTendrKeys is idempotent");
 
-  // initSidebar syncs keys.json automatically when not checking
   state.keysJson = JSON.stringify({ global: { "alt-1": "space.select:1", "ctrl-shift-pagedown": "space.next" } });
   state.checking = false;
   sidebarMod.init({ view: "sidebar" }, cx);
@@ -672,7 +646,6 @@ async function main() {
   delete preferences[box.sidebarApi.MACHINE_ORDER_KEY];
   state.spaces = prevSpaces;
 
-  // Settings → Tendr: one of each kind of setting is saved and applied at once
   const toggleSetting = (id, section) => findById(settingsTree(section), id).handlers.on_click(null, cx);
   toggleSetting("tendr-sftpFollowTerminal");
   assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, false);
@@ -683,7 +656,6 @@ async function main() {
   assert.equal(preferences["tendr.chat.config"]?.toolDensity, "all", "an open chat hears of it through shared()");
   toggleSetting("tendr-chat-density-Compact", "chat");
   await drain();
-  // Herdr's own settings are saved in settings.json, and what else it holds stays
   preferences.layout = "tendr";
   state.settingsJson = JSON.stringify({ sounds: { enabled: true }, layouts: { tendr: { pane_gap: "4" } } });
   toggleSetting("st-opt-pane_veil-Strong", "look");
@@ -696,7 +668,6 @@ async function main() {
     sounds: { enabled: true }, appearance: "light", font_weight: 600, layouts: { tendr: { pane_gap: "4", pane_veil: "strong" } },
   });
   state.settingsJson = undefined;
-  // Every page draws, a link to a page of Herdr's opens what took its place, and search finds pages by what is on them
   for (const [asked, title] of Object.entries({
     updates: "General", machines: "Machines", look: "Interface", themes: "Themes", terminal: "Terminal", files: "Files & SFTP",
     chat: "Chat", alerts: "Notifications", keyboard: "Terminal", privacy: "General", unknown: "Interface",
@@ -716,11 +687,9 @@ async function main() {
   assert.ok(collectText(safeRender(settingsWindow)).includes("Reconnecting"));
   state.machines = machinesBefore;
   assert.deepEqual(box.pagesFor("line height").map((page) => page.id), ["terminal"]);
-  // Herdr's Look page is split over Tendr's: a setting upstream adds to it needs a place there too
   const saved = (file) => [...new Set(fs.readFileSync(path.join(root, file), "utf8").match(/"(terminal_\w+|(ui_)?font(_\w+)?)"/g))].sort();
   assert.deepEqual(saved("defaults/frame/settings/pages/look.js"), saved("plugins/settings/pages.js"), "every setting of Herdr's Look page");
 
-  // Floating Sftp overlay renders close button and clears shared state on close
   calls.length = 0;
   state.props = { view: "sftp", overlay: "sftp-win-1" };
   const sftpWin = new box.Tendr();
@@ -733,7 +702,6 @@ async function main() {
   assert.ok(calls.some((c) => c[0] === "close" && c[1] === "sftp-win-1"));
   assert.equal(preferences["tendr.sftpOverlay"], null);
 
-  // 4. SFTP pure helpers (SSH config parsing, env var expansion, breadcrumbs, path normalization)
   assert.deepEqual(Array.from(box.sftpOps.parseSshConfigHosts(state.sshConfig)), ["judy", "mac-mini"]);
   assert.deepEqual(Array.from(box.sftpOps.extractPathVars("$HOME/${WORK}/sub")), ["HOME", "WORK"]);
   assert.equal(box.sftpOps.expandPathWithEnv("$WORK/../logs", { HOME: "/home/chlo", WORK: "/data/work" }), "/data/logs");
@@ -743,7 +711,6 @@ async function main() {
     [{ label: "/", path: "/" }, { label: "home", path: "/home" }, { label: "chlo", path: "/home/chlo" }]
   );
   assert.equal(box.sftpOps.parentPath("/home/chlo/src"), "/home/chlo");
-  // 4b. Yazi size formatting, and LIST_SCRIPT size parser
   assert.equal(box.sftpOps.formatFileSize(0), "0 B");
   assert.equal(box.sftpOps.formatFileSize(512), "512 B");
   assert.equal(box.sftpOps.formatFileSize(1024), "1 K");
@@ -774,7 +741,6 @@ async function main() {
   assert.equal(box.sftpOps.lsColorForEntry({ name: "song.mp3", kind: "f" }, th), th.ansi6, "LS_COLORS: audio is cyan");
   assert.equal(box.sftpOps.lsColorForEntry({ name: "README.md", kind: "f" }, th), th.foreground, "LS_COLORS: normal files use foreground");
 
-  // 5. SFTP UI: single-host without bottom placeholder, split icon, Refresh tooltip, path hover Home+Up, var expansion, folder cd, row hover actions, preview dialog, scrollable host menu, drag/drop
   calls.length = 0;
   state.spaces = [{ id: "s1", name: "x", folder: "/home/chlo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.props = { view: "sftp" };
@@ -785,7 +751,6 @@ async function main() {
   assert.ok(findById(sftpTree1, "sftp-pane-a"), "Host A pane renders");
   assert.ok(findById(sftpTree1, "sftp-pane-b"), "Host B starts open side-by-side by default");
   assert.equal(findById(sftpTree1, "sftp-floating-bar"), null, "Floating transfer pill stays hidden when idle");
-  // The icons of the Files tab + Yazi right-side size linemode (no redundant dir/file/txt labels)
   const localNotesRow = findById(sftpTree1, "sftp-b-notes.txt");
   const localDocsRow = findById(sftpTree1, "sftp-b-docs");
   assert.equal(findById(sftpTree1, "sftp-item-b-notes.txt").kids[0].icon, "mods/files/file.svg");
@@ -793,12 +758,10 @@ async function main() {
   assert.ok(collectText(localNotesRow).includes("4.2 K"), "file row displays Yazi-style compact size");
   assert.ok(!collectText(localDocsRow).includes("dir"), "folder row drops redundant dir label");
   assert.ok(!collectText(localNotesRow).includes("txt\0"), "file row drops redundant ext tag");
-  // Selecting an item reveals the floating contextual transfer capsule
   assert.equal(findById(sftpTree1, "sftp-expand-b"), null, "no bottom placeholder in dual-pane mode");
   assert.equal(findById(sftpTree1, "sftp-toggle-b"), null, "Single pane toggle button is removed (always dual-pane)");
   assert.equal(findById(sftpTree1, "sftp-refresh").tip, "Refresh", "Refresh button has tooltip");
 
-  // Path bar: Home + Parent buttons appear on hover inside path box (Home to the left of Up)
   assert.equal(findById(sftpTree1, "sftp-home-a"), null, "home button hidden until path hover");
   assert.equal(findById(sftpTree1, "sftp-up-a"), null, "parent button hidden until path hover");
   findById(sftpTree1, "sftp-path-a").handlers.on_hover(true, cx);
@@ -807,7 +770,6 @@ async function main() {
   const upIdx = pathHoverBar.kids.findIndex((k) => k?.nodeId === "sftp-up-a");
   assert.ok(homeIdx >= 0 && upIdx > homeIdx, "Home button sits to the left of Parent button");
 
-  // Click path to edit, submit path with $VAR resolves on host, releases focus, and navigates
   calls.length = 0;
   findById(sftpMod.render(cx), "sftp-path-a").handlers.on_click(null, cx);
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "input-focus"), "clicking path bar immediately focuses input");
@@ -820,7 +782,6 @@ async function main() {
   assert.equal(sftpMod.panes.a.editingPath, false, "submit closes input");
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "focus"), "submit releases focus to panel");
 
-  // Breadcrumb: root "/" is NOT clickable; clicking "/data" jumps and populates Back history
   const rootCrumb = findById(sftpMod.render(cx), "sftp-crumb-a-0");
   assert.equal(rootCrumb.handlers.on_click, undefined, 'root "/" crumb is not clickable');
   const dataCrumb = findById(sftpMod.render(cx), "sftp-crumb-a-1");
@@ -829,7 +790,6 @@ async function main() {
   await drain();
   assert.equal(sftpMod.panes.a.root, "/data", "clicking breadcrumb jumps to that path");
 
-  // Back button appears on path hover and returns to previous path (/data/work/logs)
   findById(sftpMod.render(cx), "sftp-path-a").handlers.on_hover(true, cx);
   const backBtn = findById(sftpMod.render(cx), "sftp-back-a");
   assert.ok(backBtn, "Back button appears on path hover when history is non-empty");
@@ -837,7 +797,6 @@ async function main() {
   await drain();
   assert.equal(sftpMod.panes.a.root, "/data/work/logs", "Back returns to previous directory");
 
-  // Deep path shows "…" breadcrumb; clicking "…" expands all segments inline on the bar (scrollable)
   findById(sftpMod.render(cx), "sftp-path-a").handlers.on_click(null, cx);
   sftpMod.panes.a.pathInput.set_value("/a/b/c/d/e");
   sftpMod.panes.a.pathInput.emit("submit", cx);
@@ -850,18 +809,16 @@ async function main() {
   assert.equal(sftpMod.panes.a.crumbsExpanded, true);
   const expandedBar = sftpMod.render(cx);
   assert.equal(findById(expandedBar, "sftp-crumb-more-a"), null, "… replaced by all segments");
-  findById(expandedBar, "sftp-crumb-a-2").handlers.on_click(null, cx); // /a/b
+  findById(expandedBar, "sftp-crumb-a-2").handlers.on_click(null, cx);
   await drain();
   assert.equal(sftpMod.panes.a.root, "/a/b", "clicking expanded inline segment navigates directly");
 
-  // Clicking Home button navigates back to host's $HOME
   findById(sftpMod.render(cx), "sftp-path-a").handlers.on_hover(true, cx);
   findById(sftpMod.render(cx), "sftp-home-a").handlers.on_click(null, cx);
   await drain();
   assert.equal(sftpMod.panes.a.root, "/home/chlo", "Home shortcut jumps to host home");
 
   preferences["tendr.sftp.show-hidden"] = { a: true };
-  // macOS-style multi-select on full row: plain click, Cmd+click toggle, Shift+click range from anchor
   findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 1 }, cx);
   assert.deepEqual([...sftpMod.selection.names], ["docs"]);
   findById(sftpMod.render(cx), "sftp-a-notes.txt").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 1, modifiers: { shift: true } }, cx);
@@ -870,12 +827,10 @@ async function main() {
   assert.deepEqual([...sftpMod.selection.names], ["docs", "notes.txt"], "Cmd+click toggles individual item out");
   assert.equal(sftpMod.panes.a.root, "/home/chlo", "single/modifier clicks do not enter folder");
 
-  // Double click anywhere on row enters folder
   findById(sftpMod.render(cx), "sftp-a-docs").handlers["on_mouse_down:left"]({ position: { x: 0, y: 0 }, click_count: 2 }, cx);
   await drain();
   assert.equal(sftpMod.panes.a.root, "/home/chlo/docs", "double clicking row enters folder");
 
-  // Right-click on trailing space opens dir menu (Show/Hide dotfiles); right-click on item core opens item menu regardless of focus
   calls.length = 0;
   delete preferences["tendr.sftp.show-hidden"];
   assert.equal(findById(sftpMod.render(cx), "sftp-a-.env"), null, "dotfiles hidden initially");
@@ -888,14 +843,12 @@ async function main() {
   assert.ok(findById(sftpMod.render(cx), "sftp-a-.env"), "Show dotfiles shows them");
   assert.deepEqual(plain(preferences["tendr.sftp.show-hidden"]), { a: true }, "kept for that side only");
 
-  // Right-click on trailing space opens dir menu (Show/Hide dotfiles) at cursor; right-click on item core opens item menu at cursor regardless of focus
   calls.length = 0;
   findById(sftpMod.render(cx), "sftp-space-a-notes.txt").handlers["on_mouse_down:right"]({ position: { x: 310, y: 420 } }, cx);
   const dirMenuAtCursor = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "sftp-dir-menu");
   assert.ok(dirMenuAtCursor, "right-clicking trailing space opens sftp-dir-menu");
   assert.deepEqual({ x: dirMenuAtCursor[1].at?.x, y: dirMenuAtCursor[1].at?.y }, { x: 310, y: 420 }, "sftp-dir-menu uses explicit mouse coordinates (bypasses occluded root pointer)");
 
-  // Right-click directly on unfocused item core -> opens sftp-item-menu (Open, Rename, Download, Open in <editor>, Archive)
   calls.length = 0;
   findById(sftpMod.render(cx), "sftp-item-a-notes.txt").handlers["on_mouse_down:right"]({ position: { x: 245, y: 388 } }, cx);
   const itemOverlay = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "sftp-item-menu");
@@ -924,7 +877,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "sh" && x[1]?.[2] === "sftp-archive" && x[1][3] === "/home/chlo/docs/notes.txt"),
     "Archive moves item into ~/.Trash");
 
-  // Hovering a file shows eye (preview dialog) + download; hovering a folder shows download only (no upload)
   const fileRow = findById(sftpMod.render(cx), "sftp-a-notes.txt");
   assert.equal(findById(fileRow, "sftp-preview-a-notes.txt"), null, "eye hidden until hover");
   fileRow.handlers.on_hover(true, cx);
@@ -942,7 +894,6 @@ async function main() {
   assert.equal(findById(hoveredFolderTree, "sftp-ul-a-docs"), null, "no upload button on folder hover");
   assert.ok(findById(hoveredFolderTree, "sftp-dl-a-docs"), "download button appears on folder hover");
 
-  // Host A badge is passive; Follow focused terminal is controlled via Tendr Settings (live)
   assert.equal(box.settingsApi.getTendrPrefs().sftpFollowTerminal, true, "Host A follows terminal cwd by default");
   const hostABadge = findById(sftpMod.render(cx), "sftp-host-a");
   assert.equal(hostABadge.handlers.on_click, undefined, "Host A badge is passive (follow toggled in Tendr Settings)");
@@ -957,7 +908,6 @@ async function main() {
   await drain();
   assert.equal(sftpMod.panes.a.root, "/tmp/after-cd", "re-enabling follow in Tendr Settings snaps live to focused terminal cwd");
 
-  // Host B defaults to local, opens inline anchored Popup dropdown (never flying off-window)
   const dualTree = sftpMod.render(cx);
   assert.ok(findById(dualTree, "sftp-pane-b"), "Host B renders side-by-side by default");
   assert.equal(sftpMod.panes.b.host, null, "Host B defaults to local");
@@ -984,12 +934,10 @@ async function main() {
   findById(sftpMod.render(cx), "sftp-host-b").handlers.on_click(null, cx);
   findById(sftpMod.render(cx), "sftp-host-b").handlers.on_hover(false, cx);
 
-  // Drag mac-mini (index 2) onto judy (index 1) -> reorders saved prefs without closing
   findById(hmTree1, "sftp-pick-host-2").handlers["on_mouse_down:left"](null, cx);
   findById(hmTree1, "sftp-pick-host-1").handlers["on_mouse_up:left"](null, cx);
   assert.deepEqual(Array.from(preferences["tendr.sftp.host-prefs"].order), ["__local__", "mac-mini", "judy"]);
 
-  // Hover judy -> hide button appears; clicking hides judy
   const hmTree2 = sftpMod.render(cx);
   findById(hmTree2, "sftp-pick-host-2").handlers.on_hover(true, cx);
   const hideBtn = findById(sftpMod.render(cx), "sftp-hide-host-judy");
@@ -998,12 +946,10 @@ async function main() {
   assert.deepEqual(Array.from(preferences["tendr.sftp.host-prefs"].hidden), ["judy"]);
   assert.equal(findById(sftpMod.render(cx), "sftp-pick-host-2"), null, "hidden host disappears from list");
 
-  // Inline footer toggle "Show hidden (1)" brings judy back
   findById(sftpMod.render(cx), "sftp-toggle-hidden-hosts").handlers.on_click(null, cx);
   assert.equal(preferences["tendr.sftp.host-prefs"].showHidden, true, "Show hidden toggled on");
   assert.ok(findById(sftpMod.render(cx), "sftp-pick-host-2"), "hidden host visible again when Show hidden is on");
 
-  // Clicking mac-mini (index 1) switches Host B directly and closes dropdown
   const hmTree3 = sftpMod.render(cx);
   findById(hmTree3, "sftp-pick-host-1").handlers["on_mouse_down:left"](null, cx);
   findById(hmTree3, "sftp-pick-host-1").handlers["on_mouse_up:left"](null, cx);
@@ -1016,7 +962,6 @@ async function main() {
   reopened.init({ view: "sftp" }, cx);
   assert.deepEqual([reopened.panes.b.host, reopened.panes.b.root], ["mac-mini", "/Users/me"], "Host B opens where it was last");
 
-  // Rename is triggered via right-click item menu -> Rename
   calls.length = 0;
   state.props = { view: "sftp-item-menu", slot: "a", name: "notes.txt", dir: false, overlay: "overlay-ren" };
   findById(sftpMod.render(cx), "sftp-item-rename").handlers.on_click(null, cx);
@@ -1028,7 +973,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "sh" && x[1]?.[2] === "sftp-mv" && x[1][4] === "/tmp/after-cd/renamed.txt"),
     "submitting rename runs mv without overwrite");
 
-  // Copies: stand in for the engine (tests/sftp-transfer.test.mjs runs the real one) and check the bar.
   const copies = [];
   const engine = (job, { changed }) => new Promise((resolve, reject) => copies.push({ job, changed, resolve, reject }));
   vm.runInContext("runCopy = globalThis.testEngine; followCopy = globalThis.testEngine;", Object.assign(box, { testEngine: engine }));
@@ -1036,7 +980,6 @@ async function main() {
   const barText = () => collectText(findById(sftpMod.render(cx), "sftp-copy-status")).join(" | ");
   const press = (id) => findById(sftpMod.render(cx), id).handlers.on_click({}, cx);
 
-  // Choosing and dragging, as in Finder. Rows are 28 high.
   {
     const names = plain(sftpMod.panes.a.entries.map((x) => x.name));
     const chosen = () => [...sftpMod.selection.names];
@@ -1051,7 +994,7 @@ async function main() {
     const [first, second] = names;
     assert.ok(second, "the list has two files to choose from");
 
-    const below = 28 * names.length; // the end of the list; the frame around it starts at 0, 0
+    const below = 28 * names.length;
     down(null, { y: below + 100 });
     moveTo(60, below + 50);
     assert.deepEqual(chosen(), [], "a box that has not reached the list chooses nothing");
@@ -1116,7 +1059,6 @@ async function main() {
     await settle();
     assert.equal(sftpMod.panes.a.root, "/tmp/after-cd", "right goes back in");
 
-    // Dragging into Host B copies.
     calls.length = 0;
     findById(sftpMod.render(cx), "sftp-item-a-notes.txt").handlers["on_mouse_down:left"](null, cx);
     down("notes.txt");
@@ -1152,7 +1094,6 @@ async function main() {
   await settle();
   assert.equal(copies.length, 1, "no second copy while one runs");
 
-  // Files with other contents: nothing is overwritten without an answer.
   Object.assign(job, { work: null, differ: 2 });
   resolve("asking");
   await settle();
@@ -1162,7 +1103,6 @@ async function main() {
   await settle();
   assert.equal(copies[1].job.existing, "keep");
 
-  // A failure stays visible, and Continue runs the same copy again.
   copies[1].reject(new Error("connection lost"));
   await settle();
   assert.match(barText(), /^Copy stopped \| connection lost$/);
@@ -1177,7 +1117,6 @@ async function main() {
   await settle();
   assert.equal(findById(sftpMod.render(cx), "sftp-copy-status"), null, "the bar goes away after cancelling");
 
-  // Copy across in the menu does what a drag does.
   preferences["tendr.sftp.item-action"] = { slot: "b", name: "a.txt", names: ["a.txt", "b.txt"], action: "copy", seq: Date.now() };
   safeRender(sftpMod);
   await cx.sleep(0);
@@ -1188,7 +1127,6 @@ async function main() {
   across.resolve("done");
   await settle();
 
-  // Files dropped from the system: one copy per folder they come from, one after the other.
   findById(sftpMod.render(cx), "sftp-drop-a").handlers.on_drop({ paths: ["/tmp/one.txt", "/tmp/two.txt", "/srv/three.txt"] }, cx);
   await settle();
   assert.equal(copies.length, 4);
@@ -1201,7 +1139,6 @@ async function main() {
   await settle();
   assert.equal(sftpMod.copy, null);
 
-  // A panel opened while a copy runs picks it up.
   preferences["tendr.sftpCopy"] = { src: { host: null, dir: "/a" }, dst: { host: "judy", dir: "/b" }, names: ["big"], work: { dir: "/tmp/job2" } };
   const secondPanel = new box.Tendr();
   secondPanel.init({ view: "sftp" }, cx);
@@ -1212,7 +1149,6 @@ async function main() {
   await settle();
   assert.equal(preferences["tendr.sftpCopy"], null);
 
-  // Reloading SFTP with a stale persisted item-action in shared() must NOT replay it
   calls.length = 0;
   preferences["tendr.sftp.item-action"] = { slot: "a", name: "old-archived-file", dir: false, action: "archive", seq: Date.now() };
   const reloadedSftp = new box.Tendr();
@@ -1222,7 +1158,6 @@ async function main() {
   assert.equal(calls.some((x) => Array.isArray(x) && x[0] === "sh" && x[1]?.[2] === "sftp-archive"), false,
     "reloading SFTP must not replay stale persisted archive action");
 
-  // Preview editor: editable by default, Cmd+S saves to local/remote, Zed & VS Code buttons open externally
   calls.length = 0;
   state.props = { view: "preview", host: null, path: "/home/user/notes.txt", name: "notes.txt", overlay: "ov-prev" };
   const localPreview = new box.Tendr();
@@ -1242,7 +1177,6 @@ async function main() {
     "Cmd+S writes local file with optimistic expected text");
   assert.equal(localPreview.preview.body.dirty, false, "saving clears dirty state");
 
-  // Remote preview: Cmd+S sends old and new text over ssh and removes its temp files; Zed/VS Code open SSH target
   calls.length = 0;
   state.props = { view: "preview", host: "judy", path: "/srv/app.js", name: "app.js", overlay: "ov-prev-r" };
   const remotePreview = new box.Tendr();
@@ -1258,7 +1192,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "rm" && x[1][0] === "-rf"),
     "remote save removes its temp files");
   assert.equal(remotePreview.preview.body.dirty, false, "remote save clears dirty state");
-  // Preview Open in aligns with shell launcher and has no menu of its own
   preferences["tendr.launcher.last-action"] = "vscode";
   const editorBtn = findById(remotePreview.render(cx), "preview-open-editor");
   assert.equal(editorBtn.kids[0].icon, "mods/tendr/icons/vscode.svg", "preview editor aligns with shell launcher (VS Code)");
@@ -1276,7 +1209,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "zed" && x[1][0] === "ssh://judy/srv/app.js"),
     "left-clicking switched editor button opens remote file in Zed");
 
-  // 5b. Files tab: right-clicking a file or folder opens the shared launcher-menu and launches directly
   state.spaces = [{ id: "s1", name: "x", folder: "/home/user/project", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "t1", terminal: "term-1", cwd: "/home/user/project", focused: true }];
   state.focused = { space: "s1", pane: "p1", cwd: "/home/user/project", terminal: "term-1" };
@@ -1333,7 +1265,6 @@ async function main() {
   assert.ok(calls.some((x) => Array.isArray(x) && x[0] === "xdg-open" && x[1][0] === "/home/user/project/src"),
     "clicking Open in File Manager on a local folder opens that folder");
 
-  // Previewers: one entry in PREVIEWERS serves the Files panel and the dialog; text takes the rest
   {
     const made = [];
     let finish = null;
@@ -1389,7 +1320,6 @@ async function main() {
     assert.equal(findById(at("viewer", viewer), "fake-body"), null, "and does not show up later");
     assert.equal(editors.at(-1).opts.readonly, true, "text falls through to the text previewer, read-only in Files");
 
-    // Changes: Herdr's class reads git; the list is in the sidebar and the diff on the right
     state.git = {
       "rev-parse": "/home/user/project\n",
       status: " M src/a.js\0?? new.txt\0",
@@ -1408,7 +1338,7 @@ async function main() {
     assert.deepEqual(plain(viewer.diff.rows.map((row) => row.kind + row.text)), ["@@@ -1,2 +1,3 @@", " one", "-two", "+2", "+3"]);
     const { changes } = filesMod;
     changes.message = "fix";
-    for (let i = 0; i < 4; i++) { // reads git again when that is due, and nothing is committed meanwhile
+    for (let i = 0; i < 4; i++) {
       at("sidebar", filesMod);
       await drain();
     }
@@ -1438,7 +1368,6 @@ async function main() {
     assert.equal(made[2].released, 1, "closing the dialog releases the preview");
     box.PREVIEWERS.shift();
 
-    // Pictures: put in Herdr's folder while they show, gone afterwards
     const picture = async (host, name) => {
       calls.length = 0;
       state.props = { view: "preview", host, path: `/srv/${name}`, name, overlay: "ov-pic" };
@@ -1484,7 +1413,6 @@ async function main() {
     assert.ok(collectText(pointer.render(cx)).includes("This file cannot be shown as a picture"), "a file that only has the name of a picture says so");
     assert.equal(imageIn(pointer.render(cx)), undefined);
 
-    // Structures: open as text, one button switches to 3D
     const scenes = [];
     box.Scene3DState = () => {
       const s = { set: (shown) => { s.shown = shown; }, look: (id) => { s.name = id; }, view: () => s.name ?? null, release: () => { s.released = true; } };
@@ -1509,7 +1437,6 @@ async function main() {
     const count = () => { atoms.render(cx); const { balls, rods } = scenes[0].shown; return [balls.at.length / 3, rods.color.length]; };
     assert.deepEqual(count(), [3, 0], "three atoms, as in OVITO without bonds");
 
-    // The style is on the right-click menu of the 3D button, and nowhere else
     calls.length = 0;
     on(atoms, "preview-switch", "on_mouse_down:right", { position: { x: 10, y: 10 } });
     const kept = state.props;
@@ -1530,7 +1457,6 @@ async function main() {
     await drain();
     assert.deepEqual(count(), [3, 4], "but right after");
 
-    // A trajectory
     on(atoms, "structure-next");
     await drain();
     assert.deepEqual([shows(atoms, "2 / 9"), sliders[0].at, count()], [true, 2, [3, 4]]);
@@ -1541,10 +1467,9 @@ async function main() {
     on(atoms, "structure-view");
     on(atoms, "structure-view-top");
     assert.deepEqual([scenes[0].name, shows(atoms, "Top"), shows(atoms, "Reset")], ["top", true, false]);
-    scenes[0].name = null; // turned
+    scenes[0].name = null;
     assert.ok(shows(atoms, "Ortho"));
 
-    // Out of 3D again
     calls.length = 0;
     on(atoms, "preview-open-editor");
     await drain();
@@ -1559,7 +1484,6 @@ async function main() {
     await flip(atoms);
     assert.equal(label(atoms), "Text", "unsaved text is not thrown away");
 
-    // What is no structure stays text; an SVG has the same button
     state.text = "not a structure\n";
     const broken = await picture("judy", "POSCAR");
     await flip(broken);
@@ -1583,7 +1507,6 @@ async function main() {
     state.platform = "linux";
   }
 
-  // Remote files panel right-click uses Remote SSH for VS Code/Zed and warns on File Manager
   state.spaces = [{ id: "s2", name: "x", folder: "/srv/app", machine: "gpu-server", active: true, tabs: [{ id: "t2", name: "tb2", active: true }] }];
   state.panes = [{ pane: "p2", tab: "t2", terminal: "gpu-server/t2", cwd: "/srv/app", focused: true }];
   state.focused = { space: "s2", pane: "p2", cwd: "/srv/app", terminal: "gpu-server/t2" };
@@ -1611,8 +1534,6 @@ async function main() {
     "remote file Open in File Manager warns user");
   await filesMod.close();
 
-  // Architectural invariant: all pointer popups across plugins/ MUST go through lib/popup.js
-  // (never raw `openOverlay({ kind: "popup", at: "pointer" })`, which breaks inside occluded floating windows).
   function walkJsFiles(dir, out = []) {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, ent.name);
@@ -1621,7 +1542,6 @@ async function main() {
     }
     return out;
   }
-  // Imports point down only: panels -> preview -> lib (docs/tendr/architecture.md)
   for (const [dir, above] of [["lib", /from "\.\.\//], ["preview", /from "\.\.\/(?!lib\/|vendor\/)/]]) {
     for (const file of walkJsFiles(path.join(modDir, dir))) {
       assert.doesNotMatch(fs.readFileSync(file, "utf8"), above, `${path.relative(root, file)} imports from a layer above it`);
@@ -1637,7 +1557,6 @@ async function main() {
       `${path.relative(root, jsFile)} must not hardcode at:"pointer"; forward the mouse event to openPointerPopup()`);
   }
 
-  // 6. Chat View demo: hc mux + remote SSH bridge, reducer, tool grouping, clean UI
   const chatApi = box.chatApi;
   assert.equal(chatApi.tint("#ffffff18", "66"), "#ffffff66", "the new share takes the place of the old");
   assert.equal(chatApi.stripMachinePrefix("judy/t7", "judy"), "t7");
@@ -1671,7 +1590,6 @@ async function main() {
     "matches remote Herdr terminal judy/t7 against bare remote pane id t7");
   assert.equal(chatApi.resolveWorkspaceAgent(flatAgents, { cwd: "/other", app: "antigravity" }).sessionId, "sess-2");
 
-  // Regression #1: single-pane tab propagates tab sessionId to pane; inbox upgrades pending pane; pending pane never masks ready session
   const tabSessionTree = {
     groups: [{
       name: "scratch",
@@ -1700,7 +1618,6 @@ async function main() {
   const mergedCodex = chatApi.mergeAgentSessions(pendingWs, inboxReadySamePane);
   assert.equal(mergedCodex.length, 1, "inbox session with matching paneId upgrades hook-pending workspace entry in place");
   assert.equal(chatApi.resolveWorkspaceAgent(mergedCodex, { machine: "judy", terminal: "judy/t4x", cwd: "/scratch", app: "codex" }).sessionId, "019d-inbox-codex");
-  // An older inbox session sharing ONLY cwd (no matching paneId) must NEVER hijack a fresh pending pane
   const inboxOtherPane = chatApi.flattenInboxAgents({
     items: [{ source: "codex", sessionId: "019d-older-session", cwd: "/scratch", title: "Older work" }],
   });
@@ -1712,7 +1629,6 @@ async function main() {
     "focused fresh pane keeps its own pending entry rather than hijacking older same-cwd session",
   );
 
-  // Codex fallback discovery when codex app-server runs outside hc (no HC_TERMINAL_ID in hook)
   assert.equal(chatApi.extractCodexPaneThreadTitle("Respond to greeting | scratch", "/home/chlo/Documents/scratch"), "Respond to greeting");
   assert.equal(chatApi.extractCodexPaneThreadTitle("scratch", "/home/chlo/Documents/scratch"), "");
   const parsedIdx = chatApi.parseCodexSessionIndex([
@@ -1746,7 +1662,6 @@ async function main() {
     "never attaches a stale yesterday rollout to a fresh untouched Codex pane",
   );
 
-  // Transcript v2 frame reducer (snapshot + patch + older + local echo reconcile)
   let ts = chatApi.createEmptyTranscriptState();
   ts = chatApi.applyTranscriptFrame(ts, {
     type: "snapshot", rev: 1, status: "live", hasMore: true, modelName: "opus",
@@ -1767,7 +1682,6 @@ async function main() {
   const echo = chatApi.createLocalEcho("hi");
   assert.equal(chatApi.reconcileLocalEchoes([echo], ts.messages).length, 0, "matching user-text drops local echo");
 
-  // Tool grouping + mini diff extraction
   const rawTools = [
     { id: "r1", kind: "tool-call", tool: { name: "Read", state: "done", input: { file_path: "a.js" } } },
     { id: "r2", kind: "tool-call", tool: { name: "Edit", state: "done", input: { file_path: "a.js", old_string: "a", new_string: "b" } } },
@@ -1779,18 +1693,15 @@ async function main() {
   assert.equal(chatApi.groupChatItems(rawTools, "zen").length, 1, "zen keeps failed/running tool calls");
   assert.deepEqual(JSON.parse(JSON.stringify(chatApi.extractToolDiff(rawTools[1]))), [{ kind: "del", text: "a" }, { kind: "add", text: "b" }]);
 
-  // Headless Chat View: offline -> Demo mode -> Moshi UX parity checks
   assert.deepEqual(JSON.parse(JSON.stringify(chatApi.detectComposerTrigger("/comp"))), { kind: "commands", prefix: "/", query: "comp", start: 0 });
   assert.deepEqual(JSON.parse(JSON.stringify(chatApi.detectComposerTrigger("edit @tendr"))), { kind: "files", prefix: "@", query: "tendr", start: 5 });
 
-  // Tab bar has NO Term|Chat switch; Chat button lives in pane header ONLY when agent + moshi-hook session detected
   state.props = { view: "tabs" };
   const tabBarForChat = new box.Tendr();
   tabBarForChat.init(state.props, cx);
   const tabTree = safeRender(tabBarForChat);
   assert.equal(findById(tabTree, "surface-toggle"), null, "Term|Chat switch must not be in tab bar");
 
-  // Pane header hides Chat button when no moshi-hook detection or non-agent pane
   state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.panes = [{
     pane: "p1", terminal: "judy/t7", tab: "t1", title: "claude", cwd: "/repo", branch: "main",
@@ -1803,7 +1714,6 @@ async function main() {
   paneNoDetect.init(state.props, cx);
   assert.equal(findById(safeRender(paneNoDetect), "ph-chat-p1"), null, "hides Chat button when moshi-hook has not detected session");
 
-  // Fresh Codex pane (detected by moshi-hook, no sessionId yet until first prompt) STILL shows Chat button
   preferences[chatApi.CHAT_DETECTED_KEY] = { host: "judy", status: "connected", sessions: pendingWs };
   state.panes = [{ pane: "p1", tab: "tb1", terminal: "judy/t4x", cwd: "/scratch", app: "codex", program: { name: "Codex", key: "codex", agent: true } }];
   const paneFreshCodex = new box.Tendr();
@@ -1818,7 +1728,6 @@ async function main() {
   phChatBtn.handlers.on_click(null, cx);
   assert.equal(mainSurface.active, "chat-surface", "clicking pane Chat button flips main-surface to chat-surface");
 
-  // Switching space from ileqm -> judy during renderChat MUST NOT throw cx.notify() in render!
   state.spaces = [{ id: "s0", name: "x", folder: "/a", machine: "ileqm", active: true, tabs: [{ id: "t0", name: "tb1", active: true }] }];
   state.props = { view: "chat" };
   const chatView = new box.Tendr();
@@ -1827,7 +1736,7 @@ async function main() {
   safeRender(chatView);
   assert.equal(chatView.chat.connectedHost, "ileqm");
   state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: "judy", active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
-  const offlineTree = safeRender(chatView); // strict guard: throws if cx.notify() called during render!
+  const offlineTree = safeRender(chatView);
   assert.equal(chatView.chat.connectedHost, "judy", "switching active space immediately retargets host from ileqm to judy without render crash");
 
   const demoBtn = findById(offlineTree, "chat-empty-demo");
@@ -1847,7 +1756,6 @@ async function main() {
   assert.ok(findById(demoTree, "diff-demo-t2-0"), "newest diff card is auto-expanded by default");
   assert.ok(findById(demoTree, "chat-approval-bar"), "sample approval bar renders above composer");
 
-  // Regression #2: Bash tool expanded body stays vertical v_flex (command row + output block stacked vertically)
   findById(demoTree, "hdr-demo-t3").handlers.on_click(null, cx);
   const bashOpenTree = safeRender(chatView);
   const bashBody = findById(bashOpenTree, "tool-body-demo-t3");
@@ -1856,14 +1764,12 @@ async function main() {
   assert.ok(findById(bashBody, "tool-cmd-demo-t3"), "Bash command row is a child of v_flex body");
   assert.ok(findById(bashBody, "tool-out-demo-t3"), "Bash output block is a separate vertical child of v_flex body");
 
-  // Regression #2b: actionError inside action dock stays inside v_flex alongside approval bar
   chatView.chat.actionError = "simulated error";
   const errDockTree = safeRender(chatView);
   assert.ok(findById(errDockTree, "chat-action-error"), "actionError banner renders inside dock");
   assert.ok(findById(errDockTree, "chat-approval-bar"), "actionError does not replace v_flex dock or hide approval bar");
   chatView.chat.actionError = null;
 
-  // Regression #3: Hovering right-edge minimap tick shows floating preview card (title + assistant snippet)
   const firstTick = findById(demoTree, "minimap-tick-demo-u1");
   assert.ok(firstTick, "renders tick for first user turn");
   firstTick.handlers.on_hover(true, cx);
@@ -1874,7 +1780,6 @@ async function main() {
   firstTick.handlers.on_hover(false, cx);
   assert.equal(findById(safeRender(chatView), "chat-nav-preview"), null, "leaving tick hides floating preview card");
 
-  // Clicking ⋯ and Agents opens native pointer popups (zero layout shift)
   calls.length = 0;
   findById(demoTree, "chat-more-btn").handlers.on_click(null, cx);
   assert.ok(calls.some((c) => c[0] === "overlay" && c[1].kind === "popup" && c[1].at === "pointer" && c[1].props?.view === "chat-menu"),
@@ -1892,7 +1797,6 @@ async function main() {
   assert.equal(chatApi.normalizeChatConfig({ toolDensity: "zen", expandThinking: true }).toolDensity, "zen");
   assert.equal(chatApi.normalizeChatConfig({ toolDensity: "invalid" }).toolDensity, "compact");
 
-  // Render chat-menu popup (config-driven: no tool-density toggles, crisp tendr rows) and toggle Find
   state.props = { view: "chat-menu", overlay: "ov-cm", sessionId: "demo-session-8f42a1", demoMode: true, findOpen: false };
   const cmTree = safeRender(new box.Tendr());
   assert.equal(findById(cmTree, "cm-density-compact"), null, "tool density lives in config file, not popup menu");
@@ -1901,14 +1805,12 @@ async function main() {
   state.props = { view: "chat" };
   assert.ok(findById(safeRender(chatView), "chat-find-bar"), "selecting Find in chat-menu popup opens find bar");
 
-  // Refined header & composer: context gauge in top header (theme-colored), paperclip + T3-style harness+model+thinking bars+circular send in composer
   assert.ok(findById(findById(demoTree, "chat-header"), "chat-ctx-gauge"), "remaining context bar lives in top chat-header");
   assert.equal(findById(findById(demoTree, "chat-composer-card"), "chat-ctx-gauge"), null, "context bar is not duplicated inside composer");
   assert.ok(findById(demoTree, "chat-attach-btn"), "composer includes paperclip file upload button");
   assert.ok(findById(demoTree, "chat-model-badge"), "composer renders T3-style harness + model + thinking badge");
   assert.ok(findById(demoTree, "chat-thinking-bars"), "composer renders 4-bar thinking level indicator");
 
-  // Pi & Codex config parsers populate full model catalogs with thinking levels
   const piParsed = chatApi.parsePiModelsConfig(
     JSON.stringify({
       providers: {
@@ -1929,7 +1831,6 @@ async function main() {
   assert.equal(codexParsed[0].id, "gpt-6.1-terra");
   assert.equal(codexParsed[0].options[0].choices.length, 2);
 
-  // SVG icon footers on both agent replies and user prompts (Copy, Reply on agent; Copy, Link on user; Cite lives in right-click menu only)
   assert.ok(findById(demoTree, "copy-a-demo-a2") && findById(demoTree, "reply-a-demo-a2"),
     "agent reply footer has Copy and Reply SVG icon buttons");
   assert.equal(findById(demoTree, "cite-a-demo-a2"), null,
@@ -1940,7 +1841,6 @@ async function main() {
   assert.ok(chatView.chat.composer.value().startsWith("> "), "clicking Reply inserts quoted excerpt into composer");
   chatView.chat.composer.set_value("");
 
-  // Minimap tick click jumps viewport to clicked turn; hovering a turn updates activeTurnId
   findById(demoTree, "minimap-tick-demo-u2").handlers.on_click(null, cx);
   const jumpedTree = safeRender(chatView);
   assert.equal(chatView.chat.jumpStartTurnId, "demo-u2", "clicking second tick anchors viewport at second turn");
@@ -1957,7 +1857,6 @@ async function main() {
   feedWrap.handlers.on_size_change({ width: 800, height: 500 }, cx);
   assert.deepEqual([...chatView.chat.visibleTurnIds], ["demo-u1", "demo-u2"], "viewport reports both visible turns simultaneously");
 
-  // Thinking-only /v2/transcripts message (`isThinking: true`, `text` only) renders as collapsible Thinking block, NOT plain reply
   chatView.chat.demo.transcript.messages.push({ id: "demo-th-only", kind: "agent-text", isThinking: true, text: "**Inspecting scheduler settings**", createdAt: Date.now() });
   const thTree = safeRender(chatView);
   assert.ok(findById(thTree, "btn-think:demo-th-only"), "thinking-only agent-text renders as collapsible Thinking block");
@@ -1965,7 +1864,6 @@ async function main() {
   assert.equal(findById(thTree, "msg-actions-demo-th-only"), null, "thinking-only agent-text does NOT render Copy/Reply footer");
   chatView.chat.demo.transcript.messages.pop();
 
-  // Clicking model/thinking badge opens two-column T3-style Model + Thinking Level picker popup
   calls.length = 0;
   findById(demoTree, "chat-model-badge").handlers.on_click(null, cx);
   const modelOvCall = calls.find((c) => c[0] === "overlay" && c[1].props?.view === "chat-model-menu");
@@ -1981,7 +1879,6 @@ async function main() {
   safeRender(chatView);
   assert.equal(chatView.chat.demo.sessionOptions.current.effort, "max", "picking effort updates thinking level live");
 
-  // Right-click on a message bubble opens tendr-style message context menu popup
   calls.length = 0;
   findById(demoTree, "msg-bubble-demo-u1").handlers["on_mouse_down:right"](null, cx);
   assert.ok(calls.some((c) => c[0] === "overlay" && c[1].kind === "popup" && c[1].at === "pointer" && c[1].props?.view === "chat-msg-menu"),
@@ -1992,7 +1889,6 @@ async function main() {
     "message context menu renders Copy, Cite, Rewind, and Find rows");
   state.props = { view: "chat" };
 
-  // Expand approval detail, type "/" for suggestions, Rewind, Approve, Send
   findById(demoTree, "chat-approval-summary").handlers.on_click(null, cx);
   assert.ok(findById(safeRender(chatView), "chat-approval-detail"), "clicking approval bar expands full command detail");
   chatView.chat.composer.set_value("/");
@@ -2008,7 +1904,6 @@ async function main() {
     "sending in sample mode appends user message");
   await chatView.close();
 
-  // Live Chat View with mocked backend: events -> v2 transcript -> sendPrompt + answerApproval
   const mockCalls = [];
   let emitEvents = null;
   let emitTranscript = null;
@@ -2029,7 +1924,6 @@ async function main() {
     answerQuestion: async (req) => { mockCalls.push(["answerQuestion", req]); return { ok: true }; },
     answerPlan: async (req) => { mockCalls.push(["answerPlan", req]); return { ok: true }; },
   };
-  // Remote space guard + Live Chat View with mocked backend
   state.spaces = [{ id: "s1", name: "x", folder: "/repo", machine: null, active: true, tabs: [{ id: "t1", name: "tb1", active: true }] }];
   state.focused = { space: "s1", pane: "p1", terminal: "t7", cwd: "/repo" };
   const liveChat = new box.Tendr();
@@ -2061,8 +1955,6 @@ async function main() {
   assert.ok(mockCalls.some((c) => c[0] === "sendPrompt" && c[1].sessionId === "sess-1" && c[1].text === "hello live"));
   await chatApi.closeChat(liveChat);
 
-  // Fresh Codex pane without sessionId: renders live chat UI + composer, sends pane-addressed prompt,
-  // preserves local echo across upgrade to real sessionId, then attaches /v2/transcripts
   mockCalls.length = 0;
   state.spaces = [{ id: "s1", name: "x", folder: "/scratch", machine: null, active: true, tabs: [{ id: "tb1", name: "1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "tb1", terminal: "t4x", cwd: "/scratch", app: "codex", program: { name: "Codex", key: "codex", agent: true } }];
@@ -2110,8 +2002,6 @@ async function main() {
     "automatically subscribes /v2/transcripts once sessionId lands");
   await chatApi.closeChat(freshCodexChat);
 
-  // Unbound Codex pane (codex app-server outside hc): fallback resolver discovers sessionId,
-  // streams /v2/transcripts live, AND keeps sending follow-up prompts by paneId!
   mockCalls.length = 0;
   const fallbackBackend = {
     ...mockBackend,
@@ -2155,8 +2045,6 @@ async function main() {
   );
   await chatApi.closeChat(unboundCodexChat);
 
-  // Live UX regressions: Thinking Level ascending sort, MCP/codemode tool result unwrapping,
-  // and safe host-prefixed Term switching without pane.focus errors
   const sortedEfforts = chatApi.sortEffortChoices([
     { value: "high", label: "High" },
     { value: "low", label: "Low" },
@@ -2183,8 +2071,6 @@ async function main() {
     "unwraps object content-block arrays",
   );
 
-  // Clicking Term on a remote host ("judy/t4x") focuses the real Herdr pane id ("judy/p5f")
-  // rather than failing with unprefixed "t4x", and Demo mode never fires pane.focus with fake "t1".
   calls.length = 0;
   state.spaces = [{ id: "judy/sp1", folder: "/scratch", machine: "judy", active: true, tabs: [{ id: "judy/tb1", name: "1", active: true }] }];
   state.panes = [{ pane: "judy/p5f", tab: "judy/tb1", terminal: "judy/t4x", cwd: "/scratch", app: "pi", program: { name: "Pi", key: "pi", agent: true } }];
@@ -2218,8 +2104,6 @@ async function main() {
   );
   await chatApi.closeChat(termSwitchChat);
 
-  // Regression suite for all 9 macOS UX fixes:
-  // (1) Thinking switch sends Escape before /thinking so stuck Pi selector never eats input
   mockCalls.length = 0;
   state.spaces = [{ id: "judy/sp1", folder: "/scratch", machine: "judy", active: true, tabs: [{ id: "judy/tb1", name: "1", active: true }] }];
   state.panes = [{ pane: "judy/p5f", tab: "judy/tb1", terminal: "judy/t4x", cwd: "/scratch", app: "pi", program: { name: "Pi", key: "pi", agent: true } }];
@@ -2247,7 +2131,6 @@ async function main() {
   assert.ok(confirmIdx > promptIdx, "sends follow-up Enter for Pi slash command with args so argument autocomplete never traps it");
   assert.equal(escChat.chat.sessionOptions.current.effort, "high", "optimistically updates thinking level in composer");
 
-  // (2) & (3) File drop attaches local files immediately with no spinner
   state.spaces = [{ id: "s1", name: "x", folder: "/Downloads", machine: null, active: true, tabs: [{ id: "tb1", name: "1", active: true }] }];
   state.panes = [{ pane: "p1", tab: "tb1", terminal: "t1z", cwd: "/Downloads", app: "pi", program: { name: "Pi", key: "pi", agent: true } }];
   state.focused = { space: "s1", pane: "p1", terminal: "t1z", cwd: "/Downloads" };
@@ -2262,7 +2145,6 @@ async function main() {
   assert.equal(escChat.chat.attaching, false, "local attach never leaves spinner running");
   assert.ok(escChat.chat.attachments.some((a) => a.path === "/Users/supercgor/Desktop/spec.pdf"), "dropped file appears as attachment");
 
-  // (4) Brand-new Pi pane in /Downloads must NEVER hijack an older finished Pi session sharing the same cwd
   const freshPiChat = new box.Tendr();
   freshPiChat.view = "chat";
   chatApi.initChat(freshPiChat, cx, { backend: mockBackend });
@@ -2282,7 +2164,6 @@ async function main() {
   assert.ok(findById(freshPiTree, "chat-empty-live"), "brand-new Pi pane opens a clean new conversation");
   assert.notEqual(freshPiChat.chat.subscribedKey, "local::pi:old-disabled-1315::", "must never hijack old inbox session by cwd");
 
-  // (5) Submitting /quit switches back to Term surface automatically
   calls.length = 0;
   mainSurface.active = "chat-surface";
   freshPiChat.chat.composer.set_value("/quit");
@@ -2292,7 +2173,6 @@ async function main() {
   await chatApi.closeChat(freshPiChat);
   await chatApi.closeChat(escChat);
 
-  // (6) Empty state hides 127.0.0.1/mux=hc plumbing and shows honest error log only on error
   state.panes = [{ pane: "p-shell", tab: "tb1", terminal: "t99", cwd: "/Downloads", app: "zsh", program: { name: "zsh", key: "zsh", agent: false } }];
   state.focused = { space: "s1", pane: "p-shell", terminal: "t99", cwd: "/Downloads" };
   const emptyChat = new box.Tendr();
@@ -2312,7 +2192,6 @@ async function main() {
   assert.ok(collectText(findById(errEmptyTree, "chat-empty-error")).join(" ").includes("ECONNREFUSED"));
   await chatApi.closeChat(emptyChat);
 
-  // (7) Minimap: hover-only wave-packet width + 3-tier monochrome color hierarchy + honest footer viewport coloring
   const mmTheme = { foreground: "#ffffff", muted: "#888888", border: "#444444", accent: "#0088ff" };
   const sActive = chatApi.computeMinimapTickStyle(mmTheme, { inView: true, isHovered: false, loaded: true });
   const sHover = chatApi.computeMinimapTickStyle(mmTheme, { inView: false, isHovered: true, loaded: true });
@@ -2349,7 +2228,6 @@ async function main() {
   );
   assert.deepEqual([...visMidLong], ["t1"], "when reading the middle of a tall reply with no prompts on screen, falls back to the turn filling the viewport");
 
-  // (8) & (9) Brain SVG + Thought past tense (NO right triangle) + selectable tool body isolated from collapse toggle
   const demoCheck = new box.Tendr();
   demoCheck.view = "chat";
   chatApi.initChat(demoCheck, cx, { backend: mockBackend });
@@ -2375,7 +2253,6 @@ async function main() {
   assert.ok(findById(dc2, "tv-diff-demo-t2-0"), "diff lines use selectable TextView.html");
   await chatApi.closeChat(demoCheck);
 
-  // 7. Owned SVG assets have explicit dimensions and currentColor
   for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "spaces", "home", "pencil", "trash"]) {
     const file = path.join(modDir, "icons", `${name}.svg`);
     const svg = fs.readFileSync(file, "utf8");
@@ -2386,6 +2263,5 @@ async function main() {
   console.log("PASS: unified tendr mod (layout routing, pane header + launcher, tabs + Sftp panel, SFTP ops/UI/drag-drop, SVGs).");
 }
 
-// Node exits with 0 when an await never returns, so only reaching the end counts as a pass.
 process.exitCode = 1;
 main().then(() => { process.exitCode = 0; }, (err) => { console.error(err); });

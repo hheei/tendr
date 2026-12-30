@@ -24,7 +24,7 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | --- | --- |
 | `src/brand.rs` | name, app id, command (`tendr`), settings folder (`~/.config/tendr`) |
 | `src/main.rs`, `mods.rs`, `macos.rs`, `setup.rs`, `window.rs`, `core_bin/cli_link.rs` | use them |
-| `assets/tendr/`, `defaults/frame/welcome/herdr.png` | the icon; `scripts/tendr-icons <1024px.png>` redraws every size |
+| `assets/tendr/`, `defaults/frame/welcome/herdr.png`, `defaults/icons/claude.svg` | the icon (`scripts/tendr-icons <1024px.png>` redraws every size) and the unified Claude starburst mark |
 | `defaults/frame/welcome`, `palette` | the few strings that name the app or its folder |
 | `build.rs`, `src/mods/render_tests.rs` | Settings: Herdr's window stays as it is, but for `colors()` in `defaults/frame/settings/main.js`, and is packed as `herdr.js`; `plugins/settings/` extends it (see `window.js`). Herdr's tests of it run on Herdr's own. Herdr's Changes and Spaces are copied into the Tendr mod as `herdr-*.js`, which `plugins/changes.js` and `spaces.js` extend |
 | `src/brand.rs`, `settings.rs`, `window.rs`, `window/titlebar.rs` | glass: a root `background` such as `canvas@60` tints the system material behind the window (macOS); the shadow `"rim"` draws a pane's edge inside it (layout nodes clip) |

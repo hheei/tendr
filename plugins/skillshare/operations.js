@@ -1,6 +1,3 @@
-// What each request the panel performs does on a machine: the skillshare commands in order, how
-// their output reads, and what to tell the person. No Herdr imports and no view state: main.js
-// takes the lock, shows progress and the result, and the tests pass a fake machine.
 import {
   hookArgs, toggleArgs, failure, parseJSON, lastLine, flag, CONFLICTS, ABORT, RESOLVE, PREVIEW, METADATA_STAGES, METADATA_WRITE,
   mergeMetadata, parseStages, parsePreview, diffSides,
@@ -14,13 +11,6 @@ const warn = (text) => ({ kind: "warn", text });
 const error = (text) => ({ kind: "error", text });
 const outcome = (r, ok, what) => (r.code === 0 ? done(ok) : error(failure(r, what)));
 
-// operate(req, io) performs one request on machine req.on.
-//   io.job(args, { on, cwd }): skillshare run detached; io.run(args, { on, cwd }): a short read;
-//   io.sh(script, args, on): a script of ours; io.step(text): what it is doing now.
-// Resolves to { kind, text } for the notice (kind null: none), and when they apply:
-//   conflict: the stopped pull to ask about ({ on, repo, files, previews, push }), or null when
-//     no stopped pull is left;
-//   overlay: { title, text } to show; machines: true when the Machines tab should reload.
 export async function operate(req, io) {
   const op = OPS[req.op];
   return op ? op(req, io, req.on ?? null) : { kind: null };
@@ -54,7 +44,6 @@ const OPS = {
     const name = req.title || String(req.path ?? "").split("/").filter(Boolean).pop() || "project";
     const targets = req.targets?.length ? req.targets : ["agents"];
     step(`Adding ${name}…`);
-    // Adopt into Skillshare management without dumping every Library skill into the project.
     const r = await exec(["project", "add", req.path, "--target", targets.join(","), "--skills-exclude", "*", "--machine-local", "--json", "-g"], { on: req.on ?? null });
     const parsed = parseJSON(r.stdout);
     const projectName = parsed?.project?.name ?? name;
@@ -154,6 +143,11 @@ const OPS = {
       const r = await exec(args, { on: req.on ?? null });
       if (r.code !== 0) return error(failure(r, `skillshare project edit ${pe.projectName}`));
     }
+    for (const te of req.projectTargetEdits ?? []) {
+      if (!te.targets?.length) continue;
+      const r = await exec(["project", "edit", te.projectName, "--target", te.targets.join(","), "--json", "-g"], { on: req.on ?? null });
+      if (r.code !== 0) return error(failure(r, `skillshare project edit ${te.projectName}`));
+    }
     step("Syncing targets…");
     const sy = await exec(["sync", "--json", "-g"], { on: req.on ?? null });
     return outcome(sy, `Updated targets for ${req.label || skill}`, "skillshare sync");
@@ -190,10 +184,7 @@ const OPS = {
     if (!args) return error("This action is unavailable.");
     step(`${req.action === "enable" ? "Enabling" : "Disabling"} ${it.label}…`);
     const r = await job(args, at(req, it.scope));
-    // skillshare exits 1 when another pattern (a glob, a folder rule, a negation in the .local file,
-    // a tracked repo's own .skillignore) keeps the entry as it was; its last line names the file.
     if (r.code !== 0) return error(failure(r, `skillshare ${req.action}`).replace(/^✗\s*/, ""));
-    // An older skillshare exits 0 even then, so the list is what answers.
     const kind = it.kind === "agents" ? "agent" : "skill", want = req.action === "disable";
     const now = (parseJSON((await job(["list", "--all", "--json", flag(it.scope)], at(req, it.scope))).stdout) ?? []).find?.((x) => (x.kind ?? "skill") === kind && (x.relPath ?? x.name) === it.path);
     if (now && Boolean(now.disabled) !== want) {
@@ -248,13 +239,11 @@ const OPS = {
     return outcome(await job(["push", "-m", req.message], { on }), "Pushed to the remote", "skillshare push");
   },
 
-  // Replays the stopped pull with the person's choice for each file.
   async resolve(req, io, on) {
     const { sh, job, step } = io;
     step("Applying your choices…");
     const now = lines(await sh(CONFLICTS, [req.repo], on)).filter((f) => !isMetadata(f));
     if (now.some((f) => !req.choices[f])) {
-      // The remote moved since the preview: other files conflict now. Ask again instead of guessing.
       await sh(ABORT, [req.repo], on);
       const stop = await stopOnConflict({ stdout: "conflict", stderr: "" }, req.repo, on, io, req.push);
       if (stop && stop !== "merged") return { ...warn("The remote changed since you chose. Pick again."), conflict: stop };
@@ -265,7 +254,6 @@ const OPS = {
     const r = await sh(RESOLVE, [req.repo, ...Object.entries(req.choices).map(([p, side]) => `${p}=${side}`)], on);
     if (r.code !== 0) { await sh(ABORT, [req.repo], on); return error(lastLine(r.stderr) || "Could not apply the choices; nothing changed"); }
     if (!req.push) {
-      // Stopped by a plain pull: merge the choices and sync, but leave pushing to the person.
       step("Syncing targets…");
       const sy = await job(["sync", "--all", "--json", "-g"], { on });
       return { ...outcome(sy, "Merged your choices and synced targets. Push when you're ready.", "skillshare sync"), conflict: null };
@@ -292,10 +280,6 @@ const OPS = {
   },
 };
 
-// A pull that both sides changed: read the files both ways, put the repository back as it was,
-// and return what to ask about. Only .metadata.json changed on both sides: merge it per entry the
-// way skillshare's pull does, commit, and return "merged". Not a conflict, or one that can't be
-// read: false.
 async function stopOnConflict(r, repo, on, { sh, step }, push) {
   if (!repo || !/both changed|merge was undone|conflict/i.test(`${r.stdout}\n${r.stderr}`)) return false;
   step("Reading conflicts…");
@@ -318,7 +302,6 @@ async function stopOnConflict(r, repo, on, { sh, step }, push) {
   return { on, repo, files, previews, push };
 }
 
-// Merges every conflicted .metadata.json in the merge in progress. Returns an error, or null.
 async function mergeMetadataFiles(repo, on, sh) {
   const files = lines(await sh('cd "$1" && git -c core.quotePath=false diff --name-only --diff-filter=U', [repo], on)).filter(isMetadata);
   for (const f of files) {

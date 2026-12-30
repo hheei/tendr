@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createChannel, BUSY } from "../../../plugins/skillshare/channel.js";
 
-// A channel over an in-memory map, standing in for Herdr's shared values. One map shared by
-// several channels is the panel and a dialog.
 function channels(n = 1, start = 0) {
   const store = new Map();
   const clock = { t: start };

@@ -1,121 +1,10 @@
-// What the panel shows, built from the skillshare CLI's JSON and git's porcelain output.
-// No Herdr imports, so `node --test herdr/tests` runs it.
+export * from "./scripts.js";
+export * from "./project-model.js";
+import { driftFrom, targetDrift, matchesFilter } from "./project-model.js";
 
 export const KINDS = [["skills", "Skills"], ["agents", "Agents"], ["mcp", "MCP"], ["plugins", "Plugins"], ["hooks", "Hooks"], ["extras", "Extras"]];
 export const SCOPES = [["all", "All"], ["project", "Project"], ["global", "Global"]];
 
-// Long work runs detached, its output kept in a temp folder (out, err, code, pid) that the
-// panel polls. Herdr ends an exec's whole process group when the exec returns, so the job
-// gets its own: setsid where it exists (Linux), or sh job control (macOS, whose sh is bash;
-// dash turns job control off without a terminal, but Linux has setsid). Never both: a job
-// that already leads its group makes setsid fork and exit. The job writes its own pid once
-// detached, and the starter waits for it (up to 5 s) so it is not ended before then. Herdr also
-// hangs up programs that carry the exec's HC_SCOPE once the exec returns (git and gh, which
-// skillshare runs, died with exit 129), so the job drops it. With CDPATH, `cd` prints and may go elsewhere.
-const DETACH = 'unset HC_SCOPE CDPATH; if command -v setsid >/dev/null 2>&1; then bg() { exec setsid "$@"; }; else set -m; bg() { exec "$@"; }; fi';
-// Named so SWEEP can tell the panel's job folders from anything else in the temp folder.
-const TEMP = 'd=$(mktemp -d "${TMPDIR:-/tmp}/skillshare-panel.XXXXXX")';
-// The panel reads the folder's files with Herdr, not sh, so under Git for Windows' sh it gets
-// the Windows path (cygpath -m: C:/...), which that sh accepts too.
-const READY = 'i=0; while [ ! -s "$d/pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; command -v cygpath >/dev/null 2>&1 && d=$(cygpath -m "$d"); printf %s "$d"';
-// sh -c START <name> <dir> <args...>: runs skillshare <args> in <dir>; prints the temp folder.
-export const START = `${DETACH}; ${TEMP}; dir=$1; shift
-bg sh -c 'echo $$ >"$2/pid"; cd "$1" 2>/dev/null || cd; d=$2; shift 2; skillshare "$@" >"$d/out" 2>"$d/err" </dev/null; echo $? >"$d/code"' job "$dir" "$d" "$@" >/dev/null 2>&1 </dev/null &
-${READY}`;
-// The same for a script of ours: sh -c START_SCRIPT <name> <dir> <script> <args...>.
-export const START_SCRIPT = `${DETACH}; ${TEMP}; dir=$1; script=$2; shift 2
-bg sh -c 'echo $$ >"$1/pid"; d=$1; script=$2; shift 2; sh -c "$script" snapshot "$@" >"$d/out" 2>"$d/err" </dev/null; echo $? >"$d/code"' job "$d" "$script" "$dir" "$@" >/dev/null 2>&1 </dev/null &
-${READY}`;
-// sh -c ALIVE <name> <temp folder>: fails when the job stopped without writing its exit code.
-// A killed job nobody reaps stays a zombie (a container without init) that kill -0 still finds,
-// so a zombie counts as stopped. Where ps has no -p (busybox), only kill -0 decides.
-export const ALIVE = '[ -s "$1/code" ] || { p=$(cat "$1/pid" 2>/dev/null); kill -0 "$p" 2>/dev/null && ! ps -o stat= -p "$p" 2>/dev/null | grep -q Z; } || [ -s "$1/code" ]';
-// The longest the panel waits for one job (jobs.js), and so how old a job folder must be before
-// SWEEP may remove it.
-export const JOB_MINUTES = 15;
-// The code a call resolves with when Herdr did not run it at all (it refused, or the machine is out
-// of reach): not 127, which the shell gives when skillshare is missing, and not 1, which ALIVE
-// gives when a job has died.
-export const NOT_RUN = -1;
-// sh -c SWEEP: removes job folders nobody will read: a panel that closed mid-job never collects
-// its result. Keeps a job that still runs and any folder changed in the last JOB_MINUTES.
-export const SWEEP = `for d in "\${TMPDIR:-/tmp}"/skillshare-panel.*; do
-  [ -d "$d" ] && [ -n "$(find "$d" -prune -mmin +${JOB_MINUTES})" ] || continue
-  [ ! -s "$d/code" ] && sh -c '${ALIVE}' alive "$d" && continue
-  rm -rf "$d"
-done; exit 0`;
-
-// sh -c GIT_STATUS <name> <source dir> [fetch]: the repo holding the source, its branch line and
-// changed files. Prints "norepo" when the source is not in a git repository.
-export const GIT_STATUS = `cd "$1" 2>/dev/null || { echo norepo; exit 0; }
-top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo norepo; exit 0; }
-cd "$top"
-[ "$2" = fetch ] && git fetch -q 2>/dev/null
-echo "top $top"
-git status --porcelain=v1 --branch --untracked-files=all`;
-
-// sh -c PROJECT <name> <folder>: prints the folder when skillshare treats it as a project.
-export const PROJECT = '[ -f "$1/.skillshare/config.yaml" ] || [ -f "$1/skillshare/config.yaml" ] && printf "%s" "$1"';
-
-// Through START_SCRIPT: DISCOVER <cwd> <source> <git url> <branch> <-g|-p>.
-// Keep a clone for audit, then ask the CLI for canonical names and repository-relative paths.
-export const DISCOVER = `${TEMP}
-GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 \${4:+-b "$4"} "$3" "$d/r" >/dev/null 2>"$d/err" || { tail -n 1 "$d/err" >&2; rm -rf "$d"; exit 1; }
-echo "@dir $d"
-cd "$1" 2>/dev/null || cd
-skillshare install "$2" --dry-run --json --kind skill "$5"`;
-
-// Through START_SCRIPT: AUDIT <cwd> <temp folder> <-g|-p> <skill folders...>. One
-// "@@ <folder>" line, then that folder's `skillshare audit <path> --json`, per folder.
-export const AUDIT = `cd "$1" 2>/dev/null || cd; dir=$2; fl=$3; shift 3
-for p; do echo "@@ $p"; skillshare audit "$dir/r/$p" --json "$fl" 2>/dev/null; echo; done`;
-
-// sh -c PREVIEW <name> <repo> <files...>: each conflicting file as this computer committed it and
-// as the remote has it ("@@gone" when that side deleted it), capped at 2000 lines.
-export const PREVIEW = `cd "$1" || exit 1; shift
-for p; do
-  for side in local remote; do
-    if [ $side = local ]; then rev=HEAD; else rev='@{u}'; fi
-    printf '@@%s %s\\n' "$side" "$p"
-    if git cat-file -e "$rev:$p" 2>/dev/null; then git show "$rev:$p" | head -n 2000; else echo "@@gone"; fi
-  done
-done`;
-
-// sh -c CONFLICTS <name> <repo>: replays the merge that push --pull undid and lists the files
-// both sides changed. The merge stays in progress until RESOLVE or ABORT.
-export const CONFLICTS = `cd "$1" || exit 1
-git merge --abort 2>/dev/null || true
-git merge --no-ff --no-commit @{u} >/dev/null 2>&1 || true
-git -c core.quotePath=false diff --name-only --diff-filter=U`;
-
-// sh -c RESOLVE <name> <repo> <path=local|remote>...: takes one side of each file and commits the
-// merge. .metadata.json is merged per entry first (mergeMetadata, METADATA_*); any other file
-// still unmerged stops it, so nothing is resolved without a choice.
-export const RESOLVE = `set -e
-cd "$1"; shift
-for c in "$@"; do
-  p=\${c%=*}; side=\${c##*=}
-  if [ "$side" = remote ]; then flag=--theirs; else flag=--ours; fi
-  git checkout "$flag" -- "$p" 2>/dev/null && git add -- "$p" || git rm -q -- "$p"
-done
-if [ -n "$(git diff --name-only --diff-filter=U)" ]; then echo "unchosen conflicts remain" >&2; exit 1; fi
-git commit -q --no-edit`;
-
-// sh -c METADATA_STAGES <name> <repo> <path>: the file at the merge base, here and on the remote,
-// each after an "@@stage N" line (empty when that side lacks it).
-export const METADATA_STAGES = `cd "$1" || exit 1
-for n in 1 2 3; do echo "@@stage $n"; git show ":$n:$2" 2>/dev/null; done`;
-
-// sh -c METADATA_WRITE <name> <repo> <path> <content>: writes the merged file and stages it.
-export const METADATA_WRITE = `cd "$1" && printf '%s' "$3" > "$2" && git add -- "$2"`;
-
-export const ABORT = 'cd "$1" && git merge --abort 2>/dev/null; true';
-
-// ---- Parsing ----
-
-// The same per-entry merge skillshare's own pull does (internal/install/metadata_merge.go): an
-// entry changed on one side takes that side; changed on both, the later installed_at wins (the
-// remote on a tie) and an edit beats a delete; a local delete of an entry the remote left alone sticks.
 export function mergeMetadata(base, ours, theirs) {
   const parse = (text) => { const j = String(text ?? "").trim() ? JSON.parse(text) : {}; j.entries ??= {}; return j; };
   const b = parse(base), o = parse(ours), th = parse(theirs);
@@ -131,8 +20,6 @@ export function mergeMetadata(base, ours, theirs) {
   for (const name of Object.keys(th.entries)) {
     if (!(name in o.entries) && b.entries[name] != null && same(th.entries[name], b.entries[name])) delete merged.entries[name];
   }
-  // A source's upstream baseline only grows: the union of both sides. Clone URLs match the way
-  // normalizeCloneURL does in Go: HTTPS and SSH forms of one repository are one source.
   const cloneKey = (u) => {
     u = String(u ?? "").trim().replace(/\.git$/, "").replace(/\/$/, "");
     const at = u.indexOf("@");
@@ -159,29 +46,25 @@ export function parseStages(text) {
   return out;
 }
 
-// The CLI flag for a scope.
 export const flag = (scope) => (scope === "project" ? "-p" : "-g");
 
 export function parseJSON(text, fallback = null) {
   try { return JSON.parse(text); } catch { return fallback; }
 }
 
-// The last useful line of a command's output, for a notice.
 export function lastLine(text) {
   return String(text ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().split("\n").filter((l) => l.trim()).pop()?.trim() ?? "";
 }
 
-// An error JSON ({"error": "..."}) or the last line of stderr.
 export function failure(r, what) {
   const j = parseJSON(r?.stdout ?? "");
   return j?.error || lastLine(r?.stderr) || lastLine(r?.stdout) || `${what} exited with ${r?.code}`;
 }
 
-// "## main...origin/main [ahead 1, behind 2]" and the changed files.
 export function parseGitStatus(text) {
   const lines = String(text ?? "").split("\n");
   if (lines[0]?.trim() === "norepo") return { repo: false };
-  if (!lines.some((l) => l.startsWith("## "))) return null; // the read failed: unknown, not clean
+  if (!lines.some((l) => l.startsWith("## "))) return null;
   const out = { repo: true, top: null, branch: null, upstream: null, ahead: 0, behind: 0, files: [] };
   for (const line of lines) {
     if (line.startsWith("top ")) out.top = line.slice(4);
@@ -197,7 +80,6 @@ export function parseGitStatus(text) {
   return out;
 }
 
-// The source line in the footer, and whether it needs attention.
 export function sourceLine(git) {
   if (!git) return { text: "Source · checking…", warn: false };
   if (git.error) return { text: "Source · could not be read", warn: true };
@@ -210,33 +92,6 @@ export function sourceLine(git) {
   return { text: `Source · ${parts.length ? parts.join(" · ") : "up to date"}`, warn: Boolean(git.files.length || git.behind) };
 }
 
-// Resource names the targets still need, per kind, from `diff --json`. Items a sync would not
-// touch (is_sync false: local-only in a target) are left out.
-export function driftFrom(diff) {
-  const out = new Map();
-  for (const t of diff?.targets ?? []) {
-    for (const item of t.items ?? []) {
-      if (!item.is_sync) continue;
-      const kind = item.kind === "agent" ? "agents" : "skills";
-      const key = `${kind}:${item.name.replace(/\.md$/, "")}`;
-      const was = out.get(key);
-      out.set(key, { action: was?.action === "modify" ? "modify" : item.action, reason: was?.reason ?? item.reason, targets: [...(was?.targets ?? []), t.name] });
-    }
-  }
-  return out;
-}
-
-// What each target still needs, most first: [{ name, n }]; n is 0 for a target in sync.
-export function targetDrift(diff) {
-  return (diff?.targets ?? []).map((t) => ({ name: t.name, n: (t.items ?? []).filter((i) => i.is_sync).length }))
-    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
-}
-
-// Every target of the shown scopes and what still waits on it, most waiting first:
-// { known, list: [{ name, n }], scopes }. raw: { [scope]: { diff, targets } }; diff leaves out targets
-// that share another's folder, so targets adds the configured names. diff counts skills and agents only, so a waiting MCP
-// server, plugin, hook or extra in items adds one to each target it waits on. known: a diff answered;
-// scopes: the ones with a waiting target.
 export function targetList(raw, scope = "all", items = []) {
   const by = new Map();
   let known = false;
@@ -254,19 +109,14 @@ export function targetList(raw, scope = "all", items = []) {
   }
   for (const i of items) {
     if (!(scope === "all" || i.scope === scope) || i.notice || !waitsForSync(i) || !["mcp", "plugins", "hooks", "extras"].includes(i.kind)) continue;
-    // An extra can wait on two folders of one target; that target still waits on one resource.
     for (const name of new Set(previewTargets(i).filter((r) => r.warn).map((r) => r.name))) if (by.has(name)) by.set(name, by.get(name) + 1);
   }
   return { known, scopes, list: [...by].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)) };
 }
 
-// A row Sync would act on: a waiting resource, or a hook notice with native changes.
 export const waitsForSync = (i) => (i.notice ? Boolean(i.pending) : i.state === "sync" || i.state === "missing");
-// A row that needs a person rather than a sync: a hook notice, or an extra whose source is gone.
 export const needsLook = (i) => Boolean(i.notice) || i.state === "broken";
 
-// The scopes Sync runs in for the shown scope: every one with a waiting row or a waiting target
-// (a target can wait with no row left, as after an uninstall); with nothing waiting, the shown ones.
 export function syncScopes(items, raw, scope = "all") {
   const shown = (s) => scope === "all" || s === scope;
   const out = new Set(items.filter((i) => shown(i.scope) && waitsForSync(i)).map((i) => i.scope));
@@ -275,8 +125,6 @@ export function syncScopes(items, raw, scope = "all") {
   return [...out].sort();
 }
 
-// The map's lines, max at most: waiting targets first, then the ones in sync. What does not fit
-// becomes a count: [{ name, n, wait } | { more, wait }].
 export function mapLanes(targets, max = 6) {
   const pending = targets.filter((x) => x.n), fine = targets.filter((x) => !x.n);
   const slots = fine.length ? max - 1 : max;
@@ -291,9 +139,6 @@ export function mapLanes(targets, max = 6) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const andMore = (list) => (list.length <= 2 ? list.map((x) => x.name).join(" and ") : `${list[0].name}, ${list[1].name} and ${list.length - 2} more`);
 
-// Overview's answer in two lines: { kind, headline, sub }, kind one of loading, failed, moving,
-// waiting, look, ok. pending: rows Sync would act on; lag: targets with something waiting;
-// broken: extras whose source is missing, which no sync fixes.
 export function overviewAnswer({ loading, failed, error, moving, reading = [], incomplete = false, pending = 0, lag = [], total = 0, targets = 0, broken = 0 }) {
   if (loading) return { kind: "loading", headline: "Reading skillshare", sub: "one moment" };
   if (failed) return { kind: "failed", headline: "skillshare could not be read", sub: error ?? "" };
@@ -308,17 +153,13 @@ export function overviewAnswer({ loading, failed, error, moving, reading = [], i
   return { kind: "ok", headline: "Everything is in sync", sub: `${plural(total, "resource")} · ${plural(targets, "target")}` };
 }
 
-// Loading/error state for the shown scopes. A kind's count is unknown until all its
-// inventories answer; diff/status affect sync confidence but not inventory counts.
 export function resourceProgress(raw, scope = "all") {
   const pending = new Set(), errors = [], unknown = new Set();
   let available = false, incomplete = false;
-  // Memory notes are not counted, so the memory read holds no kind's count.
   const kinds = { list: ["skills", "agents"], mcp: ["mcp"], plugins: ["plugins"], hooks: ["hooks"], extras: ["extras"], memory: [] };
   for (const [s, one] of Object.entries(raw)) {
     if (scope !== "all" && scope !== s) continue;
     available ||= Object.keys(kinds).some((key) => one[key] != null);
-    // Memory notes never wait for a sync, so their read leaves sync states confirmed.
     for (const key of one.pending ?? []) { pending.add(key); incomplete ||= key !== "memory"; }
     for (const [key, message] of Object.entries(one.errors ?? {})) { errors.push(`${s} ${key}: ${message}`); incomplete ||= key !== "memory"; }
     for (const [key, names] of Object.entries(kinds)) if ((one.pending ?? []).includes(key) || one.errors?.[key]) for (const name of names) unknown.add(name);
@@ -326,19 +167,16 @@ export function resourceProgress(raw, scope = "all") {
   return { pending: [...pending], errors, unknown, available, incomplete };
 }
 
-// A machine card's remote line, and the targets that wait on it by name (max at most).
 export function remoteLine(git) {
   const dirty = git?.files?.length ?? 0;
   return [git?.behind ? `↓${git.behind} behind` : null, dirty ? `${dirty} uncommitted` : null, git?.ahead ? `↑${git.ahead} to push` : null].filter(Boolean).join(" · ") || "up to date";
 }
 export const waitingNames = (waits, max = 3) => waits.slice(0, max).map((x) => `${x.name} ${x.n}`).join(" · ") + (waits.length > max ? ` · +${waits.length - max} more` : "");
 
-// A machine with uncommitted or unpushed work and an upstream: a plain pull would refuse, so it syncs both ways.
 export const needsBothWays = (git) => Boolean((git?.files?.length || git?.ahead) && git?.upstream);
 
 const shortSource = (s) => String(s ?? "").replace(/^https?:\/\//, "").replace(/\.git(\/|$)/, "$1").replace(/\/$/, "");
 
-// One scope's rows for every kind. `raw` holds each command's parsed JSON (missing ones are null).
 export function buildItems(scope, raw) {
   const items = [];
   const drift = driftFrom(raw.diff);
@@ -430,9 +268,6 @@ export function buildItems(scope, raw) {
     item.state = !raw.hooks?.plan ? "unknown" : pending.length ? "sync" : item.disabled ? "off" : "ok";
     items.push(item);
   }
-  // An extra's target is named by the target whose skills folder shares its parent folder.
-  // Relative project paths start from the project folder; the first target by name wins a shared folder.
-  // Windows paths ignore case; POSIX ones keep it, where .Claude and .claude are different folders.
   const windows = [raw.root, ...(raw.targetPaths ?? []).map((t) => t.path)].some((p) => /^[a-z]:|\\/i.test(String(p ?? "")));
   const segments = (path) => (windows ? String(path ?? "").toLowerCase() : String(path ?? "")).split(/[\\/]+/).filter((s) => s && s !== ".");
   const root = raw.root ? segments(raw.root) : null;
@@ -452,13 +287,11 @@ export function buildItems(scope, raw) {
       const how = [x.mode, x.as && `as ${x.as}`].filter(Boolean).join(" ");
       return { name: owner(x.path), warn: !["synced", "no source"].includes(x.status), text: x.status === "synced" ? how || "in sync" : [x.status, how].filter(Boolean).join(" · ") };
     });
-    // sourceMissing: the source itself is gone. A target also says "no source" when its files can't be listed.
     const sourceMissing = e.source_exists === false, gone = sourceMissing || (e.targets ?? []).some((x) => x.status === "no source");
     items.push({ key: `${scope}:extras:${e.name}`, kind: "extras", extra: e.file ? "file" : "folder", scope, name: e.name, label: e.name,
       file: e.file, dir: e.source_dir, rows, sourceMissing, src: gone ? "source missing" : `${e.file || plural(e.file_count ?? 0, "file")} · ${plural(rows.length, "target")}`,
       state: gone ? "broken" : rows.some((r) => r.warn) ? "sync" : "ok" });
   }
-  // A memory note is a file inside the memory extra: it has no sync state of its own and is not counted.
   for (const n of raw.memory?.notes ?? []) {
     items.push({ key: `${scope}:extras:memory/${n.path}`, kind: "extras", extra: "note", scope, name: n.path, label: n.path,
       file: n.path, dir: raw.memory.root, rows: [], src: "memory note", state: "note" });
@@ -475,29 +308,18 @@ export function buildItems(scope, raw) {
   return items;
 }
 
-// Only top-level declared hooks can be changed with the panel's scoped CLI actions.
 export function hookArgs(item, action) {
   if (item.kind !== "hooks" || !item.declared || item.root || !["enable", "disable", "remove"].includes(action)) return null;
   if ((action === "enable" && !item.disabled) || (action === "disable" && item.disabled)) return null;
   return ["hooks", action, item.name, item.scope === "project" ? "-p" : "-g"];
 }
 
-// Enabling or disabling a skill or agent → skillshare's args, or null when the row can't take
-// that change. The pattern is the entry's own path (an agent's keeps its .md), as the dashboard
-// writes it, so enable removes exactly what disable added.
 export function toggleArgs(item, action) {
   if (!["skills", "agents"].includes(item.kind) || !item.path) return null;
   if (action !== (item.disabled ? "enable" : "disable")) return null;
   return [action, item.path, ...(item.kind === "agents" ? ["--kind", "agent"] : []), flag(item.scope)];
 }
 
-// The rows as they will be once a running request lands, so the list answers the click and not
-// the read that follows it. req: what the panel was asked ({ op, item, action, updates, scopes,
-// plugins, added, project }); project: the folder the rows are for, since project rows of
-// another folder are not these rows. What cannot fail quietly is shown done: a disable, an
-// enable, a removal. An update and a sync can be stopped (an audit, a conflict), so their rows
-// only say they are running (`doing`). The read after the request replaces all of it; a request
-// that fails is simply dropped, and the rows are back as they were.
 export function optimistic(items, req, project = req.project) {
   const ours = (i) => i.scope !== "project" || (req.project ?? null) === (project ?? null);
   const one = (change) => items.flatMap((i) => (i.key === req.item?.key && ours(i) ? change(i) : [i]));
@@ -516,22 +338,14 @@ export function optimistic(items, req, project = req.project) {
   return items;
 }
 
-// The panel keeps every request from the click until a read newer than its end has landed.
-// These four decide what that list holds; main.js only stores it.
-// The rows to show on machine `on`: what was read, with that machine's requests laid over it.
 export const shownRows = (read, pending, on, project) => pending.filter((r) => (r.on ?? null) === (on ?? null)).reduce((items, r) => optimistic(items, r, project), read);
-// The requests a read starting now is newer than. One that ends later is not in that read.
 export const endedRequests = (pending) => pending.filter((r) => r.ended);
-// After a read's list has landed. ended: endedRequests when it started; checking: the same read
-// also runs the update checks. An update shows in the checks, so its request stays (late) until
-// afterChecks. Anything still ended in what is left needs one more read.
 export function afterRead(pending, ended, checking) {
   const late = checking ? ended.filter((r) => r.op === "update") : [];
   return { pending: pending.filter((r) => !ended.includes(r) || late.includes(r)), late };
 }
 export const afterChecks = (pending, late) => pending.filter((r) => !late.includes(r));
 
-// A row's one short state; everything longer is in its preview.
 export function rowState(item, showScope) {
   const pre = showScope ? `${item.scope} · ` : "";
   if (item.notice) return item.scope;
@@ -545,416 +359,6 @@ export function rowState(item, showScope) {
   return `${pre}${src}${item.version && item.kind === "plugins" ? ` · ${item.version}` : ""}`;
 }
 
-// The targets a skill or an agent can go to in its scope, by name. one: raw[scope], whose
-// skillTargets and agentTargets come from status; a target the item waits on is always one.
-// diff's targets stand in only when status named none: diff also lists targets that take agents alone.
-// Glob match matching Go path.Match semantics for target/project include and exclude filters.
-// Fast-paths exact names and "*" (99% of filters) and caches compiled RegExps so QuickJS render stays <1ms.
-const GLOB_CACHE = new Map();
-const hasGlobMeta = (p) => p.includes("*") || p.includes("?") || p.includes("[");
-
-export function globMatch(pattern, text) {
-  const p = String(pattern ?? ""), s = String(text ?? "");
-  if (p === "*") return !s.includes("/");
-  if (!hasGlobMeta(p)) return p === s;
-  let rx = GLOB_CACHE.get(p);
-  if (rx === undefined) {
-    let re = "^";
-    for (let i = 0; i < p.length; i++) {
-      const ch = p[i];
-      if (ch === "*") re += "[^/]*";
-      else if (ch === "?") re += "[^/]";
-      else if (ch === "[") {
-        let j = i + 1;
-        if (j < p.length && (p[j] === "!" || p[j] === "^")) j++;
-        if (j < p.length && p[j] === "]") j++;
-        while (j < p.length && p[j] !== "]") j++;
-        if (j < p.length) {
-          let cls = p.slice(i + 1, j);
-          if (cls.startsWith("!")) cls = "^" + cls.slice(1);
-          re += `[${cls}]`;
-          i = j;
-        } else re += "\\[";
-      } else if ("\\^$+?.()|{}".includes(ch)) re += "\\" + ch;
-      else re += ch;
-    }
-    re += "$";
-    try { rx = new RegExp(re); } catch { rx = null; }
-    if (GLOB_CACHE.size >= 512) GLOB_CACHE.clear();
-    GLOB_CACHE.set(p, rx);
-  }
-  return rx ? rx.test(s) : p === s;
-}
-
-export function matchesFilter(name, filter) {
-  if (!filter) return false;
-  const inc = filter.include;
-  const exc = filter.exclude;
-  if (inc && inc.length) {
-    let ok = false;
-    for (let i = 0; i < inc.length; i++) {
-      if (globMatch(inc[i], name)) { ok = true; break; }
-    }
-    if (!ok) return false;
-  }
-  if (exc && exc.length) {
-    for (let i = 0; i < exc.length; i++) {
-      if (globMatch(exc[i], name)) return false;
-    }
-  }
-  return true;
-}
-
-const normPath = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-
-// Match the first active folder to the deepest registered project in global config `projects:`.
-export function matchRegisteredProject(projects, folders = []) {
-  const list = Array.isArray(projects) ? projects : [];
-  const candidates = (Array.isArray(folders) ? folders : []).map(normPath).filter(Boolean);
-  let best = null, bestLen = -1;
-  for (const folder of candidates) {
-    for (const p of list) {
-      for (const base of [normPath(p?.path), normPath(p?.root)].filter(Boolean)) {
-        if (folder === base || folder.startsWith(`${base}/`)) {
-          if (base.length > bestLen) { best = p; bestLen = base.length; }
-        }
-      }
-    }
-    if (best) return best;
-  }
-  return null;
-}
-
-function projectTargetNames(project) {
-  return [...new Set((project?.groups ?? []).map((g) => g.target).filter(Boolean))];
-}
-
-function sliceRawForTargets(globalRaw, targetSet, project = null) {
-  if (!globalRaw) return null;
-  const diff = globalRaw.diff ? { ...globalRaw.diff, targets: (globalRaw.diff.targets ?? []).filter((t) => targetSet.has(t.name)) } : globalRaw.diff;
-  const targetPaths = (globalRaw.targetPaths ?? []).filter((t) => targetSet.has(t.name));
-  const targetFilters = globalRaw.targetFilters
-    ? Object.fromEntries(Object.entries(globalRaw.targetFilters).filter(([name]) => targetSet.has(name)))
-    : undefined;
-  if (!project) {
-    const targets = (globalRaw.targets ?? []).filter((name) => targetSet.has(name));
-    const skillTargets = (globalRaw.skillTargets ?? []).filter((name) => targetSet.has(name));
-    const agentTargets = (globalRaw.agentTargets ?? []).filter((name) => targetSet.has(name));
-    return { ...globalRaw, diff, targets, skillTargets, agentTargets, targetPaths, ...(targetFilters ? { targetFilters } : {}) };
-  }
-  const skillTargets = (project.groups ?? []).filter((g) => g.skillsPath && project.skills != null).map((g) => g.target);
-  const agentTargets = (project.groups ?? []).filter((g) => g.agentsPath && project.agents != null).map((g) => g.target);
-  const targets = [...new Set([...skillTargets, ...agentTargets, ...targetSet])];
-  const keepKeys = new Set(["list", "diff", "status"]);
-  const pending = (globalRaw.pending ?? []).filter((k) => keepKeys.has(k));
-  const errors = Object.fromEntries(Object.entries(globalRaw.errors ?? {}).filter(([k]) => keepKeys.has(k)));
-  return {
-    ...globalRaw,
-    diff,
-    targets,
-    skillTargets,
-    agentTargets,
-    targetPaths,
-    ...(targetFilters ? { targetFilters } : {}),
-    mcp: null,
-    plugins: null,
-    hooks: null,
-    extras: null,
-    memory: null,
-    pending,
-    errors,
-  };
-}
-
-function retargetItemDrift(item, driftMap) {
-  if (item.kind !== "skills" && item.kind !== "agents") return item;
-  if (item.state === "off" || item.state === "update" || item.state === "unknown" || item.doing) return item;
-  const d = driftMap.get(`${item.kind}:${item.name}`);
-  if (d) return { ...item, state: d.action === "add" ? "missing" : "sync", reason: d.reason, targets: d.targets };
-  if (item.state === "sync" || item.state === "missing") return { ...item, state: "ok", reason: "", targets: [] };
-  return item;
-}
-
-// Project-scoped or global-only slice for a global `projects:` entry while keeping item.scope === "global".
-export function registeredProjectView({ registeredProject, scope = "all", raw = {}, items = [], projects = [] }) {
-  if (!registeredProject || scope === "all") return { raw, items, effectiveScope: "global" };
-  const globalRaw = /** @type {any} */ (raw).global;
-  if (scope === "project") {
-    const targetSet = new Set(projectTargetNames(registeredProject));
-    const slicedRaw = sliceRawForTargets(globalRaw, targetSet, registeredProject);
-    const driftMap = driftFrom(slicedRaw?.diff);
-    const filtered = items
-      .filter((i) => {
-        if (i.scope !== "global") return false;
-        if (i.kind === "skills") return matchesFilter(i.name, registeredProject.skills);
-        if (i.kind === "agents") return matchesFilter(i.name, registeredProject.agents);
-        if (i.kind === "hooks") return Boolean(i.root && normPath(i.root) === normPath(registeredProject.path));
-        return false;
-      })
-      .map((i) => retargetItemDrift(i, driftMap));
-    return { raw: slicedRaw ? { global: slicedRaw } : {}, items: filtered, effectiveScope: "global" };
-  }
-  const allProjTargets = new Set((projects ?? []).flatMap((p) => projectTargetNames(p)));
-  const globalTargets = (globalRaw?.targets ?? []).filter((name) => !allProjTargets.has(name));
-  const globalTargetSet = new Set(globalTargets);
-  const slicedRaw = sliceRawForTargets(globalRaw, globalTargetSet, null);
-  const driftMap = driftFrom(slicedRaw?.diff);
-  const filters = globalRaw?.targetFilters ?? null;
-  const globalSkillTargets = (globalRaw?.skillTargets ?? []).filter((name) => !allProjTargets.has(name));
-  const filterSkills = Boolean(filters && globalSkillTargets.length && globalSkillTargets.every((name) => Boolean(filters[name])));
-  const filtered = items
-    .filter((i) => {
-      if (i.scope !== "global") return false;
-      if (i.kind === "skills" && filterSkills) return globalSkillTargets.some((name) => matchesFilter(i.name, filters[name]));
-      return true;
-    })
-    .map((i) => retargetItemDrift(i, driftMap));
-  return { raw: slicedRaw ? { global: slicedRaw } : {}, items: filtered, effectiveScope: "global" };
-}
-
-// Card summary for one registered project in the Projects tab.
-export function summarizeRegisteredProject(project, globalRaw, globalItems = []) {
-  const targetNames = projectTargetNames(project);
-  const targetSet = new Set(targetNames);
-  const skills = (globalItems ?? []).filter((i) => i.scope === "global" && i.kind === "skills" && matchesFilter(i.name, project?.skills));
-  const agents = (globalItems ?? []).filter((i) => i.scope === "global" && i.kind === "agents" && matchesFilter(i.name, project?.agents));
-  const projDiff = globalRaw?.diff ? { targets: (globalRaw.diff.targets ?? []).filter((t) => targetSet.has(t.name)) } : null;
-  const waits = targetDrift(projDiff).filter((x) => x.n);
-  const drift = driftFrom(projDiff).size;
-  return {
-    targetNames,
-    tools: project?.targets ?? [],
-    skills,
-    agents,
-    waits,
-    drift,
-    missing: Boolean(project?.missing),
-  };
-}
-
-// Read active (non-deleted, non-archived) T3 Code projects from ~/.t3/userdata/statev2.sqlite (read-only).
-export const T3_PROJECTS_SCRIPT = `python3 - <<'PY' 2>/dev/null || echo '[]'
-import json, os, sqlite3
-home = os.path.expanduser("~")
-db = os.path.join(home, ".t3", "userdata", "statev2.sqlite")
-if not os.path.isfile(db):
-    print("[]")
-else:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    rows = con.execute(
-        "SELECT title, workspace_root FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC"
-    ).fetchall()
-    out, seen = [], set()
-    t3_dir = os.path.join(home, ".t3")
-    for title, root in rows:
-        if not root:
-            continue
-        p = os.path.normpath(os.path.expanduser(root))
-        if p == home or p == t3_dir or p.startswith(t3_dir + os.sep) or not os.path.isdir(p) or p in seen:
-            continue
-        seen.add(p)
-        out.append({"title": title or os.path.basename(p), "path": p})
-    print(json.dumps(out))
-PY`;
-
-// T3 Code projects not yet registered in Skillshare global `projects:`.
-export function unregisteredT3Projects(t3Projects = [], registeredProjects = []) {
-  const registered = new Set();
-  for (const p of registeredProjects ?? []) {
-    for (const candidate of [normPath(p?.path), normPath(p?.root)].filter(Boolean)) registered.add(candidate);
-  }
-  const seen = new Set();
-  const out = [];
-  for (const item of t3Projects ?? []) {
-    const p = normPath(item?.path);
-    if (!p || registered.has(p) || seen.has(p)) continue;
-    seen.add(p);
-    out.push({ title: String(item.title || p.split("/").pop() || p), path: p });
-  }
-  return out;
-}
-
-// Read SKILL.md frontmatter `description:` for every skill under the global source folder (one pass).
-export const SKILL_DESCRIPTIONS_SCRIPT = `python3 - "$1" <<'PY' 2>/dev/null || echo '{}'
-import json, os, re, sys
-src = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else "~/.config/skillshare/skills")
-out = {}
-if os.path.isdir(src):
-    for root, dirs, files in os.walk(src, followlinks=True):
-        dirs[:] = [d for d in dirs if d != ".git" and d != "node_modules"]
-        if "SKILL.md" in files:
-            rel = os.path.relpath(root, src).replace("\\\\", "/")
-            try:
-                with open(os.path.join(root, "SKILL.md"), "r", encoding="utf-8", errors="ignore") as f:
-                    head = f.read(2048)
-                m = re.match(r"^---\\s*\\n(.*?)\\n---", head, re.S)
-                if m:
-                    fm = m.group(1)
-                    dm = re.search(r"^description:\\s*(.+)$", fm, re.M)
-                    if dm:
-                        val = dm.group(1).strip().strip('"').strip("'")
-                        if val in (">", "|", ">-", "|-"):
-                            lines = []
-                            for line in fm[dm.end():].splitlines():
-                                if not line.strip(): continue
-                                if line.startswith(" ") or line.startswith("\\t"): lines.append(line.strip())
-                                else: break
-                            val = " ".join(lines)
-                        if val:
-                            out[rel] = val
-            except Exception:
-                pass
-print(json.dumps(out))
-PY`;
-
-const HARNESS_ORDER = ["agents", "universal", "claude", "antigravity"];
-const sortHarnesses = (list) => [...new Set(list)].sort((a, b) => {
-  const ia = HARNESS_ORDER.indexOf(a), ib = HARNESS_ORDER.indexOf(b);
-  if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
-  return String(a).localeCompare(String(b));
-});
-
-// Non-project global target names on the current machine (e.g. agents, claude, antigravity).
-export function globalHarnessNames(rawGlobal, projects = []) {
-  const projTargets = new Set((projects ?? []).flatMap((p) => projectTargetNames(p)));
-  return sortHarnesses((rawGlobal?.targets ?? []).filter((name) => !projTargets.has(name) && !String(name).includes("@")));
-}
-
-// Scope x Harness matrix for Overview: Global row + each registered project row.
-export function overviewMatrix(rawGlobal, globalItems = [], projects = [], matchedName = null) {
-  const globalHarnesses = globalHarnessNames(rawGlobal, projects);
-  const projectTools = (projects ?? []).flatMap((p) => p.targets ?? []);
-  const harnesses = sortHarnesses([...globalHarnesses, ...projectTools]);
-  const diffByTarget = new Map(targetDrift(rawGlobal?.diff).map((x) => [x.name, x.n]));
-  const filters = rawGlobal?.targetFilters ?? null;
-  const globalSkills = (globalItems ?? []).filter((i) => i.scope === "global" && i.kind === "skills");
-  const filterGlobal = Boolean(filters && globalHarnesses.length && globalHarnesses.every((h) => Boolean(filters[h])));
-  const globalSkillCount = filterGlobal
-    ? globalSkills.filter((i) => globalHarnesses.some((h) => matchesFilter(i.name, filters[h]))).length
-    : globalSkills.length;
-  const rows = [];
-  if (globalHarnesses.length || globalSkillCount) {
-    const cells = Object.fromEntries(harnesses.map((h) => [h, {
-      enabled: globalHarnesses.includes(h),
-      wait: diffByTarget.get(h) ?? 0,
-    }]));
-    rows.push({ id: "__global__", kind: "global", name: "Global", origin: null, current: false, missing: false, skillCount: globalSkillCount, cells });
-  }
-  const sortedProjects = [...(projects ?? [])].sort((a, b) => {
-    if (a.name === matchedName) return -1;
-    if (b.name === matchedName) return 1;
-    if (Boolean(a.missing) !== Boolean(b.missing)) return a.missing ? 1 : -1;
-    return String(a.name ?? "").localeCompare(String(b.name ?? ""));
-  });
-  for (const p of sortedProjects) {
-    const sum = summarizeRegisteredProject(p, rawGlobal, globalItems);
-    const tools = new Set(p.targets ?? []);
-    const groupByTool = new Map();
-    for (const g of p.groups ?? []) {
-      for (const tool of g.tools ?? []) groupByTool.set(tool, g.target);
-    }
-    const cells = Object.fromEntries(harnesses.map((h) => {
-      const targetName = groupByTool.get(h) ?? `${p.name}@${h}`;
-      return [h, { enabled: tools.has(h), wait: diffByTarget.get(targetName) ?? 0 }];
-    }));
-    rows.push({
-      id: p.name,
-      kind: "project",
-      name: p.name,
-      origin: p.origin,
-      current: p.name === matchedName,
-      missing: Boolean(p.missing),
-      skillCount: p.skills == null ? 0 : sum.skills.length,
-      cells,
-    });
-  }
-  return { harnesses, rows };
-}
-
-// Global tab view filtered to all global harnesses or a single harness (agents, claude, antigravity).
-export function globalSkillsView(rawGlobal, globalItems = [], projects = [], harness = "all") {
-  const harnesses = globalHarnessNames(rawGlobal, projects);
-  const activeHarnesses = harness !== "all" && harnesses.includes(harness) ? [harness] : harnesses;
-  const targetSet = new Set(activeHarnesses);
-  const slicedRaw = sliceRawForTargets(rawGlobal, targetSet, null);
-  const driftMap = driftFrom(slicedRaw?.diff);
-  const filters = rawGlobal?.targetFilters ?? null;
-  const filterSkills = Boolean(filters && activeHarnesses.length && activeHarnesses.every((h) => Boolean(filters[h])));
-  const items = (globalItems ?? [])
-    .filter((i) => {
-      if (i.scope !== "global") return false;
-      if (i.kind === "skills" && filterSkills) return activeHarnesses.some((h) => matchesFilter(i.name, filters[h]));
-      return true;
-    })
-    .map((i) => retargetItemDrift(i, driftMap));
-  return { harnesses, activeHarnesses, items, raw: slicedRaw ? { global: slicedRaw } : {} };
-}
-
-// Assignment state for one skill across every Global harness and every registered Project on this host.
-export function skillAssignments(itemName, rawGlobal, projects = []) {
-  const harnesses = globalHarnessNames(rawGlobal, projects);
-  const filters = rawGlobal?.targetFilters ?? {};
-  const globalHarnesses = harnesses.map((name) => {
-    const f = filters[name];
-    if (!f) return { name, enabled: true, viaGlob: false, exact: false, emptyExcluded: false, lastInclude: false };
-    const inc = f.include ?? [];
-    const exc = f.exclude ?? [];
-    const enabled = matchesFilter(itemName, f);
-    const exact = inc.includes(itemName);
-    const viaGlob = enabled && !exact && inc.length > 0;
-    const emptyExcluded = inc.length === 0 && exc.includes("*");
-    const lastInclude = exact && inc.length === 1 && !exc.includes("*");
-    return { name, enabled, viaGlob, exact, emptyExcluded, lastInclude };
-  });
-  const projectList = [...(projects ?? [])]
-    .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")))
-    .map((p) => {
-      const inc = p.skills?.include ?? [];
-      const exc = p.skills?.exclude ?? [];
-      const enabled = p.skills != null && matchesFilter(itemName, p.skills);
-      const exact = inc.includes(itemName);
-      const viaGlob = enabled && !exact && inc.length > 0;
-      return { name: p.name, tools: p.targets ?? [], enabled, exact, viaGlob, include: inc, exclude: exc, missing: Boolean(p.missing) };
-    });
-  return { globalHarnesses, projects: projectList };
-}
-
-// Compute updated include/exclude arrays when adding or removing skill flat names on a registered project.
-export function nextProjectSkillFilter(project, { add = [], remove = [] }) {
-  const curInc = [...(project?.skills?.include ?? [])];
-  const curExc = [...(project?.skills?.exclude ?? [])];
-  let include = [...curInc];
-  let exclude = [...curExc];
-  if (add.length > 0) {
-    // An empty managed project uses exclude: ["*"] so sync links nothing;
-    // adding explicit skill(s) switches it to an explicit include list.
-    if (exclude.includes("*") && include.length === 0) {
-      exclude = exclude.filter((x) => x !== "*");
-      for (const name of add) {
-        exclude = exclude.filter((x) => x !== name);
-        if (!include.includes(name)) include.push(name);
-      }
-    } else {
-      for (const name of add) {
-        exclude = exclude.filter((x) => x !== name);
-        if (include.length > 0 && !include.includes(name)) include.push(name);
-        else if (include.length === 0 && curInc.length === 0 && !curExc.length) {
-          include.push(name);
-        }
-      }
-    }
-  }
-  for (const name of remove) {
-    if (include.includes(name)) include = include.filter((x) => x !== name);
-    else if (!exclude.includes(name) && !exclude.includes("*")) exclude.push(name);
-  }
-  // Removing the last included skill must stay empty (exclude "*") instead of reverting to all skills.
-  if (curInc.length > 0 && include.length === 0 && !exclude.includes("*")) {
-    exclude = ["*"];
-  }
-  return { include, exclude };
-}
-
 export function eligibleTargets(item, one) {
   const base = item.kind === "agents" ? one?.agentTargets ?? [] : one?.skillTargets?.length ? one.skillTargets : (one?.diff?.targets ?? []).map((x) => x.name);
   const filters = item.kind === "skills" ? one?.targetFilters : null;
@@ -962,8 +366,6 @@ export function eligibleTargets(item, one) {
   return [...new Set([...matched, ...(item.state === "off" ? [] : item.targets ?? [])])].sort();
 }
 
-// Who gets an item and what each still needs, waiting first: [{ name, text, warn }].
-// names: every target of the item's scope, for skills and agents (their rows name only the waiting ones).
 export function previewTargets(item, names = []) {
   let rows;
   if (item.kind === "extras") rows = [...item.rows];
@@ -982,24 +384,6 @@ export function previewTargets(item, names = []) {
   return rows.sort((a, b) => Number(b.warn) - Number(a.warn) || a.name.localeCompare(b.name));
 }
 
-// sh -c READ_SKILL <name> <dir>: its files (40 at most), "@@", then SKILL.md's first 60 kB.
-// Names sort by byte (LC_ALL=C), so every machine lists the same 40 in the same order whatever
-// its locale.
-export const READ_SKILL = `cd "$1" 2>/dev/null || exit 3
-find . -type f -not -path './.git/*' | sed 's|^\\./||' | LC_ALL=C sort | head -40
-echo @@
-head -c 60000 SKILL.md 2>/dev/null`;
-// sh -c READ_EXTRA <name> <dir>: a folder extra's files as extras sync sees them (41 at most, one
-// past the 40 shown, so a preview knows the list goes on), then as READ_SKILL.
-// DiscoverExtraFiles (internal/sync/extras.go) skips every .git folder and every .metadata.json.
-export const READ_EXTRA = `cd "$1" 2>/dev/null || exit 3
-find . -type d -name .git -prune -o -type f ! -name .metadata.json -print | sed 's|^\\./||' | LC_ALL=C sort | head -41
-echo @@
-head -c 60000 SKILL.md 2>/dev/null`;
-// sh -c READ_FILE <name> <path>: a file's first 60 kB.
-export const READ_FILE = 'head -c 60000 "$1" 2>/dev/null';
-
-// A Markdown file's frontmatter as rows, and the text after it: { meta: [{ key, value }], body }.
 export function splitFrontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(String(text ?? ""));
   if (!m) return { meta: [], body: String(text ?? "") };
@@ -1012,13 +396,10 @@ export function splitFrontmatter(text) {
   return { meta, body: String(text ?? "").slice(m[0].length) };
 }
 
-// One server's settings out of the MCP source file, as rows. Values under env, headers and
-// bearerToken are never returned: only their names.
 const SECRET = /^(env|headers|bearerToken)$/, MASK = "••••••••";
 export function mcpServer(text, name) {
   const lines = String(text ?? "").split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith("#"));
   const depth = (l) => l.match(/^ */)[0].length, bare = (k) => k.trim().replace(/^(["'])(.*)\1$/, "$2");
-  // The file can hold several server lists (the global one, and one per project root): the first that names it wins.
   let start = -1, child = null;
   for (let at = 0; at < lines.length && start < 0; at++) {
     if (!/^\s*servers:\s*$/.test(lines[at])) continue;
@@ -1058,8 +439,6 @@ export function groupItems(items) {
   return { update: by(["update"]), sync: by(["sync", "missing"]), ok: by(["ok", "off"]), notes: by(["note"]) };
 }
 
-// The repository a row came from: a tracked repo by name, a URL source by host/owner/repo
-// (github.com left out), anything else by its source text.
 function sourceLabel(item) {
   if (item.repo) return { label: item.repo, repo: true };
   const m = /^([^/\s]+\.[^/\s]+)\/([^/]+)\/([^/]+)/.exec(item.src);
@@ -1067,8 +446,6 @@ function sourceLabel(item) {
   return { label: m[1] === "github.com" ? `${m[2]}/${m[3]}` : `${m[1]}/${m[2]}/${m[3]}`, repo: true };
 }
 
-// Sources with two or more rows become groups; the rest stay plain rows. Both sorted by label.
-// `repo` is false for a group of local rows.
 export function sourceGroups(items) {
   const by = new Map();
   for (const i of items) {
@@ -1091,8 +468,6 @@ export function counts(items) {
   return c;
 }
 
-// "owner/repo", "github.com/owner/repo" or a URL → something git can clone, and whether the
-// source names one skill inside the repo (then there is nothing to pick).
 export function cloneUrl(source) {
   const s = String(source ?? "").trim().replace(/\/$/, "");
   if (!s) return null;
@@ -1108,7 +483,6 @@ export function cloneUrl(source) {
   return { url: `https://${repo}.git`, single, path, branch: onBranch && parts[4] ? parts[4] : "" };
 }
 
-// Keep exit status authoritative even with valid JSON from an older CLI.
 export function installResult(r) {
   const j = parseJSON(r.stdout), done = j?.skills ?? [], failed = j?.failed ?? [], skipped = j?.skipped ?? [];
   if (j?.error) return { done: null, error: j.error };
@@ -1137,15 +511,12 @@ export function ago(ms) {
   return `${Math.round(s / 3600)}h ago`;
 }
 
-// The message an agent gets when asked to audit a resource.
 export function auditMessage(item) {
   const flag = item.scope === "project" ? " -p" : " -g";
   const kind = item.kind === "agents" ? "agents " : "";
   return `Audit the ${item.kind === "agents" ? "agent" : "skill"} "${item.name}": run \`skillshare audit ${kind}${item.name}${flag} --json\` and \`skillshare diff${flag}\`. Summarize what changed and any findings, then wait for me.`;
 }
 
-// DISCOVER's output → the audit clone and the CLI's exact install plan. Never fall back
-// to filesystem discovery: it can audit one directory and install a different one.
 export function parseDiscover(text) {
   const lines = String(text ?? "").trim().split("\n");
   const dir = lines[0]?.startsWith("@dir ") ? lines.shift().slice(5) : null;
@@ -1165,8 +536,6 @@ export function parseDiscover(text) {
 
 const SEVERITY = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
-// AUDIT's output → whether the audit would stop the install, and the findings that stop it.
-// No readable result (an older CLI) is "unknown": install still audits on its own.
 export function parseAudit(text, dir) {
   const prefix = dir ? `${dir}/r/` : null;
   const findings = [], blocked = [];
@@ -1179,7 +548,7 @@ export function parseAudit(text, dir) {
     read++;
     for (const r of j.results) {
       if (!r.isBlocked) continue;
-      const skill = folder === "." ? "." : folder.split("/").pop(); // "." is the repository root; the caller names it
+      const skill = folder === "." ? "." : folder.split("/").pop();
       blocked.push(skill);
       for (const f of r.findings ?? []) {
         const file = prefix && String(f.file ?? "").startsWith(prefix) ? f.file.slice(prefix.length) : f.file;
@@ -1191,7 +560,6 @@ export function parseAudit(text, dir) {
   return { unknown: read === 0, blocked, findings };
 }
 
-// PREVIEW's output → { path: { local, remote } }, null for a side that deleted the file.
 export function parsePreview(text) {
   const out = {};
   let cur = null;
@@ -1207,8 +575,6 @@ export function parsePreview(text) {
   return out;
 }
 
-// Two versions of a file → each side's lines with the ones the other lacks marked, unchanged
-// runs folded to `context` lines around each change.
 export function diffSides(a, b, context = 2) {
   const x = a == null ? [] : String(a).split("\n"), y = b == null ? [] : String(b).split("\n");
   const n = x.length, m = y.length;

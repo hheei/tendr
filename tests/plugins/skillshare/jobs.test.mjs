@@ -8,8 +8,6 @@ import { join } from "node:path";
 import { createRunner, withShell, AT_ONCE } from "../../../plugins/skillshare/jobs.js";
 import { SWEEP, START } from "../../../plugins/skillshare/model.js";
 
-// A runner over real sh with a fake `skillshare` (body). Like Herdr, each exec's process group
-// is ended when the exec returns. `scripts` records every script the runner executed.
 function fakeRunner(t, body, opts = {}) {
   const root = mkdtempSync(join(tmpdir(), "ss-jobs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -23,7 +21,7 @@ function fakeRunner(t, body, opts = {}) {
     let stdout = "", stderr = "";
     sh.stdout.on("data", (b) => { stdout += b; });
     sh.stderr.on("data", (b) => { stderr += b; });
-    sh.on("exit", () => { try { process.kill(-sh.pid, "SIGKILL"); } catch { /* group already gone */ } });
+    sh.on("exit", () => { try { process.kill(-sh.pid, "SIGKILL"); } catch {  } });
     sh.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
   });
   const readText = (path) => { reads.push(path); return readFile(path, "utf8").catch(() => null); };
@@ -67,7 +65,6 @@ test("the first job on each machine sweeps old job folders once", async (t) => {
 });
 
 test("where cygpath exists, the job's files are read at the path it prints", async (t) => {
-  // Git for Windows' sh: Herdr reads files natively, so it needs C:/... rather than /tmp/...
   const alias = mkdtempSync(join(tmpdir(), "ss-alias-"));
   t.after(() => rmSync(alias, { recursive: true, force: true }));
   const { runner, reads, root } = fakeRunner(t, "echo ok", { cygpath: (r) => `printf %s "$2" | sed "s|^${r}|${alias}/root|"` });
@@ -105,7 +102,6 @@ test("a full machine holds up neither another machine nor this computer, which h
 });
 
 test("a read Herdr refuses gives its slot back", { timeout: 2000 }, async () => {
-  // Herdr rejects a read on another machine it refuses; the job polls past AT_ONCE refusals.
   let reads = 0;
   const exec = async (script) => ({ code: 0, stdout: script === START ? "/job\n" : "", stderr: "" });
   const readText = async (path) => {
@@ -124,7 +120,6 @@ test("calls that never settle, as a closed view's, hold up only their own sessio
   assert.equal((await runner.session().sh(":", [], "spark")).code, 0);
 });
 
-// A Herdr exec on a Windows machine: sh can't start, git is on PATH.
 function windowsProgram(calls, gitPath = "C:/Program Files/Git/ucrt64/libexec/git-core\r\n") {
   return async (command, args, on) => {
     calls.push([command, on]);

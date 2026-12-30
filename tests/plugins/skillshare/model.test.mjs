@@ -4,7 +4,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseGitStatus, sourceLine, driftFrom, targetDrift, buildItems, hookArgs, counts, groupItems, filterItems, sourceGroups, cloneUrl, installResult, newerVersion, parseDiscover, parseAudit, parsePreview, diffSides, mergeMetadata, START, ALIVE, SWEEP, rowState, previewTargets, splitFrontmatter, mcpServer, targetList, mapLanes, needsBothWays, READ_SKILL, eligibleTargets, syncScopes, overviewAnswer, resourceProgress, remoteLine, waitingNames, toggleArgs, optimistic, shownRows, endedRequests, afterRead, afterChecks, DISCOVER, needsLook, waitsForSync, READ_EXTRA, globMatch, matchesFilter, matchRegisteredProject, registeredProjectView, summarizeRegisteredProject, unregisteredT3Projects, overviewMatrix, globalSkillsView, skillAssignments, nextProjectSkillFilter } from "../../../plugins/skillshare/model.js";
+import { parseGitStatus, sourceLine, driftFrom, targetDrift, buildItems, hookArgs, counts, groupItems, filterItems, sourceGroups, cloneUrl, installResult, newerVersion, parseDiscover, parseAudit, parsePreview, diffSides, mergeMetadata, START, ALIVE, SWEEP, rowState, previewTargets, splitFrontmatter, mcpServer, targetList, mapLanes, needsBothWays, READ_SKILL, eligibleTargets, syncScopes, overviewAnswer, resourceProgress, remoteLine, waitingNames, toggleArgs, optimistic, shownRows, endedRequests, afterRead, afterChecks, DISCOVER, needsLook, waitsForSync, READ_EXTRA, globMatch, matchesFilter, matchRegisteredProject, registeredProjectView, summarizeRegisteredProject, unregisteredT3Projects, unregisteredDetectedProjects, DETECTED_PROJECTS_SCRIPT, DETECTED_SOURCES, overviewMatrix, projectHarnessNames, globalSkillsView, skillAssignments, nextProjectSkillFilter, skillMetaOf, projectLibrarySkills, globalLibrarySkills, buildFileTree, statusFields, opPolicy, hasAssignmentChanges, planAssignmentChanges, applyOptimisticState } from "../../../plugins/skillshare/model.js";
+import { mixHex, isLightHex, darkSurfaces, lightSurfaces, dualSurfaces } from "../../../plugins/lib/surfaces.js";
 
 test("git status reads branch, ahead/behind and files", () => {
   const g = parseGitStatus("top /src\n## main...origin/main [ahead 1, behind 2]\n M a.md\n?? b/SKILL.md\n");
@@ -442,19 +443,16 @@ test("extras and memory notes are rows; a target that is not synced waits, named
     targetPaths: [{ name: "claude", path: "C:\\Users\\me\\.claude\\skills" }, { name: "opencode", path: "/home/me/.config/opencode/skills" }],
   };
   const items = buildItems("global", raw);
-  // A missing source is neither in sync nor waiting: sync can't fix it, so it needs a look.
   assert.deepEqual(items.map((i) => [i.state, rowState(i, false), needsLook(i)]),
     [["ok", "AGENTS.md · 1 target", false], ["sync", "changed", false], ["broken", "source missing", true], ["note", "memory note", false]]);
   assert.deepEqual(previewTargets(items[0]), [{ name: "claude", warn: false, text: "import as CLAUDE.md" }]);
   assert.deepEqual(previewTargets(items[1]), [{ name: "opencode", warn: true, text: "drift · merge" }, { name: "/home/me/notes", warn: false, text: "copy" }]);
   assert.deepEqual(previewTargets(items[2]), [{ name: "claude", warn: false, text: "no source · merge" }]);
-  // A memory note is a file inside the memory extra, not a resource of its own: it is not counted.
   assert.deepEqual([counts(items).extras, counts(items).all], [3, 3]);
   assert.deepEqual([waitsForSync(items[2]), items[2].state], [false, "broken"]);
   assert.deepEqual([groupItems(items).ok.map((i) => i.name), groupItems(items).notes.map((i) => i.name)], [["agents"], ["INDEX.md"]]);
   assert.deepEqual(targetList({ global: raw }, "all", items).list, [{ name: "opencode", n: 1 }, { name: "claude", n: 0 }]);
   assert.deepEqual(buildItems("global", { ...raw, pending: ["extras"] }).map((i) => i.state), ["unknown", "unknown", "unknown", "note"]);
-  // A note has no sync state to lose while the memory read runs again or fails.
   for (const read of [{ pending: ["memory"] }, { errors: { memory: "timed out" } }]) assert.equal(buildItems("global", { ...raw, ...read }).at(-1).state, "note");
 });
 
@@ -465,24 +463,17 @@ test("an extra's target matches its target whether written relative, with other 
   assert.equal(name(extra("c:/users/me/.claude/rules"), windows), "claude");
   assert.equal(name(extra("C:\\Users\\Me\\.agents\\rules"), windows), "universal");
   assert.equal(name(extra("C:\\Users\\Me\\notes"), windows), "C:\\Users\\Me\\notes");
-  // Project targets come from status as absolute paths; extras keep the config's relative ones,
-  // which start from the project folder.
   const project = [{ name: "claude", path: "/work/app/.claude/skills" }, { name: "cursor", path: "/work/app/.cursor/skills" }];
   assert.equal(name(extra(".claude/rules"), project, "/work/app", "project"), "claude");
   assert.equal(name(extra("./.cursor/rules/"), project, "/work/app", "project"), "cursor");
   assert.equal(name(extra("docs/rules"), project, "/work/app", "project"), "docs/rules");
-  // A folder whose name only looks like the end of a target's path is not that target's.
   assert.equal(name(extra("app/.claude/rules"), project, "/work/app", "project"), "app/.claude/rules");
   assert.equal(name(extra("docs/rules"), [{ name: "local", path: "/work/docs/skills" }], "/work/app", "project"), "docs/rules");
-  // Without a project folder a relative path stays as written.
   assert.equal(name(extra(".claude/rules"), project), ".claude/rules");
-  // A Windows project folder, as Herdr reports it.
   const win = [{ name: "claude", path: "C:\\Work\\App\\.claude\\skills" }];
   assert.equal(name(extra(".claude/rules"), win, "C:\\Work\\App", "project"), "claude");
-  // On a POSIX machine, folders that differ only in case are different folders.
   assert.equal(name(extra("/home/me/.claude/rules"), [{ name: "custom", path: "/home/me/.Claude/skills" }]), "/home/me/.claude/rules");
   assert.equal(name(extra(".claude/rules"), [{ name: "custom", path: "/work/app/.Claude/skills" }], "/work/app", "project"), ".claude/rules");
-  // The deepest shared folder wins: ~/.config/opencode over a target in ~/.config.
   const nested = [{ name: "opencode", path: "/home/me/.config/opencode/skills" }, { name: "other", path: "/home/me/.config/skills" }];
   assert.equal(name(extra("/home/me/.config/opencode/rules"), nested), "opencode");
   assert.equal(name(extra(".config/opencode/rules"), nested, "/home/me", "project"), "opencode");
@@ -509,7 +500,6 @@ test("an extra waiting on two folders of one target counts once on that target",
 test("an extra whose source is gone needs a look even with no targets", () => {
   const [gone] = buildItems("global", { extras: [{ name: "agents", file: "AGENTS.md", source_dir: "/src/agents", source_exists: false, file_count: 0, targets: [] }] });
   assert.deepEqual([gone.state, gone.sourceMissing, needsLook(gone)], ["broken", true, true]);
-  // A target that reports no source while the source is there still breaks the extra, but its files can be read.
   const [listed] = buildItems("global", { extras: [{ name: "rules", source_dir: "/src/rules", source_exists: true, file_count: 2, targets: [{ path: "/x", mode: "merge", status: "no source" }] }] });
   assert.deepEqual([listed.state, listed.sourceMissing], ["broken", false]);
 });
@@ -517,7 +507,6 @@ test("an extra whose source is gone needs a look even with no targets", () => {
 test("Overview does not call everything in sync while an extra's source is missing", () => {
   assert.deepEqual(overviewAnswer({ total: 3, targets: 2, broken: 1 }), { kind: "look", headline: "1 extra needs a look", sub: "its source is missing, so a sync can't fix it" });
   assert.equal(overviewAnswer({ broken: 2 }).headline, "2 extras need a look");
-  // Something Sync can fix comes first.
   assert.equal(overviewAnswer({ pending: 1, broken: 1 }).kind, "waiting");
 });
 
@@ -528,18 +517,12 @@ test("memory notes never wait for a sync, so a failed memory read leaves sync st
   assert.deepEqual(memory.errors, ["global memory: unknown extras subcommand: memory"]);
   assert.equal(resourceProgress(one({ extras: "offline" })).incomplete, true);
   assert.equal(resourceProgress({ global: { extras: [], pending: ["memory"], errors: {} } }).incomplete, false);
-  // Notes are not counted, so the memory read never holds the Extras count; the extras read does.
   assert.equal(memory.unknown.has("extras"), false);
   assert.equal(resourceProgress({ global: { extras: [], pending: ["memory"], errors: {} } }).unknown.has("extras"), false);
   assert.equal(resourceProgress({ global: { extras: [], memory: { root: "/m", notes: [{ path: "a.md" }] }, pending: [], errors: { memory: "timed out" } } }).unknown.has("extras"), false);
   assert.equal(resourceProgress(one({ extras: "offline" })).unknown.has("extras"), true);
 });
 
-// ---- Detached jobs (START, ALIVE) ----
-
-// Starts a fake `skillshare` (body) the way the panel does, then ends the starting shell's
-// process group, as Herdr does when an exec returns. Resolves to the job's temp folder.
-// After the test, the job is ended and both temp folders removed.
 function startJob(t, body) {
   const bin = mkdtempSync(join(tmpdir(), "ss-bin-"));
   t.after(() => rmSync(bin, { recursive: true, force: true }));
@@ -550,10 +533,10 @@ function startJob(t, body) {
     let out = "";
     sh.stdout.on("data", (b) => { out += b; });
     sh.on("exit", () => {
-      try { process.kill(-sh.pid, "SIGKILL"); } catch { /* group already gone */ }
+      try { process.kill(-sh.pid, "SIGKILL"); } catch {  }
       if (out) t.after(() => {
         const pid = jobPid(out);
-        if (pid > 0) try { process.kill(-pid, "SIGKILL"); } catch { /* job already gone */ }
+        if (pid > 0) try { process.kill(-pid, "SIGKILL"); } catch {  }
         rmSync(out, { recursive: true, force: true });
       });
       resolve(out);
@@ -672,11 +655,7 @@ test("a machine with work of its own syncs both ways only when it has an upstrea
   assert.equal(needsBothWays({ files: [], ahead: 0, behind: 3, upstream: "origin/main" }), false);
 });
 
-// Herdr runs a script with the person's own locale; a file list must not depend on it, or the 40
-// names a preview shows would differ between machines.
 const inLocale = { ...process.env, LC_ALL: "en_US.UTF-8" };
-// Where that locale is missing (a slim Linux image), sort falls back to byte order, so these tests
-// would pass with a plain sort too; say so rather than pass silently.
 const foldsCase = spawnSync("sh", ["-c", "printf 'a\\nZ\\n' | sort"], { encoding: "utf8", env: inLocale }).stdout === "a\nZ\n";
 const noteLocale = (t) => { if (!foldsCase) t.diagnostic("en_US.UTF-8 does not sort case-blind here, so this run can't tell byte order from locale order"); };
 
@@ -720,7 +699,6 @@ test("an agent's targets are the ones that take agents", () => {
   assert.deepEqual(eligibleTargets({ kind: "agents", state: "ok", targets: [] }, one), ["claude"]);
   assert.deepEqual(eligibleTargets({ kind: "agents", state: "sync", targets: ["cursor"] }, one), ["claude", "cursor"]);
   assert.deepEqual(eligibleTargets({ kind: "skills", state: "ok" }, one), ["claude", "codex"]);
-  // diff also lists a target that takes agents alone; a skill does not go there
   const agentsOnly = { diff: { targets: [{ name: "claude", items: [] }, { name: "x", items: [] }] }, skillTargets: ["claude"], agentTargets: ["claude", "x"] };
   assert.deepEqual(eligibleTargets({ kind: "skills", state: "ok" }, agentsOnly), ["claude"]);
   assert.deepEqual(eligibleTargets({ kind: "skills", state: "ok" }, { diff: agentsOnly.diff }), ["claude", "x"]);
@@ -791,7 +769,6 @@ test("a row offers only the change it can take", () => {
   assert.deepEqual([toggleArgs(skill, "enable"), toggleArgs({ kind: "mcp", name: "m", scope: "global" }, "disable")], [null, null]);
 });
 
-// Rows as the panel holds them: two skills, one waiting for an update and one for a sync, per scope.
 const held = (scope) => buildItems(scope, {
   list: [{ name: "archify", relPath: "archify", kind: "skill" }, { name: "figlens", relPath: "figlens", kind: "skill" }, { name: "draft", relPath: "draft", kind: "skill", disabled: true }],
   check: { skills: [{ name: "archify", status: "update_available" }] },
@@ -845,12 +822,11 @@ test("Update all marks every row of that kind and scope that has an update", () 
   assert.deepEqual(states(rows), ["archify:updating", "figlens:sync", "draft:off"]);
 });
 
-// The panel's requests while one read runs: `ended` is what had ended when the read started.
 const uninstall = (items, more = {}) => ({ op: "uninstall", item: items[0], ...more });
 
 test("a request that ends while a read runs outlives that read and asks for another", () => {
   const items = held("global"), req = uninstall(items);
-  const ended = endedRequests([req]); // the read starts while the request still runs
+  const ended = endedRequests([req]);
   req.ended = true;
   const left = afterRead([req], ended, false).pending;
   assert.deepEqual([left, endedRequests(left).length, states(shownRows(items, left, null, null))], [[req], 1, ["figlens:sync", "draft:off"]]);
@@ -948,14 +924,64 @@ test("registeredProjectView slices Project, Global, and All scopes accurately an
 
 test("unregisteredT3Projects excludes already-registered projects and deduplicates paths", () => {
   const registered = [{ name: "cupc", path: "/home/u/cupc", root: "~/cupc" }];
-  const t3 = [
+  const detected = [
     { title: "cupc", path: "/home/u/cupc/" },
+    { title: "simat", path: "/home/u/code/simat", source: "kettu" },
     { title: "herdr-mods", path: "/home/u/code/herdr-mods" },
     { title: "dup", path: "/home/u/code/herdr-mods/" },
   ];
-  assert.deepEqual(unregisteredT3Projects(t3, registered), [
+  assert.deepEqual(unregisteredT3Projects(detected, registered), [
+    { title: "simat", path: "/home/u/code/simat", source: "kettu" },
     { title: "herdr-mods", path: "/home/u/code/herdr-mods" },
   ]);
+});
+
+test("DETECTED_PROJECTS_SCRIPT detects active Kettu and T3 projects, skips archived/internal folders, and deduplicates", () => {
+  const home = mkdtempSync(join(tmpdir(), "ss-detect-"));
+  try {
+    const simat = join(home, "code", "simat");
+    const shared = join(home, "code", "shared");
+    const archived = join(home, "code", "archived");
+    const t3Only = join(home, "code", "t3only");
+    const botWs = join(home, ".local", "share", "kettu", "bots", "b1", "workspace");
+    for (const d of [simat, shared, archived, t3Only, botWs]) mkdirSync(d, { recursive: true });
+    const kettuState = join(home, ".local", "share", "kettu", "state");
+    mkdirSync(kettuState, { recursive: true });
+    writeFileSync(join(kettuState, "projects.json"), JSON.stringify({
+      version: 1,
+      projects: [
+        { path: simat, name: "simat", addedAt: 100, lastOpenedAt: 300 },
+        { path: shared, name: "shared-kettu", addedAt: 100, lastOpenedAt: 200 },
+        { path: archived, name: "archived", addedAt: 100, archivedAt: 150 },
+        { path: botWs, name: "bot", addedAt: 100, lastOpenedAt: 400 },
+      ],
+    }));
+    const t3Data = join(home, ".t3", "userdata");
+    mkdirSync(t3Data, { recursive: true });
+    const initDb = spawnSync("python3", ["-c", `
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE projection_projects (title TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT, updated_at INT)")
+con.execute("INSERT INTO projection_projects VALUES ('shared-t3', ?, NULL, NULL, 500)", (sys.argv[2],))
+con.execute("INSERT INTO projection_projects VALUES ('t3only', ?, NULL, NULL, 400)", (sys.argv[3],))
+con.commit()
+`, join(t3Data, "statev2.sqlite"), shared, t3Only], { encoding: "utf8" });
+    assert.equal(initDb.status, 0, initDb.stderr);
+
+    const run = spawnSync("sh", ["-c", DETECTED_PROJECTS_SCRIPT], {
+      encoding: "utf8",
+      env: { ...process.env, HOME: home, XDG_DATA_HOME: join(home, ".local", "share"), XDG_CONFIG_HOME: join(home, ".config") },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const out = JSON.parse(run.stdout);
+    assert.deepEqual(out, [
+      { title: "simat", path: simat, source: "kettu", sources: ["kettu"] },
+      { title: "shared-kettu", path: shared, source: "kettu", sources: ["kettu", "t3"] },
+      { title: "t3only", path: t3Only, source: "t3", sources: ["t3"] },
+    ]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("overviewMatrix, globalSkillsView, skillAssignments, and nextProjectSkillFilter work cleanly", () => {
@@ -993,14 +1019,15 @@ test("overviewMatrix, globalSkillsView, skillAssignments, and nextProjectSkillFi
   };
   const items = buildItems("global", rawGlobal);
   const mx = overviewMatrix(rawGlobal, items, [cupc], "cupc");
-  assert.deepEqual(mx.harnesses, ["agents", "claude", "antigravity"]);
-  assert.equal(mx.rows.length, 2);
-  assert.equal(mx.rows[0].name, "Global");
-  assert.equal(mx.rows[0].skillCount, 1);
-  assert.equal(mx.rows[0].cells.antigravity.enabled, true);
-  assert.equal(mx.rows[1].name, "cupc");
-  assert.equal(mx.rows[1].cells.agents.wait, 1);
-  assert.equal(mx.rows[1].cells.antigravity.enabled, false);
+  assert.deepEqual(mx.global.harnesses, ["agents", "claude", "antigravity"]);
+  assert.equal(mx.global.skillCount, 1);
+  assert.equal(mx.global.cells.antigravity.enabled, true);
+  assert.equal(mx.global.cells.antigravity.count, 1);
+  assert.deepEqual(mx.projectHarnesses, ["agents", "claude", "codex"]);
+  assert.equal(mx.projects.length, 1);
+  assert.equal(mx.projects[0].name, "cupc");
+  assert.equal(mx.projects[0].cells.agents.wait, 1);
+  assert.equal(mx.projects[0].cells.antigravity, undefined);
 
   const gv = globalSkillsView(rawGlobal, items, [cupc], "agents");
   assert.deepEqual(gv.items.map((i) => i.name), ["mt-pty"]);
@@ -1013,4 +1040,129 @@ test("overviewMatrix, globalSkillsView, skillAssignments, and nextProjectSkillFi
   assert.deepEqual(nextProjectSkillFilter(cupc, { remove: ["atoms-skill"] }), { include: [], exclude: ["*"] });
   const emptyProj = { skills: { include: [], exclude: ["*"] } };
   assert.deepEqual(nextProjectSkillFilter(emptyProj, { add: ["atoms-skill"] }), { include: ["atoms-skill"], exclude: [] });
+});
+
+test("projectLibrarySkills lists all Library skills enabled-first and filters descriptions", () => {
+  const cupc = {
+    name: "cupc", path: "/u/cupc", targets: ["agents", "claude"],
+    skills: { include: ["z-enabled"], exclude: [] },
+    groups: [{ target: "cupc@agents", tools: ["agents"], skillsPath: "/u/cupc/.agents/skills" }],
+  };
+  const rawGlobal = {
+    targets: ["agents", "cupc@agents"],
+    list: [
+      { name: "a-disabled", kind: "skill", relPath: "a-disabled" },
+      { name: "z-enabled", kind: "skill", relPath: "z-enabled" },
+      { name: "m-disabled", kind: "skill", relPath: "m-disabled" },
+    ],
+    diff: { targets: [{ name: "cupc@agents", items: [{ name: "z-enabled", kind: "skill", action: "add", is_sync: true }] }] },
+  };
+  const items = buildItems("global", rawGlobal);
+  const descs = {
+    "a-disabled": { description: "Alpha chemistry tool", version: "v1.2.0" },
+    "z-enabled": "Zeta enabled skill",
+    "m-disabled": { description: "Middle helper", version: "" },
+  };
+  const all = projectLibrarySkills(cupc, rawGlobal, items, "", descs);
+  assert.deepEqual(all.map((r) => [r.item.name, r.enabled, r.version]), [
+    ["z-enabled", true, ""],
+    ["a-disabled", false, "v1.2.0"],
+    ["m-disabled", false, ""],
+  ]);
+  assert.equal(all[0].item.state, "missing");
+  const filtered = projectLibrarySkills(cupc, rawGlobal, items, "chemistry", descs);
+  assert.deepEqual(filtered.map((r) => r.item.name), ["a-disabled"]);
+  assert.deepEqual(skillMetaOf(descs, { rel: "a-disabled" }), { description: "Alpha chemistry tool", version: "v1.2.0" });
+
+  const gl = globalLibrarySkills({ ...rawGlobal, targetFilters: { agents: { include: ["m-disabled"], exclude: [] } } }, items, [cupc], "", descs);
+  assert.deepEqual(gl.harnesses, ["agents"]);
+  assert.deepEqual(gl.rows.map((r) => [r.item.name, r.enabled]), [
+    ["m-disabled", true],
+    ["a-disabled", false],
+    ["z-enabled", false],
+  ]);
+});
+
+test("buildFileTree groups nested paths into folders-first sorted trees", () => {
+  const tree = buildFileTree(["SKILL.md", "scripts/convert.py", "agents/openai.yaml", "scripts/lib/util.py", "README.md"]);
+  assert.deepEqual(tree.map((n) => [n.kind, n.name]), [
+    ["dir", "agents"],
+    ["dir", "scripts"],
+    ["file", "README.md"],
+    ["file", "SKILL.md"],
+  ]);
+  assert.deepEqual(tree[1].children.map((n) => [n.kind, n.name]), [
+    ["dir", "lib"],
+    ["file", "convert.py"],
+  ]);
+  assert.deepEqual(tree[1].children[0].children, [{ kind: "file", name: "util.py", path: "scripts/lib/util.py" }]);
+});
+
+test("shared surfaces, statusFields, opPolicy, assignment planner, and optimistic reducer stay consistent", () => {
+  assert.equal(mixHex("#000000", "#ffffff", 0.5), "#808080");
+  assert.equal(isLightHex("#ffffff"), true);
+  assert.equal(isLightHex("#171a21"), false);
+  const dk = darkSurfaces("#171a21", "#eef1f6");
+  const lt = lightSurfaces("#ffffff", "#141821");
+  assert.equal(dk.light, false);
+  assert.equal(dk.rail, "#171a21");
+  assert.notEqual(dk.canvas, dk.rail);
+  assert.equal(lt.light, true);
+  assert.equal(lt.card, "#ffffff");
+  assert.deepEqual(dualSurfaces({ background: "#171a21", foreground: "#eef1f6" }), dk);
+  assert.deepEqual(dualSurfaces({ background: "#ffffff", foreground: "#141821" }), lt);
+
+  const fields = statusFields({
+    source: { path: "/src" },
+    targets: [
+      { name: "agents", path: "/a", include: ["s1"], exclude: [] },
+      { name: "mcp-only", path: "/m", skills_enabled: false },
+    ],
+    agents: { targets: [{ name: "claude" }] },
+  });
+  assert.deepEqual(fields, {
+    sourcePath: "/src",
+    targets: ["agents", "mcp-only"],
+    targetPaths: [{ name: "agents", path: "/a" }, { name: "mcp-only", path: "/m" }],
+    skillTargets: ["agents"],
+    agentTargets: ["claude"],
+    targetFilters: { agents: { include: ["s1"], exclude: [] } },
+  });
+
+  assert.equal(opPolicy("projectEditSkills").light, true);
+  assert.equal(opPolicy("projectEditSkills").coalesce({ on: null, projectName: "cupc" }), "projectEditSkills::cupc");
+  assert.equal(opPolicy("update").resetChecks, true);
+  assert.equal(opPolicy("sync").phase, "sync");
+  assert.equal(DETECTED_SOURCES.kettu.label, "Kettu");
+  assert.deepEqual(projectHarnessNames({ targets: ["agents", "claude", "antigravity"] }, []), ["agents", "claude", "codex"]);
+  assert.equal(unregisteredDetectedProjects, unregisteredT3Projects);
+
+  const asg = {
+    globalHarnesses: [{ name: "agents", enabled: false, emptyExcluded: true, viaGlob: false, lastInclude: false }],
+    projects: [{ name: "cupc", tools: ["agents"], enabled: false, include: [], exclude: ["*"], missing: false }],
+    projectHarnesses: ["agents", "claude", "codex"],
+  };
+  const draft = { global: new Set(["agents"]), projects: new Set(["cupc"]), projectTargets: new Map([["cupc", new Set(["agents", "codex"])]]) };
+  assert.equal(hasAssignmentChanges(asg, draft), true);
+  const req = planAssignmentChanges(asg, draft, "atoms-skill", { on: "judy" });
+  assert.deepEqual(req, {
+    op: "applyAssignments",
+    on: "judy",
+    project: null,
+    skillName: "atoms-skill",
+    globalAdd: ["agents"],
+    globalRemove: [],
+    clearExcludeStar: ["agents"],
+    addExcludeStar: [],
+    projectEdits: [{ projectName: "cupc", include: ["atoms-skill"], exclude: [] }],
+    projectTargetEdits: [{ projectName: "cupc", targets: ["agents", "codex"] }],
+  });
+
+  const reduced = applyOptimisticState(
+    { raw: { global: { targetFilters: { agents: { include: [], exclude: ["*"] } } } }, projects: [{ name: "cupc", targets: ["agents"], skills: { include: [], exclude: ["*"] } }] },
+    req,
+  );
+  assert.deepEqual(reduced.raw.global.targetFilters.agents, { include: ["atoms-skill"], exclude: [] });
+  assert.deepEqual(reduced.projects[0].skills, { include: ["atoms-skill"], exclude: [] });
+  assert.deepEqual(reduced.projects[0].targets, ["agents", "codex"]);
 });

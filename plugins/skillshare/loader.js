@@ -1,20 +1,15 @@
-// What the panel reads from a machine: the Resources tab's data and one Machines card. No Herdr
-// imports and no view state: main.js decides when to load and whether a result is still wanted,
-// and the tests pass a fake machine.
-//   io.job(args, { on, cwd, script }): skillshare (or a script of ours) run detached;
-//   io.run(args, { on, cwd }): a short read; io.sh(script, args, on): one exec of a script.
-import { NOT_RUN, GIT_STATUS, PROJECT, T3_PROJECTS_SCRIPT, SKILL_DESCRIPTIONS_SCRIPT, READ_SKILL, READ_EXTRA, READ_FILE, parseJSON, failure, flag, parseGitStatus, driftFrom, targetDrift, splitFrontmatter, mcpServer } from "./model.js";
+import { NOT_RUN, GIT_STATUS, PROJECT, DETECTED_PROJECTS_SCRIPT, SKILL_DESCRIPTIONS_SCRIPT, READ_SKILL, READ_EXTRA, READ_FILE } from "./scripts.js";
+import { statusFields, driftFrom, targetDrift } from "./project-model.js";
+import { parseJSON, failure, flag, parseGitStatus, splitFrontmatter, mcpServer } from "./model.js";
 
 const scopesOf = (project) => (project ? ["project", "global"] : ["global"]);
 const at = (on, project, scope) => ({ on, cwd: scope === "project" ? project : null });
 
-// The project skillshare uses for the first of folders that is one, or null.
 export async function findProject({ sh }, on, folders) {
   const r = await sh(`for d in "$@"; do [ -n "$d" ] || continue; ${PROJECT.replace(/\$1/g, "$d")} && exit 0; done; true`, folders, on);
   return r.stdout.trim() || null;
 }
 
-// Registered global `projects:` folders on a machine; returns [] when unavailable.
 export async function loadProjects({ run }, on) {
   try {
     const r = await run(["project", "list", "--json", "-g"], { on });
@@ -26,10 +21,9 @@ export async function loadProjects({ run }, on) {
   }
 }
 
-// Active T3 Code projects on a machine (read-only); returns [] when unavailable.
-export async function loadT3Projects({ sh }, on) {
+export async function loadDetectedProjects({ sh }, on) {
   try {
-    const r = await sh(T3_PROJECTS_SCRIPT, [], on);
+    const r = await sh(DETECTED_PROJECTS_SCRIPT, [], on);
     if (r.code !== 0) return [];
     const j = parseJSON(r.stdout);
     return Array.isArray(j) ? j : [];
@@ -37,8 +31,8 @@ export async function loadT3Projects({ sh }, on) {
     return [];
   }
 }
+export const loadT3Projects = loadDetectedProjects;
 
-// Map of skill relPath -> SKILL.md frontmatter description for read-first lists.
 export async function loadSkillDescriptions({ sh }, on, sourcePath = "") {
   try {
     const r = await sh(SKILL_DESCRIPTIONS_SCRIPT, [sourcePath || ""], on);
@@ -50,18 +44,14 @@ export async function loadSkillDescriptions({ sh }, on, sourcePath = "") {
   }
 }
 
-// Each read publishes independently. Keep the previous values during refresh, but track
-// pending and failed sections separately so a stale value never claims a fresh sync verdict.
 export async function loadResources(io, on, project, network, progress = (_snapshot) => {}, previous = {}) {
   const commands = { list: ["list", "--all"], diff: ["diff"], mcp: ["mcp", "list"], plugins: ["plugin", "list"], hooks: ["hooks", "list"], extras: ["extras", "list"], memory: ["extras", "memory", "list"], status: ["status"] };
   const raw = {};
-  // root: the project folder, which a project's relative extras paths start from.
   for (const scope of scopesOf(project)) raw[scope] = { ...previous[scope], pending: Object.keys(commands), errors: {}, took: {}, error: null, root: scope === "project" ? project : null };
   let git = null, version = null;
   const snapshot = () => ({ raw: Object.fromEntries(Object.entries(raw).map(([scope, one]) => [scope, { ...one, pending: [...one.pending], errors: { ...one.errors }, took: { ...one.took } }])), git, version,
     error: Object.entries(raw).flatMap(([scope, one]) => Object.entries(one.errors).map(([name, message]) => `${scope} ${name}: ${message}`)).join("\n") || null });
   const publish = () => progress(snapshot());
-  const names = (list) => (list ?? []).map((x) => x.name).filter(Boolean);
   publish();
   await Promise.all(scopesOf(project).flatMap((scope) => Object.entries(commands).map(async ([name, args]) => {
     const one = raw[scope], start = Date.now(), opt = at(on, project, scope);
@@ -72,14 +62,7 @@ export async function loadResources(io, on, project, network, progress = (_snaps
       if (r.code !== 0 || value == null || (name === "list" && !Array.isArray(value))) throw new Error(failure(r, `skillshare ${args.join(" ")}`));
       if (name === "status") {
         status = value;
-        Object.assign(one, {
-          sourcePath: value.source?.path ?? null,
-          targets: names(value.targets),
-          targetPaths: (value.targets ?? []).map((x) => ({ name: x.name, path: x.path })),
-          skillTargets: names((value.targets ?? []).filter((x) => x.skills_enabled !== false)),
-          agentTargets: names(value.agents?.targets),
-          targetFilters: Object.fromEntries((value.targets ?? []).filter((x) => x.name && ((x.include?.length) || (x.exclude?.length))).map((x) => [x.name, { include: x.include ?? [], exclude: x.exclude ?? [] }])),
-        });
+        Object.assign(one, statusFields(value));
         if (scope === "global") version = value.version ?? null;
       } else one[name] = value;
     } catch (e) {
@@ -90,7 +73,6 @@ export async function loadResources(io, on, project, network, progress = (_snaps
       one.took[name] = (Date.now() - start) / 1000;
       publish();
     }
-    // Source state does not wait for any resource inventory (especially native plugins).
     if (name === "status" && scope === "global") {
       try {
         if (one.errors.status) git = { error: one.errors.status };
@@ -106,8 +88,6 @@ export async function loadResources(io, on, project, network, progress = (_snaps
   return snapshot();
 }
 
-// What has an update upstream, per scope: { [scope]: { check, checkAgents } }. Slow: it asks
-// every source's remote.
 export async function loadChecks(io, on, project) {
   const out = {};
   for (const scope of scopesOf(project)) {
@@ -118,10 +98,6 @@ export async function loadChecks(io, on, project) {
   return out;
 }
 
-// One Machines card: the CLI's version and health, drift, and the source's git state. A read Herdr
-// did not run fails the card with Herdr's reason, and a status that fails (no config yet) with the
-// CLI's, so neither is mistaken for a missing skillshare or a machine in sync. Only the shell's 127
-// (no skillshare command) means skillshare is missing.
 export async function loadMachine(io, on) {
   const ran = (r) => { if (r.code === NOT_RUN) throw new Error(r.stderr); return r; };
   const [host, doctor, diff, status] = await Promise.all([
@@ -140,21 +116,13 @@ export async function loadMachine(io, on) {
   };
 }
 
-// What a preview shows beyond the row: a skill's files and SKILL.md, an agent's file, an MCP
-// server's settings (mcpPath is the MCP source file), or an extra's files.
-// { files, dir, meta, body } | { server } | { gone } | { error }; an extra's also names the file shown.
 export async function loadPreview(io, on, project, item, mcpPath) {
   if (item.kind === "mcp") return { server: mcpPath ? mcpServer((await io.sh(READ_FILE, [mcpPath], on)).stdout, item.name) : null };
   if (item.kind === "extras") {
-    // A missing source has nothing to read, and reading again won't change that.
     if (item.sourceMissing) return { gone: `${item.file ? `${item.dir}/${item.file}` : item.dir} is missing. Create it, or remove the extra.` };
     if (item.extra !== "folder") return { files: [item.file], file: item.file, dir: item.dir, ...(await loadFile(io, on, item.dir, item.file)) };
-    // A folder lists only the files extras sync sends, and shows its SKILL.md, which READ_EXTRA
-    // already read, else its first file. A folder holds no SKILL.md as a rule, so READ_EXTRA
-    // ending non-zero is not an error here.
     const r = await io.sh(READ_EXTRA, [item.dir], on), cut = r.stdout.indexOf("@@\n");
     if (cut < 0) return { error: `${item.dir} could not be read.` };
-    // READ_EXTRA lists one name past the 40 shown: more says the list goes on.
     const listed = r.stdout.slice(0, cut).split("\n").filter(Boolean), text = r.stdout.slice(cut + 3);
     const files = listed.slice(0, 40), more = listed.length > 40;
     if (text && !files.includes("SKILL.md")) { files.unshift("SKILL.md"); files.length = Math.min(files.length, 40); }
@@ -173,12 +141,10 @@ export async function loadPreview(io, on, project, item, mcpPath) {
   const cut = r.stdout.indexOf("@@\n");
   if (r.code !== 0 || cut < 0) return { error: `${dir} could not be read.` };
   const files = r.stdout.slice(0, cut).split("\n").filter(Boolean), text = r.stdout.slice(cut + 3);
-  // The list stops at 40 names; the document it shows is always one of them.
   if (text && !files.includes("SKILL.md")) files.unshift("SKILL.md");
   return { files, dir, ...splitFrontmatter(text) };
 }
 
-// Another file of a previewed skill.
 export async function loadFile(io, on, dir, file) {
   const text = (await io.sh(READ_FILE, [`${dir}/${file}`], on)).stdout;
   return /\.md$/i.test(file) ? splitFrontmatter(text) : { meta: [], body: text, plain: true };
