@@ -179,30 +179,10 @@ export function createDetailMethods({ machineIO, request }) {
           });
           const projectCardRows = (asg.projects ?? []).map((pr, idx) => {
             const on = this.assignProjects.has(pr.name);
-            const curTargets = this.assignProjectTargets.get(pr.name) ?? new Set(pr.tools ?? []);
-            if (!this.assignProjectTargets.has(pr.name)) this.assignProjectTargets.set(pr.name, curTargets);
             const flip = (c) => { if (on) this.assignProjects.delete(pr.name); else this.assignProjects.add(pr.name); c.notify(); };
-            const rowHarnesses = sortHarnesses([...projectHarnesses, ...(pr.tools ?? [])]);
-            const harnessIcons = rowHarnesses.map((h) => {
-              const harnessOn = curTargets.has(h);
-              const active = harnessOn && on;
-              return div().id(`asg-ph-${pr.name}-${h}`).size(24).flex_none().flex().items_center().justify_center()
-                .rounded(RADIUS.mark).cursor_pointer()
-                .hover((st) => st.bg(t.hover))
-                .tooltip(h)
-                .on_mouse_down("left", stop)
-                .on_click((_e, c) => {
-                  c.stop_propagation();
-                  if (curTargets.has(h)) {
-                    if (curTargets.size <= 1) return;
-                    curTargets.delete(h);
-                  } else {
-                    curTargets.add(h);
-                  }
-                  c.notify();
-                })
-                .child(agentIcon(t, h, 15, { active }));
-            });
+            const harnessIcons = (pr.tools ?? []).map((h) => div().id(`asg-ph-${pr.name}-${h}`).size(20).flex_none().flex().items_center().justify_center()
+              .tooltip(h)
+              .child(agentIcon(t, h, 14, { active: on })));
             return h_flex().id(`asg-p-${pr.name}`).h(40).px(12).gap(10).items_center()
               .when(idx > 0, (el) => el.border_t(1).border_color(t.border))
               .cursor_pointer().hover((st) => st.bg(t.hover))

@@ -25,7 +25,7 @@ import { operate } from "./operations.js";
 import { findProject, loadProjects, loadDetectedProjects, loadSkillDescriptions, loadResources, loadChecks, loadMachine } from "./loader.js";
 import { dualSurfaces } from "../lib/surfaces.js";
 import {
-  RADIUS, TEXT, button, dot, field, floating, iconButton, row, segments, spinner, stop, tag, toggle,
+  RADIUS, TEXT, CLEAR, button, dot, field, floating, iconButton, row, segments, spinner, stop, tag, tint, toggle,
   separatedRows, surfaceCard, surfaceGroup, sectionAction, toolbarCapsule, capsuleItem, windowFrame,
 } from "../lib/ui.js";
 import {
@@ -118,6 +118,7 @@ export default class Skillshare extends View {
       if (hidden()) return;
       const n = channel.notice();
       if (n && expired(n) && this.shownNotice !== n.at) { this.shownNotice = n.at; cx.notify(); }
+      if (this.copiedNoticeText && Date.now() - this.copiedNoticeAt >= 1500) { this.copiedNoticeText = null; cx.notify(); }
     });
     cx.timer.every(MACHINES_POLL, (cx) => { if (this.view === "machines" && !hidden()) this.loadMachines(cx); });
     cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "focus") this.handle.focus(); cx.notify(); } });
@@ -140,6 +141,9 @@ export default class Skillshare extends View {
     this.selectedProject = null;
     this.selectedDetected = null;
     this.forceSync = null;
+    this.copiedNoticeText = null;
+    this.copiedNoticeAt = 0;
+    this.skillOrder = new Map();
     this.hoveredRow = null;
     this.hoveredDetected = null;
     this.opQueue = [];
@@ -169,6 +173,24 @@ export default class Skillshare extends View {
     });
     this._selectGlobalSkills = memo((g, items, ps, query, descs) => globalLibrarySkills(g, items, ps, query, descs));
     this._selectProjectSkills = memo((selected, g, items, query, descs) => projectLibrarySkills(selected, g, items, query, descs));
+  }
+
+  stableOrder(bucket, rows) {
+    if (!this.skillOrder) this.skillOrder = new Map();
+    if (!this.loadedAt || !rows.length) return rows;
+    let order = this.skillOrder.get(bucket);
+    if (!order) {
+      order = new Map(rows.map((r, i) => [r.item.key, i]));
+      this.skillOrder.set(bucket, order);
+      return rows;
+    }
+    return [...rows].sort((a, b) => {
+      const ia = order.get(a.item.key), ib = order.get(b.item.key);
+      if (ia !== undefined && ib !== undefined) return ia - ib;
+      if (ia !== undefined) return -1;
+      if (ib !== undefined) return 1;
+      return Number(b.enabled) - Number(a.enabled) || a.item.label.localeCompare(b.item.label);
+    });
   }
 
   close() {
@@ -352,7 +374,8 @@ export default class Skillshare extends View {
         if (res.projectName) { this.selectedDetected = null; this.selectedProject = res.projectName; }
         if (res.removedProject && this.selectedProject === res.removedProject) this.selectedProject = null;
         this.forceSync = res.forceSync ?? null;
-        if (res.kind) channel.say(res.kind, res.text);
+        if (res.kind === "warn" || res.kind === "error") channel.say(res.kind, res.text);
+        else if (res.kind === "done") channel.clearNotice();
         if (res.kind === "error") drop();
       } catch (e) { drop(); throw e; } finally {
         req.ended = true;
@@ -444,6 +467,7 @@ export default class Skillshare extends View {
       if (overlayId) closeOverlay(overlayId);
     };
     const refreshNow = (context) => {
+      this.skillOrder?.clear();
       this.refresh(context, true);
       if (this.view === "machines") { this.machinesAt = 0; this.loadMachines(context); }
     };
@@ -466,6 +490,7 @@ export default class Skillshare extends View {
             ? this.renderLibrary(t, ctx, s, refreshNow)
             : this.renderOverview(t, ctx, s, refreshNow);
 
+    const statusEl = this.renderStatus(t, s);
     return windowFrame(t, "skillshare")
       .track_focus(this.handle)
       .on_key_down((e, context) => {
@@ -483,7 +508,7 @@ export default class Skillshare extends View {
         .child(nav)
         .child(v_flex().id("skillshare-content").flex_1().min_w(0).h_full().min_h(0).bg(s.canvas)
           .child(pageBody)
-          .child(this.renderStatus(t, s))));
+          .when(Boolean(statusEl), (el) => el.child(statusEl))));
   }
 
   renderNav(t, s, ctx, { overlayId, closeWindow, hostLabel, waitingTargets, globalCount, libraryCount, machinesAttention, projData }) {
@@ -514,7 +539,7 @@ export default class Skillshare extends View {
       .when(this.view === "overview", (el) => el.bg(s.navActive))
       .when(this.view !== "overview", (el) => el.hover((st) => st.bg(s.navHover)))
       .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { this.selectedDetected = null; this.view = "overview"; cx.notify(); })
+      .on_click((_e, cx) => { this.skillOrder?.clear(); this.selectedDetected = null; this.view = "overview"; cx.notify(); })
       .child(navIcon(waitingTargets > 0 ? "nav-overview-warn" : "nav-overview-ok", 26))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(TEXT.body).line_height("16px").font_medium().text_color(t.foreground).child("Overview"))
@@ -539,7 +564,7 @@ export default class Skillshare extends View {
         .when(sum.drift > 0, (el) => el.child(dot(t.blocked)))
         .child(div().text_size(TEXT.tiny).text_color(sum.drift > 0 ? t.blocked : t.muted).child(String(sum.skills.length)));
       return navItem(`proj-${p.name}`, p.name, p.missing ? "nav-project-missing" : "nav-project", isActive,
-        (_e, cx) => { this.selectedDetected = null; this.selectedProject = p.name; this.view = "projects"; cx.notify(); },
+        (_e, cx) => { this.skillOrder?.clear(); this.selectedDetected = null; this.selectedProject = p.name; this.view = "projects"; cx.notify(); },
         right, Boolean(p.missing), p.name === matchedName ? dot(t.accent) : null);
     });
 
@@ -581,13 +606,13 @@ export default class Skillshare extends View {
         .child(overviewRow)
         .child(div().h(10).flex_none())
         .child(navItem("nav-global", "Global", "nav-global", this.view === "global",
-          (_e, cx) => { this.selectedDetected = null; this.globalHarness = "all"; this.view = "global"; cx.notify(); },
+          (_e, cx) => { this.skillOrder?.clear(); this.selectedDetected = null; this.globalHarness = "all"; this.view = "global"; cx.notify(); },
           div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(globalCount))))
         .child(navItem("nav-library", "Library", "nav-library", this.view === "library",
-          (_e, cx) => { this.selectedDetected = null; this.view = "library"; cx.notify(); },
+          (_e, cx) => { this.skillOrder?.clear(); this.selectedDetected = null; this.view = "library"; cx.notify(); },
           div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(libraryCount))))
         .child(navItem("nav-machines", "Machines", "nav-machines", this.view === "machines",
-          (_e, cx) => { this.selectedDetected = null; this.view = "machines"; this.machinesAt = 0; cx.notify(); },
+          (_e, cx) => { this.skillOrder?.clear(); this.selectedDetected = null; this.view = "machines"; this.machinesAt = 0; cx.notify(); },
           machinesAttention ? dot(t.blocked) : null))
         .child(div().h(12).flex_none())
         .child(div().px(8).pb(4).text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Projects"))
@@ -681,6 +706,7 @@ export default class Skillshare extends View {
     const renderGlobalSummary = () => {
       const g = matrix.global;
       const openGlobal = (_e, cx) => {
+        this.skillOrder?.clear();
         this.globalHarness = "all";
         this.view = "global";
         cx.notify();
@@ -728,6 +754,7 @@ export default class Skillshare extends View {
         .id(`mx-${r.id}`).min_h(40).px(12).py(6).gap(6).items_center()
         .cursor_pointer().hover((st) => st.bg(s.rowHover)).on_mouse_down("left", stop)
         .on_click((_e, cx) => {
+          this.skillOrder?.clear();
           this.selectedDetected = null;
           this.selectedProject = r.name;
           this.view = "projects";
@@ -882,8 +909,9 @@ export default class Skillshare extends View {
         list = v_flex().px(24).pb(24)
           .child(surfaceGroup(s, t, "Skills", "0 in Library", surfaceCard(s, [div().p(14).child(note(t, this.query ? "Nothing matches the filter." : "No skills in Library yet. Click Add to install one."))]), addGlobalAction));
       } else {
-        const activeCount = gl.rows.filter((r) => r.enabled).length;
-        const cardRows = gl.rows.map(({ item: it, enabled, activeSet, description, version }) => {
+        const orderedGlobal = this.stableOrder("global", gl.rows);
+        const activeCount = orderedGlobal.filter((r) => r.enabled).length;
+        const cardRows = orderedGlobal.map(({ item: it, enabled, activeSet, description, version }) => {
           const statusColor = enabled && (needsLook(it) || it.diagnostic) ? t.blocked
             : enabled ? ({ update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[it.state] ?? null) : null;
           const harnessIcons = gl.harnesses.map((h) => {
@@ -1273,9 +1301,24 @@ export default class Skillshare extends View {
       refreshNow,
     });
 
-    const tools = v_flex().flex_none().px(24).pb(12).gap(8)
+    const harnessBar = h_flex().gap(6).items_center().flex_wrap()
+      .child(div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child("Harnesses"))
+      .children(projectHarnesses.map((h) => {
+        const active = (selected.targets ?? []).includes(h);
+        return h_flex().id(`ph-${selected.name}-${h}`).h(24).px(9).gap(5).flex_none().items_center().rounded_full()
+          .border_1().border_color(active ? s.border : s.subtleBorder)
+          .bg(active ? s.card : CLEAR)
+          .cursor_pointer().hover((st) => st.bg(s.rowHover))
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => toggleHarness(h, cx))
+          .child(agentIcon(t, h, 13, { active }))
+          .child(div().text_size(TEXT.tiny).font_medium().text_color(active ? t.foreground : t.muted).child(h));
+      }));
+
+    const tools = v_flex().flex_none().px(24).pb(12).gap(10)
       .when(Boolean(selected.root || selected.path), (el) => el
         .child(div().truncate().font_family(mono()).text_size(TEXT.tiny).text_color(t.muted).child(selected.root || selected.path || "")))
+      .child(harnessBar)
       .child(field(t, "skill-filter", this.filter, { icon: glyphPath("search"), pill: true, bg: s.field }));
 
     let skillRows;
@@ -1285,21 +1328,11 @@ export default class Skillshare extends View {
       skillRows = v_flex().px(24).pb(24)
         .child(surfaceGroup(s, t, "Skills", "0 in Library", surfaceCard(s, [div().p(14).child(note(t, this.query ? "Nothing matches the filter." : "No skills in Library yet. Click Add to install one."))]), addProjAction));
     } else {
-      const activeCount = listed.filter((r) => r.enabled).length;
-      const cardRows = listed.map(({ item: it, enabled, description, version }) => {
+      const orderedListed = this.stableOrder(`project:${selected.name}`, listed);
+      const activeCount = orderedListed.filter((r) => r.enabled).length;
+      const cardRows = orderedListed.map(({ item: it, enabled, description, version }) => {
         const statusColor = enabled && (needsLook(it) || it.diagnostic) ? t.blocked
           : enabled ? ({ update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[it.state] ?? null) : null;
-        const harnessIcons = projectHarnesses.map((h) => {
-          const harnessOn = (selected.targets ?? []).includes(h);
-          const active = harnessOn && enabled;
-          return div().id(`ph-${selected.name}-${it.key}-${h}`).size(24).flex_none().flex().items_center().justify_center()
-            .rounded(RADIUS.mark).cursor_pointer()
-            .hover((st) => st.bg(s.rowHover))
-            .tooltip(h)
-            .on_mouse_down("left", stop)
-            .on_click((_e, cx) => { cx.stop_propagation(); toggleHarness(h, cx); })
-            .child(agentIcon(t, h, 15, { active }));
-        });
         return h_flex().id(`prow-${selected.name}-${it.key}`).px(12).py(10).gap(12).items_center()
           .cursor_pointer().hover((st) => st.bg(s.rowHover))
           .on_mouse_down("left", stop)
@@ -1311,12 +1344,10 @@ export default class Skillshare extends View {
               .when(Boolean(version), (el) => el.child(div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(version))))
             .child(div().text_size(TEXT.small).line_height("17px").max_h(34).overflow_hidden().text_color(enabled ? t.muted : t.dim)
               .child(description || rowState(it, false))))
-          .child(h_flex().flex_none().gap(10).items_center()
-            .child(h_flex().flex_none().gap(2).items_center().children(harnessIcons))
-            .child(toggle(t, `ptog-${selected.name}-${it.key}`, enabled, (cx) => toggleSkill(it, enabled, cx))));
+          .child(toggle(t, `ptog-${selected.name}-${it.key}`, enabled, (cx) => toggleSkill(it, enabled, cx)));
       });
       skillRows = v_flex().px(24).pb(24)
-        .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${listed.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), `plist-${selected.name}`), addProjAction));
+        .child(surfaceGroup(s, t, "Skills", `${activeCount} active · ${orderedListed.length} in Library`, surfaceCard(s, separatedRows(s, cardRows), `plist-${selected.name}`), addProjAction));
     }
     return v_flex().id("projects-page").flex_1().min_w(0).h_full().min_h(0)
       .child(header).child(tools)
@@ -1397,30 +1428,56 @@ export default class Skillshare extends View {
 
   renderStatus(t, s = dualSurfaces(t)) {
     const bar = this.statusBar(t, s);
-    return div().id("status").flex_none().overflow_hidden().h(bar ? 34 : 0).transition("height", { duration: 180, easing: "ease-out" })
-      .children([bar].filter(Boolean));
+    if (!bar) return null;
+    return div().id("status").flex_none().px(24).pt(4).pb(14).child(bar);
   }
 
   statusBar(t, s = dualSurfaces(t)) {
     const n = channel.notice(), busy = channel.busyText();
-    if (busy) {
-      return h_flex().h(34).flex_none().px(16).gap(7).items_center().border_t(1).border_color(s.subtleBorder)
-        .text_size(TEXT.small).text_color(t.working).child(spinner(t.working)).child(div().min_w(0).truncate().child(busy));
+    const quietLight = new Set(["projectEditSkills", "projectEditTargets", "globalEditSkills"]);
+    const activeOps = this.pending.filter((r) => !r.ended);
+    const onlyLightToggle = activeOps.length > 0 && activeOps.every((r) => quietLight.has(r.op));
+    if (busy && !onlyLightToggle) {
+      return h_flex().min_h(36).px(14).py(9).gap(9).items_center().rounded(RADIUS.card)
+        .bg(s.card).border_1().border_color(s.border)
+        .text_size(TEXT.small).text_color(t.muted)
+        .child(spinner(t.muted, 13))
+        .child(div().flex_1().min_w(0).line_height("18px").child(busy));
     }
-    if (!n || expired(n)) {
+    const copyNotice = (text, cx) => {
+      try { cx.write_to_clipboard(text); } catch {}
+      this.copiedNoticeText = text;
+      this.copiedNoticeAt = Date.now();
+      cx.notify();
+    };
+    const isCopied = (text) => Boolean(this.copiedNoticeText === text && Date.now() - this.copiedNoticeAt < 2000);
+    if (!n || expired(n) || (n.kind !== "warn" && n.kind !== "error")) {
       if (this.stopped) {
-        return h_flex().h(34).flex_none().px(16).gap(7).items_center().border_t(1).border_color(s.subtleBorder).text_size(TEXT.small).text_color(t.ansi1)
-          .child(icon("alert", 13, t.ansi1)).child(div().flex_1().min_w(0).truncate().child("Pull stopped · same files changed"))
+        const text = "Pull stopped · same files changed";
+        const copied = isCopied(text);
+        return h_flex().id("notice").min_h(36).px(14).py(9).gap(10).items_center().rounded(RADIUS.card)
+          .bg(s.card).border_1().border_color(tint(copied ? t.ansi2 : t.ansi1, "44"))
+          .cursor_pointer().hover((st) => st.bg(s.rowHover))
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => copyNotice(text, cx))
+          .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : t.ansi1))
+          .child(div().flex_1().min_w(0).text_size(TEXT.small).line_height("18px").text_color(copied ? t.ansi2 : t.foreground).child(copied ? "Copied" : text))
           .child(button(t, "review", "Review conflicts", () => this.openConflict(), { small: true, pill: true }));
       }
       return null;
     }
-    const color = { done: t.ansi2, warn: t.blocked, error: t.ansi1, info: t.muted }[n.kind] ?? t.muted;
+    const accent = n.kind === "error" ? t.ansi1 : t.blocked;
+    const copied = isCopied(n.text);
     const force = n.kind === "warn" ? this.forceSync : null;
-    return h_flex().id("notice").h(34).flex_none().px(16).gap(7).items_center().border_t(1).border_color(s.subtleBorder).text_size(TEXT.small).text_color(color)
-      .child(icon(n.kind === "done" ? "check" : "alert", 13, color)).child(div().flex_1().min_w(0).truncate().child(n.text))
+    return h_flex().id("notice").min_h(36).px(14).py(9).gap(10).items_center().rounded(RADIUS.card)
+      .bg(s.card).border_1().border_color(tint(copied ? t.ansi2 : accent, "44"))
+      .cursor_pointer().hover((st) => st.bg(s.rowHover))
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => copyNotice(n.text, cx))
+      .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : accent))
+      .child(div().flex_1().min_w(0).text_size(TEXT.small).line_height("18px").text_color(copied ? t.ansi2 : t.foreground).child(copied ? "Copied" : n.text))
       .when(Boolean(force), (el) => el.child(button(t, "force-sync", "Force sync", () => { const req = this.forceSync; this.forceSync = null; if (req) request(req); }, { small: true, pill: true })))
-      .child(iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => { this.forceSync = null; channel.clearNotice(); }, { size: 20 }));
+      .child(iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => { this.forceSync = null; this.copiedNoticeText = null; channel.clearNotice(); }, { size: 20 }));
   }
 
   openConflict() {

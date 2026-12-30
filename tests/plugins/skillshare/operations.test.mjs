@@ -183,7 +183,7 @@ test("projectSync and sync surface kept-local warnings and offer forceSync", asy
   });
   const res = await operate({ op: "projectSync", on: "judy", projectName: "cupc" }, io);
   assert.equal(res.kind, "warn");
-  assert.equal(res.text, warnText);
+  assert.equal(res.text, "cupc@agents: kept local: atoms-skill");
   assert.deepEqual(res.forceSync, {
     op: "sync", on: "judy", project: null, scopes: ["global"], plugins: false, label: "cupc", force: true,
   });

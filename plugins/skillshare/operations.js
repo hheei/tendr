@@ -17,7 +17,9 @@ const keptLocalWarnings = (stdout) => {
     ...(Array.isArray(j.warnings) ? j.warnings : []),
     ...(Array.isArray(j.sync?.warnings) ? j.sync.warnings : []),
     ...((Array.isArray(j.details) ? j.details : []).flatMap((d) => (Array.isArray(d?.warnings) ? d.warnings : []))),
-  ].filter((w) => typeof w === "string" && /kept local|--force/i.test(w));
+  ]
+    .filter((w) => typeof w === "string" && /kept local|--force/i.test(w))
+    .map((w) => w.replace(/\s*\(sync --force[^)]*\)\s*$/i, "").trim());
   return [...new Set(list)];
 };
 
@@ -44,7 +46,7 @@ const OPS = {
     }
     if (warnings.length) {
       return {
-        ...warn(warnings[0]),
+        ...warn(warnings.join(" · ")),
         forceSync: {
           op: "sync",
           on: req.on ?? null,
@@ -72,7 +74,7 @@ const OPS = {
     const warnings = keptLocalWarnings(r.stdout);
     if (warnings.length) {
       return {
-        ...warn(warnings[0]),
+        ...warn(warnings.join(" · ")),
         forceSync: {
           op: "sync",
           on: req.on ?? null,

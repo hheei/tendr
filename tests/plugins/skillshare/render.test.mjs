@@ -382,8 +382,9 @@ test("Overview matrix, Global tab, and Projects tab render cleanly with descript
   assert.ok(projText.indexOf("atoms-skill") < projText.indexOf("mt-pty"), "enabled skills appear before disabled skills");
   const projNodes = flatten(projTree);
   assert.ok(projNodes.find((n) => n.id === "ptog-cupc-global:skills:atoms-skill"), "has unified toggle switch");
-  assert.ok(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-agents"), "has agents harness icon");
-  assert.ok(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-codex"), "has codex harness icon");
+  assert.ok(projNodes.find((n) => n.id === "ph-cupc-agents"), "has project-level agents harness chip");
+  assert.ok(projNodes.find((n) => n.id === "ph-cupc-codex"), "has project-level codex harness chip");
+  assert.equal(projNodes.find((n) => n.id === "ph-cupc-global:skills:atoms-skill-agents"), undefined, "does not duplicate harness toggles on each skill row");
   assert.ok(projNodes.find((n) => n.id === "parchive-cupc"), "has compact trash archive button for managed projects");
 });
 
@@ -468,15 +469,22 @@ test("Projects unified toggle and harness icon update project skills and harness
   assert.deepEqual(view.projects[0].skills.include, []);
   assert.deepEqual(view.projects[0].skills.exclude, ["*"]);
   assert.deepEqual(view.projects[0].targets, ["agents"]);
+  const afterToggleOff = label(view.renderProjects(colors, view.ctx));
+  assert.ok(afterToggleOff.indexOf("alpha") < afterToggleOff.indexOf("beta"), "toggling a skill keeps list order stable without jumping");
   const togBeta = nodes.find((n) => n.id === "ptog-cupc-global:skills:beta");
   togBeta.click({}, { stop_propagation: () => {}, notify: () => {} });
   assert.deepEqual(view.projects[0].skills.include, ["beta"]);
-  const claudeIcon = nodes.find((n) => n.id === "ph-cupc-global:skills:alpha-claude");
-  assert.ok(claudeIcon, "harness icon exists on row");
-  claudeIcon.click({}, { stop_propagation: () => {}, notify: () => {} });
+  const afterToggleOn = label(view.renderProjects(colors, view.ctx));
+  assert.ok(afterToggleOn.indexOf("alpha") < afterToggleOn.indexOf("beta"), "toggling another skill keeps list order stable until leaving/refreshing");
+  const claudeChip = nodes.find((n) => n.id === "ph-cupc-claude");
+  assert.ok(claudeChip, "project-level claude harness chip exists");
+  claudeChip.click({}, { stop_propagation: () => {}, notify: () => {} });
   assert.deepEqual(view.projects[0].targets, ["agents", "claude"]);
   assert.deepEqual(view.projects[0].skills.include, ["beta"]);
   assert.equal(queued.length, 3);
+  view.skillOrder.clear();
+  const afterRefresh = label(view.renderProjects(colors, view.ctx));
+  assert.ok(afterRefresh.indexOf("beta") < afterRefresh.indexOf("alpha"), "clearing order snapshot re-sorts enabled skills first");
 });
 
 test("Skill detail dialog opens to Overview + Apply with Files-style tree and instant file preview", async () => {
@@ -531,15 +539,12 @@ test("Skill detail dialog opens to Overview + Apply with Files-style tree and in
   assert.equal(view.filePreview, null);
 
   const overviewNodes = flatten(view.renderPreview(colors, props, () => {}, cx));
-  const cupcCodex = overviewNodes.find((n) => n.id === "asg-ph-cupc-codex");
-  assert.ok(cupcCodex, "all project harnesses (including codex) are listed on every project row");
-  cupcCodex.click({}, cx);
-  assert.equal(view.assignProjectTargets.get("cupc").has("codex"), true);
-  assert.match(label(view.renderPreview(colors, props, () => {}, cx)), /Apply & Sync/);
-  const scratchToggle = flatten(view.renderPreview(colors, props, () => {}, cx)).find((n) => n.id === "asg-ptog-scratch");
+  assert.ok(overviewNodes.find((n) => n.id === "asg-ph-cupc-claude"), "shows project configured harnesses read-only");
+  const scratchToggle = overviewNodes.find((n) => n.id === "asg-ptog-scratch");
   assert.ok(scratchToggle, "project toggle in Overview");
   scratchToggle.click({}, cx);
   assert.equal(view.assignProjects.has("scratch"), true);
+  assert.match(label(view.renderPreview(colors, props, () => {}, cx)), /Apply & Sync/);
 });
 
 test("Missing projects show Archive view instead of skill list, and clicking Detected shows project info unless + is clicked", async () => {
@@ -597,4 +602,27 @@ test("Missing projects show Archive view instead of skill list, and clicking Det
   assert.equal(requests.length, 1, "clicking + registers the detected project");
   assert.equal(requests[0].op, "projectAdd");
   assert.equal(requests[0].path, "/home/u/code/cp2k");
+});
+
+test("Status bar hides routine success notices and renders wrapped warn card with Force sync", async () => {
+  const store = new Map();
+  const { view } = await panel({}, {
+    shared: (k) => store.get(k),
+    setShared: (k, v) => store.set(k, v),
+  });
+  store.set("skillshare.notice.v1", { kind: "done", text: "Updated harnesses on cupc", at: Date.now() });
+  assert.equal(view.renderStatus(colors), null, "does not render bottom banner for routine success");
+
+  store.set("skillshare.notice.v1", { kind: "warn", text: "cupc@agents: kept local: atoms-skill, lammps-lookup, ppafm-skill, research-log", at: Date.now() });
+  view.forceSync = { op: "sync", on: "judy", project: null, scopes: ["global"], force: true };
+  const bar = view.renderStatus(colors);
+  assert.ok(bar, "renders inset card for warn notice");
+  assert.match(label(bar), /atoms-skill, lammps-lookup, ppafm-skill, research-log/);
+  assert.ok(flatten(bar).find((n) => n.id === "force-sync"), "includes Force sync button");
+
+  const copied = [];
+  const noticeCard = flatten(bar).find((n) => n.id === "notice");
+  noticeCard.click({}, { write_to_clipboard: (s) => copied.push(s), notify: () => {} });
+  assert.deepEqual(copied, ["cupc@agents: kept local: atoms-skill, lammps-lookup, ppafm-skill, research-log"]);
+  assert.match(label(view.renderStatus(colors)), /Copied/);
 });
