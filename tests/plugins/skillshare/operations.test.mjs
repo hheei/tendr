@@ -163,4 +163,12 @@ test("projectEditSkills, projectEditTargets, globalEditSkills, and applyAssignme
     ["project", "edit", "cupc", "--skills-include", "atoms-skill", "--skills-exclude", "", "--json", "-g"],
     ["sync", "--json", "-g"],
   ]);
+
+  calls.length = 0;
+  assert.equal((await operate({ op: "projectRemove", on: "judy", projectName: "cp2k", shared: false }, io)).kind, "done");
+  assert.deepEqual(calls[0].args, ["project", "remove", "cp2k", "--yes", "--json", "-g"]);
+
+  calls.length = 0;
+  assert.equal((await operate({ op: "projectRemove", on: "judy", projectName: "cupc", shared: true }, io)).kind, "done");
+  assert.deepEqual(calls[0].args, ["project", "remove", "cupc", "--yes", "--json", "-g", "--shared"]);
 });

@@ -289,22 +289,29 @@ test("an extra's preview shows its frontmatter above the document, and highlight
   assert.match(text, /src\/\*\*/);
 });
 
-test("Machines hides hosts where skillshare is not found", async () => {
+test("Machines hides hosts where skillshare is not found or unreachable, and uses Sync when source has no git", async () => {
   const { view } = await panel();
   view.machines = {
-    "": { on: null, label: "mac", here: true, version: "0.38.6", targets: 7, drift: 0 },
+    "": { on: null, label: "mac", here: true, version: "0.38.10", targets: 7, drift: 0, git: { repo: true, upstream: "origin/main" } },
     ileqm: { on: "ileqm", label: "ileqm", here: false, missing: true },
-    judy: { on: "judy", label: "judy", here: false, version: "0.38.6", targets: 13, drift: 0 },
+    sccpu: { on: "sccpu", label: "sccpu", here: false, unavailable: true },
+    judy: { on: "judy", label: "judy", here: false, version: "0.38.10", targets: 16, drift: 4, git: { repo: false } },
   };
-  const shown = label(view.renderMachines(colors));
+  const tree = view.renderMachines(colors);
+  const shown = label(tree);
   assert.match(shown, /mac/);
   assert.match(shown, /judy/);
-  assert.doesNotMatch(shown, /ileqm|skillshare not found/);
+  assert.doesNotMatch(shown, /ileqm|sccpu|skillshare not found|can't reach/);
+  const nodes = flatten(tree);
+  const macBtn = nodes.find((n) => n.id === "ps-mac");
+  const judyBtn = nodes.find((n) => n.id === "ps-judy");
+  assert.equal(label(macBtn), "Pull and sync");
+  assert.equal(label(judyBtn), "Sync");
 
-  view.machines = { ileqm: { on: "ileqm", label: "ileqm", here: false, missing: true } };
+  view.machines = { ileqm: { on: "ileqm", label: "ileqm", here: false, missing: true }, sccpu: { on: "sccpu", label: "sccpu", here: false, unavailable: true } };
   const empty = label(view.renderMachines(colors));
   assert.match(empty, /No machines with skillshare found\./);
-  assert.doesNotMatch(empty, /ileqm/);
+  assert.doesNotMatch(empty, /ileqm|sccpu/);
 });
 
 test("Overview matrix, Global tab, and Projects tab render cleanly with descriptions and hover controls", async () => {
@@ -532,4 +539,61 @@ test("Skill detail dialog opens to Overview + Apply with Files-style tree and in
   assert.ok(scratchToggle, "project toggle in Overview");
   scratchToggle.click({}, cx);
   assert.equal(view.assignProjects.has("scratch"), true);
+});
+
+test("Missing projects show Archive view instead of skill list, and clicking Detected shows project info unless + is clicked", async () => {
+  const requests = [];
+  const { view } = await panel({}, {
+    spaces: () => [{ id: "s1", active: true, machine: "judy", folder: "/home/u/cupc" }],
+    agents: () => [],
+    machines: () => [],
+    setShared: (k, v) => { if (k === "skillshare.request.v1" && v) requests.push(v); },
+  });
+  view.role = "panel";
+  view.ctxKey = "judy|/home/u/cupc|/home/u/cupc";
+  view.view = "projects";
+  view.projectKnown = true;
+  view.loadedAt = 1;
+  view.nextRequest = () => null;
+  view.projects = [
+    { name: "cp2k", origin: "local", path: "/home/u/.local/share/cp2k", root: "/home/u/.local/share/cp2k", targets: ["agents"], skills: { include: [], exclude: ["*"] }, missing: true, groups: [] },
+  ];
+  view.selectedProject = "cp2k";
+  view.detectedProjects = [
+    { title: "cp2k", path: "/home/u/code/cp2k", source: "kettu" },
+  ];
+  view.raw = { global: { targets: ["agents"], list: [{ name: "alpha", kind: "skill", relPath: "alpha" }], diff: { targets: [] }, pending: [], errors: {} } };
+  view.rebuild();
+
+  const cx = { spawn: () => {}, notify: () => {}, stop_propagation: () => {} };
+  const missingRoot = view.render(cx);
+  const missingNodes = flatten(missingRoot);
+  assert.ok(missingNodes.find((n) => n.id === "missing-project-page"), "renders dedicated missing project view");
+  assert.equal(missingNodes.find((n) => n.id === "skill-filter"), undefined, "does not render skills filter for missing project");
+  const archiveBtn = missingNodes.find((n) => n.id === "parchive-cp2k");
+  assert.ok(archiveBtn, "shows Archive button for missing project");
+  archiveBtn.click({}, cx);
+  assert.equal(requests.at(-1)?.op, "projectRemove");
+  assert.equal(requests.at(-1)?.projectName, "cp2k");
+
+  requests.length = 0;
+  const detRow = missingNodes.find((n) => n.id === "det-0");
+  assert.ok(detRow, "Detected row exists in rail");
+  detRow.click({}, cx);
+  assert.equal(requests.length, 0, "clicking Detected row does not immediately register project");
+  assert.equal(view.selectedDetected, "/home/u/code/cp2k");
+
+  const detRoot = view.render(cx);
+  const detNodes = flatten(detRoot);
+  const detText = label(detRoot);
+  assert.ok(detNodes.find((n) => n.id === "detected-project-page"), "renders Detected project info view");
+  assert.match(detText, /\/home\/u\/code\/cp2k/);
+  assert.match(detText, /Kettu/);
+
+  const plusBtn = detNodes.find((n) => n.id === "det-add-0");
+  assert.ok(plusBtn, "shows + button on selected Detected row");
+  plusBtn.click({}, cx);
+  assert.equal(requests.length, 1, "clicking + registers the detected project");
+  assert.equal(requests[0].op, "projectAdd");
+  assert.equal(requests[0].path, "/home/u/code/cp2k");
 });

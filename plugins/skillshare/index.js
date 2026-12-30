@@ -138,6 +138,7 @@ export default class Skillshare extends View {
     this.descriptions = {};
     this.matchedProject = null;
     this.selectedProject = null;
+    this.selectedDetected = null;
     this.hoveredRow = null;
     this.hoveredDetected = null;
     this.opQueue = [];
@@ -347,7 +348,8 @@ export default class Skillshare extends View {
         if (res.conflict !== undefined) { this.stopped = res.conflict; if (res.conflict) this.openConflict(); }
         if (res.overlay) openDialog({ width: 620, height: 520, props: { role: "text", ...res.overlay } });
         if (res.machines) this.machinesAt = 0;
-        if (res.projectName) this.selectedProject = res.projectName;
+        if (res.projectName) { this.selectedDetected = null; this.selectedProject = res.projectName; }
+        if (res.removedProject && this.selectedProject === res.removedProject) this.selectedProject = null;
         if (res.kind) channel.say(res.kind, res.text);
         if (res.kind === "error") drop();
       } catch (e) { drop(); throw e; } finally {
@@ -380,9 +382,17 @@ export default class Skillshare extends View {
         await Promise.all(list.map(async (on) => {
           const key = on ?? "";
           const unavailable = on && machines().find((m) => m.name === on)?.layout === "unavailable";
+          if (unavailable) { this.machines[key] = { on, label: on, unavailable: true }; cx.notify(); return; }
           if (!this.machines[key]) this.machines[key] = { on, label: on ?? "Local", here: !on, checking: true };
-          if (unavailable) { this.machines[key] = { on, label: on, error: "Herdr can't reach this machine right now" }; cx.notify(); return; }
-          try { this.machines[key] = await loadMachine(io, on); } catch (e) { this.machines[key] = { on, label: on ?? "Local", here: !on, error: String(e?.message ?? e) }; }
+          try {
+            this.machines[key] = await loadMachine(io, on);
+          } catch (e) {
+            const msg = String(e?.message ?? e);
+            const unreachable = Boolean(on) && /can't reach|unreachable|not connected|connection (refused|closed|reset|timed out)|offline|unavailable/i.test(msg);
+            this.machines[key] = unreachable
+              ? { on, label: on, unavailable: true }
+              : { on, label: on ?? "Local", here: !on, error: msg };
+          }
           cx.notify();
         }));
         this.machinesAt = Date.now();
@@ -440,7 +450,7 @@ export default class Skillshare extends View {
     const waitingTargets = targetList(this.raw, this.project ? this.scope : "global", this.items).list.filter((x) => x.n).length;
     const globalCount = mx?.global?.skillCount ?? this.items.filter((i) => i.scope === "global" && i.kind === "skills").length;
     const libraryCount = this.items.filter((i) => i.scope === "global" && i.kind === "skills").length;
-    const machinesAttention = Object.values(this.machines).some((m) => !m.missing && !m.checking && !m.error && (m.git?.behind || m.drift > 0));
+    const machinesAttention = Object.values(this.machines).some((m) => !m.missing && !m.unavailable && !m.checking && !m.error && (m.git?.behind || m.drift > 0));
     const nav = this.renderNav(t, s, ctx, {
       overlayId, closeWindow, hostLabel, waitingTargets, globalCount, libraryCount, machinesAttention, projData,
     });
@@ -502,7 +512,7 @@ export default class Skillshare extends View {
       .when(this.view === "overview", (el) => el.bg(s.navActive))
       .when(this.view !== "overview", (el) => el.hover((st) => st.bg(s.navHover)))
       .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { this.view = "overview"; cx.notify(); })
+      .on_click((_e, cx) => { this.selectedDetected = null; this.view = "overview"; cx.notify(); })
       .child(navIcon(waitingTargets > 0 ? "nav-overview-warn" : "nav-overview-ok", 26))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(TEXT.body).line_height("16px").font_medium().text_color(t.foreground).child("Overview"))
@@ -522,12 +532,12 @@ export default class Skillshare extends View {
 
     const projectItems = list.map((p) => {
       const sum = summaries.get(p.name);
-      const isActive = this.view === "projects" && selectedName === p.name;
+      const isActive = this.view === "projects" && !this.selectedDetected && selectedName === p.name;
       const right = h_flex().flex_none().gap(5).items_center()
         .when(sum.drift > 0, (el) => el.child(dot(t.blocked)))
         .child(div().text_size(TEXT.tiny).text_color(sum.drift > 0 ? t.blocked : t.muted).child(String(sum.skills.length)));
       return navItem(`proj-${p.name}`, p.name, p.missing ? "nav-project-missing" : "nav-project", isActive,
-        (_e, cx) => { this.selectedProject = p.name; this.view = "projects"; cx.notify(); },
+        (_e, cx) => { this.selectedDetected = null; this.selectedProject = p.name; this.view = "projects"; cx.notify(); },
         right, Boolean(p.missing), p.name === matchedName ? dot(t.accent) : null);
     });
 
@@ -536,23 +546,28 @@ export default class Skillshare extends View {
     const detectedItems = detected.map((d, idx) => {
       const addingThis = Boolean(busy) && activeReq?.op === "projectAdd" && activeReq?.path === d.path;
       const hovered = this.hoveredDetected === d.path;
+      const isSelected = this.view === "projects" && this.selectedDetected === d.path;
       const addOne = () => { request({ op: "projectAdd", on: ctx?.on ?? null, path: d.path, title: d.title, targets: addTargets }); };
       const srcLabel = DETECTED_SOURCES[d.source]?.label ?? "";
       const tip = srcLabel ? `Detected in ${srcLabel} · ${d.path}` : d.path;
       return h_flex().id(`det-${idx}`).h(28).flex_none().px(8).gap(6).items_center().rounded(RADIUS.control).cursor_pointer()
-        .hover((st) => st.bg(s.navHover))
+        .when(isSelected, (el) => el.bg(s.navActive))
+        .when(!isSelected, (el) => el.hover((st) => st.bg(s.navHover)))
         .tooltip(tip)
         .on_hover((isOver, cx) => {
           if (isOver && this.hoveredDetected !== d.path) { this.hoveredDetected = d.path; cx.notify(); }
           else if (!isOver && this.hoveredDetected === d.path) { this.hoveredDetected = null; cx.notify(); }
         })
         .on_mouse_down("left", stop)
-        .on_click(busy ? () => {} : addOne)
-        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.muted).child(d.title))
+        .on_click((_e, cx) => { this.selectedDetected = d.path; this.view = "projects"; cx.notify(); })
+        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small)
+          .text_color(isSelected ? t.foreground : t.muted)
+          .when(isSelected, (el) => el.font_semibold())
+          .child(d.title))
         .children(addingThis
           ? [spinner(t.muted)]
-          : hovered && !busy
-            ? [iconButton(t, `det-add-${idx}`, glyphPath("plus"), `Register ${d.title}`, addOne, { size: 20 })]
+          : (hovered || isSelected) && !busy
+            ? [iconButton(t, `det-add-${idx}`, glyphPath("plus"), `Add ${d.title}`, addOne, { size: 20 })]
             : srcLabel
               ? [div().flex_none().text_size(TEXT.tiny).text_color(t.dim).child(srcLabel)]
               : []);
@@ -565,13 +580,13 @@ export default class Skillshare extends View {
         .child(overviewRow)
         .child(div().h(10).flex_none())
         .child(navItem("nav-global", "Global", "nav-global", this.view === "global",
-          (_e, cx) => { this.globalHarness = "all"; this.view = "global"; cx.notify(); },
+          (_e, cx) => { this.selectedDetected = null; this.globalHarness = "all"; this.view = "global"; cx.notify(); },
           div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(globalCount))))
         .child(navItem("nav-library", "Library", "nav-library", this.view === "library",
-          (_e, cx) => { this.view = "library"; cx.notify(); },
+          (_e, cx) => { this.selectedDetected = null; this.view = "library"; cx.notify(); },
           div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(libraryCount))))
         .child(navItem("nav-machines", "Machines", "nav-machines", this.view === "machines",
-          (_e, cx) => { this.view = "machines"; this.machinesAt = 0; cx.notify(); },
+          (_e, cx) => { this.selectedDetected = null; this.view = "machines"; this.machinesAt = 0; cx.notify(); },
           machinesAttention ? dot(t.blocked) : null))
         .child(div().h(12).flex_none())
         .child(div().px(8).pb(4).text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Projects"))
@@ -707,6 +722,7 @@ export default class Skillshare extends View {
         .id(`mx-${r.id}`).min_h(40).px(12).py(6).gap(6).items_center()
         .cursor_pointer().hover((st) => st.bg(s.rowHover)).on_mouse_down("left", stop)
         .on_click((_e, cx) => {
+          this.selectedDetected = null;
           this.selectedProject = r.name;
           this.view = "projects";
           cx.notify();
@@ -754,7 +770,7 @@ export default class Skillshare extends View {
       group("waiting", "Waiting to sync", waiting.map((i) => this.row(t, i, showScope, ctx)));
       group("update", "Update available", updates.map((i) => this.row(t, i, showScope, ctx)));
       group("notices", "Need a look", notices.map((i) => this.row(t, i, showScope, ctx)));
-      const behind = Object.values(this.machines).filter((m) => !m.checking && !m.error && !m.missing && (m.git?.behind || m.drift > 0));
+      const behind = Object.values(this.machines).filter((m) => !m.checking && !m.error && !m.missing && !m.unavailable && (m.git?.behind || m.drift > 0));
       group("machines", "Machines", behind.map((m) => line(t, `machine-${m.label}`, dot(t.blocked), m.label,
         [m.git?.behind ? `${m.git.behind} behind` : null, m.drift > 0 ? `${m.drift} to sync` : null].filter(Boolean).join(" · "),
         (_e, cx) => { this.view = "machines"; this.machinesAt = 0; cx.notify(); })));
@@ -1065,13 +1081,96 @@ export default class Skillshare extends View {
     });
   }
 
+  renderDetectedProject(t, ctx, s, refreshNow, detectedProj, list, busy, activeReq) {
+    const addTargets = this.defaultProjectTargets();
+    const addingThis = Boolean(busy) && activeReq?.op === "projectAdd" && activeReq?.path === detectedProj.path;
+    const addOne = () => request({ op: "projectAdd", on: ctx.on, path: detectedProj.path, title: detectedProj.title, targets: addTargets });
+    const srcKeys = detectedProj.sources?.length ? detectedProj.sources : (detectedProj.source ? [detectedProj.source] : []);
+    const srcLabels = srcKeys.map((k) => DETECTED_SOURCES[k]?.label ?? k).filter(Boolean);
+    const sameName = list.find((p) => p.name === detectedProj.title) ?? null;
+    const kv = (k, v, monoVal = false, color = t.foreground) => h_flex().min_h(36).px(12).gap(12).items_center()
+      .child(div().w(108).flex_none().text_size(TEXT.small).text_color(t.muted).child(k))
+      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).when(monoVal, (el) => el.font_family(mono())).text_color(color).child(v));
+    const addBtn = busy
+      ? button(t, "det-page-add", addingThis ? "Adding…" : "Add", null, { icon: addingThis ? spinner(t.muted) : glyphPath("plus"), disabled: true, pill: true })
+      : button(t, "det-page-add", "Add", addOne, { kind: "primary", icon: glyphPath("plus"), pill: true });
+    const header = this.pageHeader(t, detectedProj.title, {
+      badges: [
+        srcLabels.length ? tag(t.muted, srcLabels.join(" · ")) : null,
+        tag(t.muted, "detected"),
+      ],
+      right: [addBtn],
+      refreshNow,
+    });
+    const hero = surfaceCard(s, [
+      h_flex().w_full().px(14).py(12).gap(12).items_center()
+        .child(navIcon("nav-project", 32))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().truncate().text_size(TEXT.body).font_semibold().text_color(t.foreground).child("Not managed by Skillshare yet"))
+          .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child("Add this project to manage its skills and harnesses from Skillshare."))),
+    ], "detected-hero");
+    const detailRows = [
+      kv("Path", detectedProj.path, true),
+      srcLabels.length ? kv("Detected by", srcLabels.join(", ")) : null,
+      kv("Harnesses", addTargets.join(", ")),
+      kv("Storage", "Local (machine-only)", false, t.muted),
+      sameName ? kv("Conflict", `Registered "${sameName.name}" at ${sameName.root || sameName.path}${sameName.missing ? " (folder missing)" : ""}`, false, t.blocked) : null,
+    ].filter(Boolean);
+    return v_flex().id("detected-project-page").flex_1().min_w(0).h_full().min_h(0)
+      .child(header)
+      .child(div().id("detected-project").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(v_flex().px(24).pt(4).pb(24).gap(16)
+          .child(hero)
+          .child(surfaceGroup(s, t, "Details", null, surfaceCard(s, separatedRows(s, detailRows), "detected-info")))));
+  }
+
+  renderMissingProject(t, ctx, s, refreshNow, selected, sum, busy, activeReq) {
+    const archivingThis = Boolean(busy) && activeReq?.op === "projectRemove" && activeReq?.projectName === selected.name;
+    const archiveOne = () => request({ op: "projectRemove", on: ctx.on, projectName: selected.name, shared: selected.origin === "shared" });
+    const kv = (k, v, monoVal = false, color = t.foreground) => h_flex().min_h(36).px(12).gap(12).items_center()
+      .child(div().w(108).flex_none().text_size(TEXT.small).text_color(t.muted).child(k))
+      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).when(monoVal, (el) => el.font_family(mono())).text_color(color).child(v));
+    const archiveBtn = busy
+      ? button(t, `parchive-${selected.name}`, archivingThis ? "Archiving…" : "Archive", null, { icon: archivingThis ? spinner(t.muted) : glyphPath("trash"), disabled: true, pill: true })
+      : button(t, `parchive-${selected.name}`, "Archive", archiveOne, { icon: glyphPath("trash"), color: t.ansi1, pill: true });
+    const header = this.pageHeader(t, selected.name, {
+      badges: [
+        tag(t.muted, selected.origin === "local" ? "local" : "shared"),
+        tag(t.muted, "folder missing"),
+      ],
+      refreshNow,
+    });
+    const hero = surfaceCard(s, [
+      h_flex().w_full().px(14).py(12).gap(12).items_center()
+        .child(navIcon("nav-project-missing", 32))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().truncate().text_size(TEXT.body).font_semibold().text_color(t.foreground).child("Project folder not found"))
+          .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child("This folder does not exist at this path. Archive it to remove it from Skillshare.")))
+        .child(archiveBtn),
+    ], `pmissing-${selected.name}`);
+    const detailRows = [
+      kv("Path", selected.root || selected.path || "—", true),
+      kv("Origin", selected.origin === "local" ? "Local (machine-only)" : "Shared (config.yaml)", false, t.muted),
+      kv("Harnesses", (selected.targets ?? []).join(", ") || "None"),
+      kv("Skills", sum.skills.length ? plural(sum.skills.length, "skill") : "None", false, t.muted),
+    ];
+    return v_flex().id("missing-project-page").flex_1().min_w(0).h_full().min_h(0)
+      .child(header)
+      .child(div().id("missing-project").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(v_flex().px(24).pt(4).pb(24).gap(16)
+          .child(hero)
+          .child(surfaceGroup(s, t, "Details", null, surfaceCard(s, separatedRows(s, detailRows), `pmissing-info-${selected.name}`)))));
+  }
+
   renderProjects(t, ctx, s = dualSurfaces(t), refreshNow = null) {
     if (!ctx) return v_flex().flex_1().p(24).child(note(t, "Open a space to see its projects."));
     if (!this._selectProjectSkills) this.initSelectors();
     const busy = this.busyAt(ctx.on);
     const activeReq = this.activeOpAt(ctx.on);
     const g = this.raw?.global;
-    const { list, summaries, availableHarnesses } = this.projectData();
+    const { list, summaries, detected, availableHarnesses } = this.projectData();
+    const detectedProj = this.selectedDetected ? detected.find((d) => d.path === this.selectedDetected) ?? null : null;
+    if (detectedProj) return this.renderDetectedProject(t, ctx, s, refreshNow, detectedProj, list, busy, activeReq);
     const selected = list.find((p) => p.name === this.selectedProject) ?? list[0] ?? null;
 
     if (!selected) {
@@ -1082,6 +1181,7 @@ export default class Skillshare extends View {
     }
 
     const sum = summaries.get(selected.name);
+    if (selected.missing) return this.renderMissingProject(t, ctx, s, refreshNow, selected, sum, busy, activeReq);
     const listed = this._selectProjectSkills(selected, g, this.items, this.query, this.descriptions);
     const syncingThis = Boolean(busy) && activeReq?.op === "projectSync" && activeReq?.projectName === selected.name;
     const syncOne = () => request({ op: "projectSync", on: ctx.on, projectName: selected.name, targets: sum.targetNames });
@@ -1176,7 +1276,7 @@ export default class Skillshare extends View {
 
   renderMachines(t, s = dualSurfaces(t), refreshNow = null) {
     const all = Object.values(this.machines);
-    const list = all.filter((m) => !m.missing).sort((a, b) => (a.here ? -1 : b.here ? 1 : a.label.localeCompare(b.label)));
+    const list = all.filter((m) => !m.missing && !m.unavailable).sort((a, b) => (a.here ? -1 : b.here ? 1 : a.label.localeCompare(b.label)));
     const latest = list.reduce((v, m) => (m.version ? (v ? newerVersion(v, m.version) : m.version) : v), null);
     const checkedText = this.machinesAt
       ? (Date.now() - this.machinesAt < 60000 ? "Checked just now" : `Checked ${ago(Date.now() - this.machinesAt)}`)
@@ -1200,9 +1300,10 @@ export default class Skillshare extends View {
       const ok = !m.missing && !m.checking && !m.error, attention = ok && (late || drift || local);
       const who = waitingNames(waits);
       const health = m.doctor?.errors ? [plural(m.doctor.errors, "error"), t.ansi1] : m.doctor?.warnings ? [plural(m.doctor.warnings, "warning"), t.muted] : null;
+      const sync = () => request({ op: "sync", on: m.on, project: null, scopes: ["global"], plugins: false, label: m.label, machines: true });
       const pull = () => request({ op: "pullsync", on: m.on, label: m.label });
       const both = () => openDialog({ width: 460, height: 360, props: { role: "syncboth", on: m.on, repo: m.git?.top ?? null, git: m.git, label: m.here ? null : m.label } });
-      const [act, label] = needsBothWays(m.git) ? [both, "Sync both ways"] : [pull, "Pull and sync"];
+      const [act, label] = !m.git?.repo ? [sync, "Sync"] : needsBothWays(m.git) ? [both, "Sync both ways"] : [pull, "Pull and sync"];
       const kv = (k, v, color = t.foreground) => h_flex().min_h(34).px(12).gap(12).items_center()
         .child(div().w(72).flex_none().text_size(TEXT.small).text_color(t.muted).child(k))
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(color).child(v));

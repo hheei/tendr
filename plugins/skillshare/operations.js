@@ -21,7 +21,7 @@ const at = (req, scope) => ({ on: req.on ?? null, cwd: scope === "project" ? req
 const OPS = {
   async sync(req, { job, step }) {
     for (const scope of req.scopes) {
-      step(`Syncing ${scope}…`);
+      step(req.label ? `Syncing on ${req.label}…` : `Syncing ${scope}…`);
       const r = await job(["sync", "--all", "--json", flag(scope)], at(req, scope));
       if (r.code !== 0) return error(failure(r, "skillshare sync"));
       if (req.plugins) {
@@ -29,7 +29,10 @@ const OPS = {
         if (p.code !== 0) return error(failure(p, "skillshare sync plugins"));
       }
     }
-    return done(req.scopes.length > 1 ? "Synced project and global" : `Synced ${req.scopes[0]}`);
+    const msg = req.label
+      ? `Synced on ${req.label}`
+      : (req.scopes.length > 1 ? "Synced project and global" : `Synced ${req.scopes[0]}`);
+    return { ...done(msg), ...(req.machines ? { machines: true } : {}) };
   },
 
   async projectSync(req, { run, job, step }) {
@@ -48,6 +51,15 @@ const OPS = {
     const parsed = parseJSON(r.stdout);
     const projectName = parsed?.project?.name ?? name;
     return { ...outcome(r, `Added ${projectName} (local).`, "skillshare project add"), ...(r.code === 0 ? { projectName } : {}) };
+  },
+
+  async projectRemove(req, { run, job, step }) {
+    const exec = run ?? job;
+    step(`Archiving ${req.projectName}…`);
+    const args = ["project", "remove", req.projectName, "--yes", "--json", "-g"];
+    if (req.shared) args.push("--shared");
+    const r = await exec(args, { on: req.on ?? null });
+    return { ...outcome(r, `Archived ${req.projectName}.`, "skillshare project remove"), ...(r.code === 0 ? { removedProject: req.projectName } : {}) };
   },
 
   async projectEditSkills(req, { run, job, step }) {

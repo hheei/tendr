@@ -108,6 +108,7 @@ export function statusFields(status, fallbackSourcePath = null) {
  * @type {Record<string, OpPolicy>} */
 export const OP_POLICY = {
   projectAdd: { light: true, phase: "sync" },
+  projectRemove: { light: true, phase: "sync" },
   projectEditSkills: { light: true, coalesce: (r) => `projectEditSkills:${r.on ?? ""}:${r.projectName}` },
   projectEditTargets: { light: true, coalesce: (r) => `projectEditTargets:${r.on ?? ""}:${r.projectName}` },
   projectSync: { light: true, phase: "sync" },
@@ -496,6 +497,9 @@ export function applyOptimisticState({ raw, projects }, req) {
     filters[name] = fn({ include: [...(cur.include ?? [])], exclude: [...(cur.exclude ?? [])] });
     nextRaw = { ...nextRaw, global: { ...nextRaw.global, targetFilters: filters } };
   };
+  if (req.op === "projectRemove") {
+    nextProjects = nextProjects.filter((p) => p.name !== req.projectName);
+  }
   if (req.op === "projectEditSkills") {
     nextProjects = nextProjects.map((p) => (p.name === req.projectName
       ? { ...p, skills: { ...(p.skills ?? {}), include: [...(req.include ?? [])], exclude: [...(req.exclude ?? [])] } }

@@ -11,6 +11,32 @@ export function createChannel({ get, set, now = Date.now, staleMs = 60 * 1000 })
   };
   const held = (l, on) => l[key(on)] ?? null;
   const busyAt = (on) => Boolean(held(locks(), on));
+  const formatBusy = (texts) => {
+    let unique = [...new Set(texts.filter(Boolean))];
+    if (unique.length > 1) {
+      const specific = unique.filter((t) => t !== "Working…");
+      if (specific.length) unique = specific;
+    }
+    if (unique.length <= 1) return unique[0] ?? null;
+    const groups = [];
+    const byPrefix = new Map();
+    for (const text of unique) {
+      const m = /^(.+\bon\s+)(.+?)(…|\.{3})?$/.exec(text);
+      if (m) {
+        const k = `${m[1]}|${m[3] ?? ""}`;
+        let g = byPrefix.get(k);
+        if (!g) {
+          g = { prefix: m[1], hosts: [], suffix: m[3] ?? "" };
+          byPrefix.set(k, g);
+          groups.push(g);
+        }
+        g.hosts.push(m[2]);
+      } else {
+        groups.push({ raw: text });
+      }
+    }
+    return groups.map((g) => (g.raw ?? `${g.prefix}${g.hosts.join(", ")}${g.suffix}`)).join(" · ");
+  };
   return {
     request(op) { set(REQUEST, { ...op, id: `${now()}-${Math.random().toString(36).slice(2, 7)}` }); },
     listen() {
@@ -24,7 +50,7 @@ export function createChannel({ get, set, now = Date.now, staleMs = 60 * 1000 })
     },
     busyAt,
     textAt: (on) => held(locks(), on)?.text ?? null,
-    busyText: () => Object.values(locks()).map((l) => l.text).join(" · ") || null,
+    busyText: () => formatBusy(Object.values(locks()).map((l) => l.text)),
     claim(on, text) {
       const l = locks();
       if (held(l, on)) return false;

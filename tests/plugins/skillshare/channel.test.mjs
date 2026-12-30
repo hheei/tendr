@@ -43,6 +43,15 @@ test("busy text lists what every machine is doing", () => {
   assert.equal(panel.busyText(), "Pulling… · Updating figlens…");
 });
 
+test("busy text merges concurrent upgrades across machines into one message", () => {
+  const { list: [panel] } = channels();
+  panel.claim(null, "Updating skillshare on mac…");
+  panel.claim("judy", "Updating skillshare on judy…");
+  assert.equal(panel.busyText(), "Updating skillshare on mac, judy…");
+  panel.claim("mini", "Working…");
+  assert.equal(panel.busyText(), "Updating skillshare on mac, judy…");
+});
+
 test("a lock whose holder went away stops blocking after a minute", () => {
   const { clock, list: [dialog] } = channels();
   dialog.claim("mini", "Installing figlens…");
