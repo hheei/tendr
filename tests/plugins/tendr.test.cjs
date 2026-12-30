@@ -11,6 +11,7 @@ const modDir = path.join(root, "plugins");
 function stripImportsExports(file) {
   return fs.readFileSync(file, "utf8")
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\s*$/gm, "")
+    .replace(/^export\s*\{[^}]*\}(?:\s*from\s+["'][^"']+["'])?;\s*$/gm, "")
     .replace(/^export default /gm, "")
     .replace(/^export /gm, "");
 }
@@ -112,7 +113,12 @@ const box = {
   image: (src) => { const n = node("image"); n.src = src; return n; },
   svg: (icon) => { const n = node(); n.icon = icon; return n; },
   Scrollbar: { vertical: () => node() },
-  v_virtual_list: () => node(),
+  v_virtual_list: (id, count, _height, _keyFn, renderFn) => {
+    const n = node("v_virtual_list");
+    n.nodeId = id;
+    if (typeof renderFn === "function" && count > 0) n.kids.push(...renderFn({ start: 0, end: count }));
+    return n;
+  },
   Popup: {
     new: (id, trigger) => {
       const n = node("Popup");
@@ -173,6 +179,7 @@ const box = {
   telemetry: () => null,
   unavailableLayoutOptions: () => ({}),
   ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }), viewport_size: () => ({ width: 400, height: 600 }) }) },
+  VirtualListScrollHandle: { new: () => ({ release() {}, scroll_to_item() {}, scroll_to_bottom() {}, offset: () => ({ x: 0, y: 0 }), content_size: () => ({ width: 400, height: 600 }), viewport_size: () => ({ width: 400, height: 600 }) }) },
   updates: () => ({ app: {}, core: {}, mode: "auto" }),
   themes: () => [
     { name: "abyssal-trench", light: false, colors: { background: "#06101a", foreground: "#dce6ee", terminal_foreground: "#b8cdd9", accent: "#4a90c9", ansi1: "#e26a6a", ansi2: "#52c79a", ansi3: "#d4b25e", ansi5: "#9179c9" } },
@@ -263,7 +270,6 @@ const box = {
   },
   props: () => state.props,
   localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) },
-  SKILLSHARE_OVERLAY_KEY: "tendr.skillshareOverlay",
   initSkillshare: () => {},
   renderSkillshare: () => node("skillshare"),
   closeSkillshare: () => {},
@@ -273,7 +279,11 @@ const box = {
 };
 
 const bundle = [
+  "lib/keys.js",
+  "lib/lazy.js",
+  "lib/snapshot.js",
   "lib/surfaces.js",
+  "lib/toggle.js",
   "lib/ui.js",
   "lib/prefs.js",
   "lib/popup.js",
@@ -284,6 +294,7 @@ const bundle = [
   "preview/scratch.js",
   "preview/media.js",
   "preview/elements.js",
+  "preview/structure-kind.js",
   "preview/structure-model.js",
   "preview/structure.js",
   "preview/text.js",
@@ -300,6 +311,8 @@ const bundle = [
   "sftp/icons.js",
   "sftp/overlays.js",
   "sftp/pointer.js",
+  "sftp/host-picker.js",
+  "sftp/pane-view.js",
   "sftp/index.js",
   "chat/config.js",
   "chat/backend.js",
@@ -334,7 +347,17 @@ const View = class { constructor(props) { this.init(props, newViewCx); } };
 ${stripImportsExports(path.join(root, `defaults/mods/${name.toLowerCase()}/main.js`))}
 return ${name}; })();\n`).join("");
 
-vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
+const lazyRegister = `
+registerLazyModule("preview/structure-model", { STYLES, readModel, sceneOf, splitFrames });
+registerLazyModule("chat/session", { initChatDetector, syncChatDetector, closeChatDetector });
+registerLazyModule("sftp/index", { initSftp, renderSftp, closeSftp });
+registerLazyModule("sftp/overlays", { renderSftpDirMenu, renderSftpItemMenu });
+registerLazyModule("skillshare/index", { initSkillshare, renderSkillshare, closeSkillshare, initSkillshareDialog, renderSkillshareDialog, closeSkillshareDialog });
+registerLazyModule("chat/index", { initChat, renderChat, closeChat });
+registerLazyModule("chat/overlays", { initChatModelOverlay, closeChatModelOverlay, renderChatMenuOverlay, renderChatSessionOverlay, renderChatActivityOverlay, renderChatMessageMenuOverlay, renderChatModelOverlay });
+`;
+
+vm.runInNewContext(parsers + herdrSettings + herdrMods + bundle + lazyRegister + "\nthis.Settings = tendrSettings(HerdrSettings); this.pagesFor = pagesFor;\nthis.Tendr = Tendr; this.PREVIEWERS = PREVIEWERS; this.perfApi = { dualSurfaces }; this.sftpOps = { parseSshConfigHosts, normalizePath, parentPath, pathBreadcrumbs, extractPathVars, expandPathWithEnv, orderHosts, reorderHostKeys, parseListOutput, formatFileSize, lsColorForEntry }; this.settingsApi = { getTendrPrefs, setTendrPrefs }; this.sidebarApi = { orderMachineKeys, reorderMachineKeys, orderedSpaces, syncLayoutTendrKeys, executeSpaceCommand, MACHINE_ORDER_KEY, LOCAL_MACHINE_KEY }; this.chatApi = { DEFAULT_CHAT_CONFIG, normalizeChatConfig, getChatConfig, normalizeChatSource, getAgentCapabilities, stripMachinePrefix, hostBridgePrefix, pickHerdrCoreMux, flattenWorkspaceAgents, flattenInboxAgents, mergeAgentSessions, resolveWorkspaceAgent, extractCodexPaneThreadTitle, parseCodexSessionIndex, matchCodexSessionFromIndex, parseCodexRolloutMeta, matchCodexRolloutForPane, parsePiModelsConfig, parseCodexCatalogConfig, applyTranscriptFrame, createEmptyTranscriptState, createSampleChatSession, groupChatItems, groupFeedByTurns, MINIMAP_BASE_WIDTH, computeMinimapTickWidth, computeMinimapTickStyle, computeVisibleTurnIds, extractToolDiff, findLatestDiffCardId, detectComposerTrigger, findChatMatches, buildTurnNavItems, createLocalEcho, reconcileLocalEchoes, thinkingLevelBars, sortEffortChoices, formatToolResultText, tint, CHAT_DETECTED_KEY, initChat, renderChat, closeChat };", box);
 
 async function drain() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -2252,6 +2275,41 @@ async function main() {
   assert.ok(diffBody && typeof diffBody.handlers["on_mouse_down:left"] === "function", "expanded tool body stops mouse_down propagation");
   assert.ok(findById(dc2, "tv-diff-demo-t2-0"), "diff lines use selectable TextView.html");
   await chatApi.closeChat(demoCheck);
+
+  const s1 = box.perfApi.dualSurfaces({ background: "#181818", foreground: "#eeeeee" });
+  const s2 = box.perfApi.dualSurfaces({ background: "#181818", foreground: "#eeeeee" });
+  assert.equal(s1, s2, "dualSurfaces memoizes identical theme colors");
+
+  const origPanes = box.panes;
+  let panesCalls = 0;
+  box.panes = () => { panesCalls += 1; return origPanes(); };
+  try {
+    state.spaces = [
+      { id: "sp1", name: "a", folder: "/a", machine: null, active: true, tabs: Array.from({ length: 6 }, (_, i) => ({ id: `tb${i}`, name: `tb${i}`, active: i === 0 })) },
+      { id: "sp2", name: "b", folder: "/b", machine: null, active: false, tabs: Array.from({ length: 4 }, (_, i) => ({ id: `tc${i}`, name: `tc${i}`, active: i === 0 })) },
+    ];
+    state.panes = [
+      ...Array.from({ length: 6 }, (_, i) => ({ pane: `p${i}`, tab: `tb${i}`, terminal: `t${i}`, cwd: "/a", program: { name: "zsh", shell: true, agent: false } })),
+      ...Array.from({ length: 4 }, (_, i) => ({ pane: `q${i}`, tab: `tc${i}`, terminal: `u${i}`, cwd: "/b", program: { name: "zsh", shell: true, agent: false } })),
+    ];
+    state.props = { view: "tabs" };
+    const perfTabs = new box.Tendr();
+    perfTabs.init(state.props, cx);
+    panesCalls = 0;
+    safeRender(perfTabs);
+    assert.equal(panesCalls, 1, "tabs render calls panes() once regardless of tab count");
+    assert.equal(perfTabs.chatDetectorMod, null, "tabs skips chatDetector when no agent pane exists");
+
+    state.props = { view: "sidebar" };
+    stored.set("sidebar.tab", "spaces");
+    const perfSide = new box.Tendr();
+    perfSide.init(state.props, cx);
+    panesCalls = 0;
+    safeRender(perfSide);
+    assert.equal(panesCalls, 1, "spaces sidebar render calls panes() once across all spaces and tabs");
+  } finally {
+    box.panes = origPanes;
+  }
 
   for (const name of ["vscode", "zed", "finder", "sftp", "chat", "brain", "paperclip", "arrow-up", "arrow-left", "copy", "reply", "quote", "link", "eye", "eye-off", "download", "refresh", "spaces", "home", "pencil", "trash"]) {
     const file = path.join(modDir, "icons", `${name}.svg`);

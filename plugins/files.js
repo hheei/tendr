@@ -1,6 +1,6 @@
 // @ts-check
 import { div, svg } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { Scrollbar, v_flex, v_virtual_list } from "gpui-base";
 import { exec, watchFolder, settings, window } from "herdr";
 import { folderLine, terminalFolder } from "./lib/folder.js";
 import { openEditorMenu } from "./lib/launcher.js";
@@ -8,6 +8,8 @@ import { isOpened, toggleOpened } from "./lib/opened.js";
 import { TEXT, row } from "./lib/ui.js";
 
 const FILES_SCANS = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
+const FILES_ROW_HEIGHT = 28;
+const FILES_SAVED_LIMIT = 24;
 
 async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactive }, cx, current) {
   const repo = JSON.stringify([on, root]);
@@ -22,32 +24,38 @@ async function filesRepoStatus(root, on, { after, visiting, urgent, allowInactiv
       && (scan.started >= after || (!urgent && Date.now() < scan.watchAt));
     if (!reusable && (!pending || (visiting && scan.started !== undefined && scan.started < after))) {
       if (!allowInactive && window()?.active === false) return null;
-      const next = /** @type {any} */ ({});
+      let finish;
+      const done = new Promise((resolve) => { finish = resolve; });
+      const next = /** @type {any} */ ({ done });
       next.task = cx.spawn(async (taskCx) => {
-        await taskCx.sleep(25);
-        if (!allowInactive && window()?.active === false) return;
-        next.started = Date.now();
         try {
-          next.status = await exec(
-            "git",
-            ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
-            { cwd: root, on },
-          );
-        } catch (error) {
-          next.error = error;
+          await taskCx.sleep(25);
+          if (!allowInactive && window()?.active === false) return;
+          next.started = Date.now();
+          try {
+            next.status = await exec(
+              "git",
+              ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
+              { cwd: root, on },
+            );
+          } catch (error) {
+            next.error = error;
+          } finally {
+            const finished = Date.now();
+            const duration = finished - next.started;
+            const delay = duration < 500 ? 0 : Math.min(60000, 5 * duration);
+            next.watchAt = finished + delay;
+            next.pollAt = finished + Math.max(10000, delay);
+            if (next.status?.code !== 0 && FILES_SCANS.get(repo) === next) FILES_SCANS.delete(repo);
+          }
         } finally {
-          const finished = Date.now();
-          const duration = finished - next.started;
-          const delay = duration < 500 ? 0 : Math.min(60000, 5 * duration);
-          next.watchAt = finished + delay;
-          next.pollAt = finished + Math.max(10000, delay);
-          if (next.status?.code !== 0 && FILES_SCANS.get(repo) === next) FILES_SCANS.delete(repo);
+          finish();
         }
       });
       FILES_SCANS.set(repo, next);
       scan = next;
     }
-    while (current() && !scan.pollAt && !scan.task.is_done()) await cx.sleep(50);
+    if (scan.done && !scan.pollAt && !scan.task.is_done()) await scan.done;
     if (!current()) return null;
     if (!scan.pollAt) continue;
     return scan;
@@ -59,6 +67,34 @@ const filesKey = () => JSON.stringify(terminalFolder());
 const filesUnder = (root, relPath) => `${root.endsWith("/") ? root : root + "/"}${relPath}`;
 const FILES_PER_FOLDER = 500;
 const FILES_TOTAL = 5000;
+
+function rememberFolders(view, key, folders) {
+  view.saved.delete(key);
+  view.saved.set(key, folders);
+  while (view.saved.size > FILES_SAVED_LIMIT) {
+    const oldest = view.saved.keys().next().value;
+    if (oldest === undefined) break;
+    view.saved.delete(oldest);
+  }
+}
+
+function scheduleFilesPoll(view, cx) {
+  if (view.closed || !view.shown || view.pollTimerScheduled || !cx?.spawn) return;
+  const context = view.context;
+  if (!context) return;
+  const now = Date.now();
+  const due = context.dirtyAt ? Math.min(context.watchAt ?? now + 1000, context.pollAt ?? now + 10000) : (context.pollAt ?? now + 10000);
+  const delay = Math.max(500, Math.min(10000, due - now));
+  const token = ++view.pollToken;
+  view.pollTimerScheduled = true;
+  cx.spawn(async (pollCx) => {
+    await pollCx.sleep(delay);
+    if (view.closed || view.pollToken !== token) return;
+    view.pollTimerScheduled = false;
+    refreshFilesIfDue(view, pollCx);
+    scheduleFilesPoll(view, pollCx);
+  });
+}
 
 async function listFilesDirectory(path, on) {
   const windowsDirectory = async () => {
@@ -139,7 +175,7 @@ function refreshFiles(view, cx) {
   const visiting = next !== view.context?.key;
   if (visiting) {
     if (view.context) {
-      view.saved.set(view.context.key, view.folders);
+      rememberFolders(view, view.context.key, view.folders);
       view.context.watch?.pending?.cancel();
     }
     const saved = view.saved.get(next);
@@ -213,6 +249,7 @@ function refreshFiles(view, cx) {
       if (filesCurrent(view, context)) view.error = String(e);
     } finally {
       if (view.context === context) view.loading = false;
+      scheduleFilesPoll(view, loadCx);
       loadCx.notify();
     }
   });
@@ -260,66 +297,79 @@ function toggleFilesFolder(view, path, cx) {
   cx.notify();
 }
 
-function renderFilesRows(view, prefix, depth, out, t) {
+function collectFilesRows(view, prefix, depth, out) {
   if (out.length >= FILES_TOTAL || depth > 40) return out;
   for (const entry of view.entries.get(prefix) ?? []) {
     if (out.length >= FILES_TOTAL) break;
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
     const absPath = filesUnder(view.root, path);
     const open = view.folders.has(path);
-    const mark = view.marks[absPath];
-    const item = /** @type {const} */ ({ kind: "file", host: view.on ?? null, path: absPath });
-    out.push(
-      row(t, `file-${path}`, !entry.dir && isOpened(item))
-        .w_full().pl(8 + depth * 14)
-        .drag_paths([absPath], { on: view.on ?? null })
-        .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : toggleOpened(item)))
-        .on_mouse_down("right", (e, cx) => {
-          cx.stop_propagation();
-          openEditorMenu({ path: absPath, machine: view.on ?? null, isDir: entry.dir }, e);
-        })
-        .child(entry.dir
-          ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
-          : div().w(12).flex_none())
-        .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().min_w(0).truncate().child(entry.name))
-        .when(Boolean(mark), (el) => el.child(
-          div().text_size(TEXT.tiny).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.ansi3).child(mark),
-        )),
-    );
-    if (entry.dir && open) renderFilesRows(view, path, depth + 1, out, t);
+    out.push({ entry, path, absPath, depth, open });
+    if (entry.dir && open) collectFilesRows(view, path, depth + 1, out);
   }
   return out;
 }
 
-export function initFiles(cx) {
-  const view = { shown: false, saved: new Map(), entries: new Map(), folders: new Set(), pending: new Set(), marks: {} };
-  cx.timer.every(500, (timerCx) => refreshFilesIfDue(view, timerCx));
-  return view;
+function renderFileRow(view, item, t) {
+  const { entry, path, absPath, depth, open } = item;
+  const mark = view.marks[absPath];
+  const openedItem = /** @type {const} */ ({ kind: "file", host: view.on ?? null, path: absPath });
+  return row(t, `file-${path}`, !entry.dir && isOpened(openedItem))
+    .w_full().pl(8 + depth * 14)
+    .drag_paths([absPath], { on: view.on ?? null })
+    .on_click((_e, cx) => (entry.dir ? toggleFilesFolder(view, path, cx) : toggleOpened(openedItem)))
+    .on_mouse_down("right", (e, cx) => {
+      cx.stop_propagation();
+      openEditorMenu({ path: absPath, machine: view.on ?? null, isDir: entry.dir }, e);
+    })
+    .child(entry.dir
+      ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
+      : div().w(12).flex_none())
+    .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
+    .child(div().flex_1().min_w(0).truncate().child(entry.name))
+    .when(Boolean(mark), (el) => el.child(
+      div().text_size(TEXT.tiny).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.ansi3).child(mark),
+    ));
+}
+
+export function initFiles(_cx) {
+  return {
+    shown: false,
+    closed: false,
+    pollToken: 0,
+    pollTimerScheduled: false,
+    saved: new Map(),
+    entries: new Map(),
+    folders: new Set(),
+    pending: new Set(),
+    marks: {},
+  };
 }
 
 export function closeFiles(view) {
+  view.closed = true;
+  view.pollToken += 1;
   view.context?.watch?.pending?.cancel();
 }
 
 export function renderFiles(view, t, cx) {
   if (filesKey() !== view.context?.key) refreshFiles(view, cx);
   else refreshFilesIfDue(view, cx);
+  scheduleFilesPoll(view, cx);
+  const rows = collectFilesRows(view, "", 0, []);
+  const empty = view.error || (view.loading ? "Loading files…" : view.root ? "No files" : "No folder");
   return v_flex()
     .id("files")
     .flex_1().min_h(0).w_full()
     .child(folderLine(t))
-    .child(
-      v_flex()
-        .id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().mode("hover")
-        .children(renderFilesRows(view, "", 0, [], t))
-        .when(Boolean(view.error) || !view.entries.get("")?.length, (emptyEl) => emptyEl.child(
-          div().px(8).py(4).text_size(TEXT.small).text_color(t.dim)
-            .child(view.error || (view.loading ? "Loading files…" : view.root ? "No files" : "No folder")),
-        ))
-        .when(Boolean(view.limited), (limEl) => limEl.child(
-          div().p(8).text_size(TEXT.tiny).text_color(t.dim)
-            .child("File list limited to 500 entries per folder and 5,000 total"),
-        )),
-    );
+    .child(rows.length
+      ? div().id("files-tree").flex_1().min_h(0).relative()
+        .child(v_virtual_list("files-list", rows.length, FILES_ROW_HEIGHT, (i) => rows[i].path,
+          (range) => rows.slice(range.start, range.end).map((item) => renderFileRow(view, item, t))).size_full())
+        .child(Scrollbar.vertical("files-list").viewport_from_layout().absolute().inset_0())
+      : div().id("files-tree").flex_1().min_h(0).px(8).py(4).text_size(TEXT.small).text_color(t.dim).child(empty))
+    .when(Boolean(view.limited), (limEl) => limEl.child(
+      div().flex_none().p(8).text_size(TEXT.tiny).text_color(t.dim)
+        .child("File list limited to 500 entries per folder and 5,000 total"),
+    ));
 }

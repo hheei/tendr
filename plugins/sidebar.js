@@ -6,15 +6,15 @@ import {
 } from "herdr";
 import { ChangesList } from "./changes.js";
 import { closeFiles, initFiles, renderFiles } from "./files.js";
+import { SKILLSHARE_OVERLAY_KEY } from "./lib/keys.js";
 import { toggleWindow } from "./lib/popup.js";
+import { findLayoutNode } from "./lib/snapshot.js";
 import { TEXT, button, dot, iconButton } from "./lib/ui.js";
-import { SKILLSHARE_OVERLAY_KEY } from "./skillshare/index.js";
 import { Spaces } from "./spaces.js";
 
 const SIDEBAR_ID = "sidebar";
 const DEFAULT_SIDEBAR_WIDTH = 268;
 const EXPANDED_MIN_WIDTH = 160;
-
 const SEARCH = "mods/workspace-chrome/search.svg";
 
 const TABS = [
@@ -23,17 +23,8 @@ const TABS = [
   { id: "changes", label: "Changes", icon: "mods/workspace-chrome/git-compare.svg" },
 ];
 
-function findSidebarNode(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = findSidebarNode(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-export function isSidebarFolded() {
-  const node = findSidebarNode(/** @type {any} */ (layout()), SIDEBAR_ID);
+export function isSidebarFolded(root = /** @type {any} */ (layout())) {
+  const node = findLayoutNode(root, SIDEBAR_ID);
   if (!node) return false;
   if (node.hidden) return true;
   return typeof node.size?.px === "number" && node.size.px < EXPANDED_MIN_WIDTH;
@@ -48,7 +39,7 @@ function widthKey() {
 }
 
 export function toggleSidebar() {
-  const node = findSidebarNode(/** @type {any} */ (layout()), SIDEBAR_ID);
+  const node = findLayoutNode(/** @type {any} */ (layout()), SIDEBAR_ID);
   if (!node) return;
   const w = typeof node.size?.px === "number" ? node.size.px : DEFAULT_SIDEBAR_WIDTH;
   if (node.hidden || w < EXPANDED_MIN_WIDTH) {
@@ -69,16 +60,13 @@ function searchPaletteBox(t, mac) {
 }
 
 export function renderSidebarTop() {
-  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const w = window();
   const mac = w?.platform === "macos";
-  const hasLights = mac && !w?.fullscreen && w?.titlebar === "none";
-  const folded = isSidebarFolded();
-
-  if (hasLights) {
+  if (mac && !w?.fullscreen && w?.titlebar === "none") {
     return div().id("tendr-sidebar-top").size_full();
   }
-  if (folded) {
+  const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+  if (isSidebarFolded()) {
     return h_flex()
       .id("tendr-sidebar-top")
       .size_full().items_center().justify_center()
@@ -90,10 +78,9 @@ export function renderSidebarTop() {
     .child(searchPaletteBox(t, mac));
 }
 
-function hasSkillshare(view, cx) {
-  const space = spaces().find((s) => s.active);
-  const on = space?.machine;
-  if (!space) view.skillshareCheck = null;
+function hasSkillshare(view, cx, activeSpace) {
+  const on = activeSpace?.machine;
+  if (!activeSpace) view.skillshareCheck = null;
   else if (view.skillshareCheck?.on !== on) {
     const check = { on };
     view.skillshareCheck = check;
@@ -131,7 +118,7 @@ function renderTabButtons(view, t, folded) {
   }, { on: !folded && view.tab === id }));
 }
 
-function renderFoot(view, t, folded, cx) {
+function renderFoot(view, t, folded, cx, activeSpace) {
   const { app, mode } = updates();
   const hasUpdate = Boolean(app?.ready || (app?.available && !(mode === "auto" && app?.downloading)));
   const skillsOpen = shared(SKILLSHARE_OVERLAY_KEY);
@@ -139,7 +126,7 @@ function renderFoot(view, t, folded, cx) {
     .child(iconButton(t, "sidebar-settings", "mods/workspace-chrome/settings.svg", "Settings", () => run("app.settings"))
       .relative().when(hasUpdate, (el) => el.child(dot(t.accent, 5).absolute().top(4).right(4))))
     .when(!folded, (el) => el.child(div().flex_1()))
-    .when(hasSkillshare(view, cx), (el) => el.child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skills.svg", "Skills",
+    .when(hasSkillshare(view, cx, activeSpace), (el) => el.child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skills.svg", "Skills",
       () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580), { on: Boolean(skillsOpen) })))
     .child(iconButton(t, "sidebar-add-host", "mods/tendr/icons/host-add.svg", "Add host", () => run("mod.open", { name: "machine-add" })));
 }
@@ -149,6 +136,8 @@ export function renderSidebar(view, cx) {
   const w = window();
   const mac = w?.platform === "macos";
   const folded = isSidebarFolded();
+  const allSpaces = spaces();
+  const activeSpace = allSpaces.find((s) => s.active) ?? null;
   view.files.shown = !folded && view.tab === "files";
   view.changes.shown = !folded && view.tab === "changes";
   const tabs = renderTabButtons(view, t, folded);
@@ -163,6 +152,6 @@ export function renderSidebar(view, cx) {
       : h_flex().flex_none().gap(2).pb(6).items_center().children(tabs))
     .child(view.files.shown ? renderFiles(view.files, t, cx)
       : view.changes.shown ? view.changes.renderList(t, cx)
-      : view.spaces.renderList(folded, cx))
-    .child(renderFoot(view, t, folded, cx));
+      : view.spaces.renderList(folded, cx, allSpaces))
+    .child(renderFoot(view, t, folded, cx, activeSpace));
 }

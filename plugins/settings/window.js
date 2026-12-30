@@ -3,6 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
 import { updates } from "herdr";
 import { darkSurfaces } from "../lib/surfaces.js";
+import { renderToggle } from "../lib/toggle.js";
 import { SERVER_ICON, coreReady, pages } from "./pages.js";
 
 const NONE = "#00000000";
@@ -66,12 +67,7 @@ const parts = {
   },
 
   toggle(t, id, on, onClick) {
-    return div().id(id).role("switch").w(36).h(16).rounded_full().p(1).flex().flex_none()
-      .bg(on ? t.accent : t.switchOff)
-      .when(on, (el) => el.justify_end())
-      .when(Boolean(onClick), (el) => el.cursor_pointer().on_click(onClick))
-      .when(!onClick, (el) => el.opacity(0.55))
-      .child(div().w(21).h(14).rounded_full().bg("#ffffff"));
+    return renderToggle(t, id, on, onClick, { disabledOpacity: 0.55 });
   },
 
   segmented(t, id, options, current, select) {

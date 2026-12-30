@@ -143,6 +143,14 @@ const OPS = {
     return outcome(r, `Updated ${req.projectName}`, "skillshare project edit");
   },
 
+  async projectEditSkillsMode(req, { run, job, step }) {
+    const exec = run ?? job;
+    step(`Updating ${req.projectName}…`);
+    const mode = req.mode ? String(req.mode) : "";
+    const r = await exec(["project", "edit", req.projectName, "--skills-mode", mode, "--sync", "--json", "-g"], { on: req.on ?? null });
+    return outcome(r, `Updated ${req.projectName}`, "skillshare project edit");
+  },
+
   async projectSetOrigin(req, { run, job, step }) {
     const exec = run ?? job;
     step(`Updating ${req.projectName}…`);

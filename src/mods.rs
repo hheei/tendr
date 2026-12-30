@@ -108,13 +108,36 @@ pub fn write_workspace() -> std::io::Result<()> {
     write_if_changed(&dir.join("herdr.d.ts"), DECLARATIONS)?;
     let types = herdr_shell::type_declarations(&crate::scene3d::components());
     write_if_changed(&dir.join("gpui-kit.d.ts"), &types)?;
-    let _ = std::fs::remove_dir_all(frame_dir());
-    for (path, bytes) in FRAME_MODS {
-        let file = frame_dir().join(path);
-        std::fs::create_dir_all(file.parent().unwrap())?;
-        std::fs::write(&file, bytes)?;
-    }
+    sync_frame_dir(&frame_dir(), FRAME_MODS)?;
     sync_defaults(&mods_dir(), &dir.join("installed.json"), DEFAULT_MODS)
+}
+
+fn sync_frame_dir(root: &Path, shipped: &[(&str, &[u8])]) -> std::io::Result<()> {
+    std::fs::create_dir_all(root)?;
+    let expected: std::collections::HashSet<&str> = shipped.iter().map(|(path, _)| *path).collect();
+    fn prune(root: &Path, dir: &Path, expected: &std::collections::HashSet<&str>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                prune(root, &path, expected);
+                let _ = std::fs::remove_dir(&path);
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if !expected.contains(rel.as_str()) {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    prune(root, root, &expected);
+    for (path, bytes) in shipped {
+        let file = root.join(path);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        write_if_changed(&file, bytes)?;
+    }
+    Ok(())
 }
 
 // Seed a shipped replacement before any view can open its store. A store the
@@ -945,26 +968,45 @@ fn read(reads: &RefCell<LiveReads>, key: &'static str, f: impl FnOnce(&Snapshot)
         if key != "panes" {
             return to_host(f(&snapshot));
         }
-        // Output and resizing change these numbers without invalidating mods.
-        let mut panes = snapshot.panes.clone();
-        for pane in panes.as_array_mut().into_iter().flatten() {
-            let id = pane["pane"].as_str().unwrap_or_default();
-            let background = snapshot.program_backgrounds.get(id).map(|&crate::vt::Rgb(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"));
-            pane["program_background"] = json!(background);
-        }
-        herdr_shell::with_current_app(|cx| {
+        let Some(items) = snapshot.panes.as_array() else {
+            return to_host(&snapshot.panes);
+        };
+        let scrolls: Vec<Option<Value>> = herdr_shell::with_current_app(|cx| {
             PANE_VIEWS.with_borrow(|views| {
-                for pane in panes.as_array_mut().into_iter().flatten() {
+                let has_swap = views.keys().any(|k| k.ends_with("#swap"));
+                items.iter().map(|pane| {
                     let id = pane["pane"].as_str().unwrap_or_default();
-                    let view = views.get(&format!("{id}#swap")).and_then(|v| v.upgrade())
-                        .or_else(|| views.get(id).and_then(|v| v.upgrade()));
-                    if let Some(view) = view {
-                        pane["scroll"] = view.read(cx).scroll_metrics().map(|m| m.json()).unwrap_or(Value::Null);
-                    }
+                    let view = if has_swap {
+                        views.get(&format!("{id}#swap")).and_then(|v| v.upgrade())
+                            .or_else(|| views.get(id).and_then(|v| v.upgrade()))
+                    } else {
+                        views.get(id).and_then(|v| v.upgrade())
+                    };
+                    view.map(|view| view.read(cx).scroll_metrics().map(|m| m.json()).unwrap_or(Value::Null))
+                }).collect()
+            })
+        }).unwrap_or_else(|| vec![None; items.len()]);
+        HostValue::Array(items.iter().zip(scrolls).map(|(pane, scroll)| {
+            let Some(obj) = pane.as_object() else {
+                return to_host(pane);
+            };
+            let id = obj.get("pane").and_then(Value::as_str).unwrap_or_default();
+            let background = snapshot.program_backgrounds.get(id)
+                .map(|&crate::vt::Rgb(r, g, b)| HostValue::Str(format!("#{r:02x}{g:02x}{b:02x}")))
+                .unwrap_or(HostValue::Null);
+            let mut fields = Vec::with_capacity(obj.len() + 2);
+            for (k, v) in obj {
+                if k == "program_background" || (scroll.is_some() && k == "scroll") {
+                    continue;
                 }
-            });
-        });
-        to_host(&panes)
+                fields.push((k.clone(), to_host(v)));
+            }
+            fields.push(("program_background".into(), background));
+            if let Some(scroll) = scroll {
+                fields.push(("scroll".into(), to_host(&scroll)));
+            }
+            HostValue::Object(fields)
+        }).collect())
     })
 }
 
@@ -1860,6 +1902,19 @@ fn picked_files(paths: Option<Vec<PathBuf>>) -> herdr_shell::HostResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_frame_dir_updates_only_changed_files_and_prunes_stale() {
+        let dir = crate::test_tmp().join(format!("tendr-frame-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        sync_frame_dir(&dir, &[("a.js", b"one"), ("sub/b.js", b"two")]).unwrap();
+        std::fs::write(dir.join("stale.js"), b"old").unwrap();
+        sync_frame_dir(&dir, &[("a.js", b"one"), ("sub/b.js", b"two-updated")]).unwrap();
+        assert_eq!(std::fs::read(dir.join("a.js")).unwrap(), b"one");
+        assert_eq!(std::fs::read(dir.join("sub/b.js")).unwrap(), b"two-updated");
+        assert!(!dir.join("stale.js").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn wsl_host_exec_preserves_explicit_cwd_and_guest_output_bytes() {

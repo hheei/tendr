@@ -73,7 +73,7 @@ export function createDialogMethods({ channel, machineIO, sh, request, RECENT })
             closeOverlay(p.overlay);
             sendReq({ op: "projectSync", on: p.on, projectName: p.projectName });
           }, { icon: glyphPath("sync") }) : null,
-          menuRow(t, "pmenu-delete", "Delete project", () => {
+          menuRow(t, "pmenu-delete", "Delete", () => {
             closeOverlay(p.overlay);
             if (p.missing) {
               sendReq({ op: "projectRemove", on: p.on, projectName: p.projectName, shared: Boolean(p.shared) });

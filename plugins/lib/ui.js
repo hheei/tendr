@@ -1,6 +1,7 @@
 // @ts-check
 import { div, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
+import { renderToggle } from "./toggle.js";
 
 /** @typedef {import("gpui-kit").Color} Color */
 /** @typedef {(cx: any) => void} Act */
@@ -122,15 +123,9 @@ export function checkbox(t, on) {
     .children(on ? [svg("mods/workspace-chrome/check.svg").size(10).text_color(t.solid_foreground)] : []);
 }
 
-/** A macOS-style pill switch. @param {any} t @param {string} id @param {boolean} on @param {Act | null} click @param {{ disabled?: boolean }} [look] */
+/** @param {any} t @param {string} id @param {boolean} on @param {Act | null} click @param {{ disabled?: boolean }} [look] */
 export function toggle(t, id, on, click, { disabled = false } = {}) {
-  const knob = /** @type {Color} */ ("#ffffff");
-  const track = div().id(id).w(36).h(16).flex_none().rounded_full().p(1).flex().items_center()
-    .bg(on ? t.accent : t.input)
-    .when(on, (el) => el.justify_end())
-    .when(disabled, (el) => el.opacity(0.5))
-    .child(div().w(21).h(14).rounded_full().bg(knob));
-  return disabled || !click ? track : pressed(track.when(!on, (el) => el.hover((s) => s.bg(t.selected))), click);
+  return renderToggle(t, id, on, click ? (_e, cx) => click(cx) : null, { disabled, stopPropagation: true });
 }
 
 /** What floats over a view: a bar or a list. @param {any} t @param {any} el */

@@ -1,5 +1,5 @@
 // @ts-check
-import { focused, panes, spaces, hc, shared, setShared } from "herdr";
+import { focused, panes, spaces, hc, shared, setShared, window } from "herdr";
 import {
   createMoshiHookBackend,
   flattenInboxAgents,
@@ -135,13 +135,9 @@ export function createChatState(deps) {
   };
 }
 
-/**
- * Always-mounted detector hosted by `tabs` so `pane.js` knows whether moshi-hook has
- * detected a live agent session for each terminal BEFORE Chat View is ever opened.
- * @param {any} view
- * @param {any} cx
- * @param {{ backend?: any }} [opts]
- */
+const DETECTOR_BACKOFF_MS = [6000, 15000, 30000, 60000];
+
+/** @param {any} view @param {any} cx @param {{ backend?: any }} [opts] */
 export function initChatDetector(view, cx, opts = {}) {
   view.chatDetector = {
     customBackend: opts.backend ?? null,
@@ -150,34 +146,49 @@ export function initChatDetector(view, cx, opts = {}) {
     seq: 0,
     stream: null,
     offline: false,
+    attempts: 0,
+    retryScheduled: false,
+    closed: false,
   };
   if (!cx?.spawn) return;
   syncChatDetector(view, cx);
-  cx.timer?.every?.(6000, (tickCx) => {
-    const d = view.chatDetector;
-    if (d?.offline) {
-      d.host = undefined;
-      syncChatDetector(view, tickCx);
+}
+
+function scheduleDetectorRetry(view, cx) {
+  const d = view?.chatDetector;
+  if (!d || d.closed || d.retryScheduled || !cx?.spawn) return;
+  const delay = DETECTOR_BACKOFF_MS[Math.min(d.attempts, DETECTOR_BACKOFF_MS.length - 1)];
+  d.attempts += 1;
+  d.retryScheduled = true;
+  const seq = d.seq;
+  cx.spawn(async (retryCx) => {
+    await retryCx.sleep(delay);
+    if (!view.chatDetector || d.closed || d.seq !== seq) return;
+    d.retryScheduled = false;
+    if (!d.offline) return;
+    if (window()?.active === false) {
+      scheduleDetectorRetry(view, retryCx);
+      return;
     }
+    d.host = undefined;
+    syncChatDetector(view, retryCx);
   });
 }
 
-/**
- * Safely synchronize the detector to the active space's machine (never calls cx.notify() synchronously).
- * @param {any} view
- * @param {any} cx
- */
-export function syncChatDetector(view, cx) {
+/** @param {any} view @param {any} cx @param {any} [activeSpace] */
+export function syncChatDetector(view, cx, activeSpace = undefined) {
   const d = view?.chatDetector;
-  if (!d || !cx?.spawn) return;
-  const space = spaces().find((s) => s.active);
+  if (!d || d.closed || !cx?.spawn) return;
+  const space = activeSpace !== undefined ? activeSpace : spaces().find((s) => s.active);
   const wantHost = space?.machine ?? null;
   if (d.host === wantHost) return;
+  if (d.host !== undefined && d.host !== wantHost) d.attempts = 0;
   d.host = wantHost;
   d.offline = false;
+  d.retryScheduled = false;
   const seq = ++d.seq;
 
-  cx.spawn(async () => {
+  cx.spawn(async (spawnCx) => {
     if (d.stream) {
       const prev = d.stream;
       d.stream = null;
@@ -203,6 +214,7 @@ export function syncChatDetector(view, cx) {
     let lastInboxRefresh = 0;
     const publish = (status, error = null) => {
       if (d.seq !== seq) return;
+      if (status === "connected") d.attempts = 0;
       setShared(CHAT_DETECTED_KEY, {
         host: wantHost,
         sshHost,
@@ -241,6 +253,7 @@ export function syncChatDetector(view, cx) {
           d.stream = null;
           d.offline = true;
           publish("offline", err);
+          scheduleDetectorRetry(view, spawnCx);
         },
       );
       if (d.seq !== seq) {
@@ -262,6 +275,7 @@ export function syncChatDetector(view, cx) {
       if (d.seq !== seq) return;
       d.offline = true;
       publish("offline", String(err?.message ?? err));
+      scheduleDetectorRetry(view, spawnCx);
     }
   });
 }
@@ -270,6 +284,7 @@ export function syncChatDetector(view, cx) {
 export async function closeChatDetector(view) {
   const d = view?.chatDetector;
   if (!d) return;
+  d.closed = true;
   d.seq += 1;
   if (d.stream) {
     const prev = d.stream;

@@ -50,7 +50,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         for folder in ["settings", "lib", "chat"] {
             walk(&plugins.join(folder), base, &plugins, &mut ours);
         }
-        ours.retain(|line| ["(\"settings/", "(\"lib/prefs.js", "(\"lib/surfaces.js", "(\"chat/config.js"].iter().any(|wanted| line.contains(wanted)));
+        ours.retain(|line| ["(\"settings/", "(\"lib/prefs.js", "(\"lib/surfaces.js", "(\"lib/toggle.js", "(\"chat/config.js"].iter().any(|wanted| line.contains(wanted)));
         lines.extend(ours.into_iter().map(|line| line.replacen("(\"", "(\"settings/tendr/", 1)));
         lines.push("    (\"settings/main.js\", b\"import Herdr from './herdr.js';\\nimport { tendrSettings } from './tendr/settings/window.js';\\nexport default tendrSettings(Herdr);\\n\"),".into());
     }

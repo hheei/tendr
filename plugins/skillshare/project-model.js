@@ -112,6 +112,7 @@ export const OP_POLICY = {
   projectEditSkills: { light: true, coalesce: (r) => `projectEditSkills:${r.on ?? ""}:${r.projectName}` },
   projectEditTargets: { light: true, coalesce: (r) => `projectEditTargets:${r.on ?? ""}:${r.projectName}` },
   projectEditGitExclude: { light: true, coalesce: (r) => `projectEditGitExclude:${r.on ?? ""}:${r.projectName}` },
+  projectEditSkillsMode: { light: true, coalesce: (r) => `projectEditSkillsMode:${r.on ?? ""}:${r.projectName}` },
   projectSetOrigin: { light: true, coalesce: (r) => `projectSetOrigin:${r.on ?? ""}:${r.projectName}` },
   projectSync: { light: true, phase: "sync" },
   globalEditSkills: { light: true },
@@ -510,6 +511,10 @@ export function applyOptimisticState({ raw, projects }, req) {
     nextProjects = nextProjects.map((p) => (p.name === req.projectName ? { ...p, targets: [...(req.targets ?? [])] } : p));
   } else if (req.op === "projectEditGitExclude") {
     nextProjects = nextProjects.map((p) => (p.name === req.projectName ? { ...p, gitExclude: Boolean(req.gitExclude), gitExcludeOn: Boolean(req.gitExclude) } : p));
+  } else if (req.op === "projectEditSkillsMode") {
+    nextProjects = nextProjects.map((p) => (p.name === req.projectName
+      ? { ...p, skills: { ...(p.skills ?? {}), mode: req.mode || "" } }
+      : p));
   } else if (req.op === "projectSetOrigin") {
     nextProjects = nextProjects.map((p) => (p.name === req.projectName ? { ...p, origin: req.shared ? "shared" : "local" } : p));
   } else if (req.op === "globalEditSkills") {

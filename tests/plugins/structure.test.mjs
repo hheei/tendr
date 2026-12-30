@@ -9,7 +9,8 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), "tendr-structure."));
 let m;
 try {
   fs.copyFileSync(`${root}/plugins/vendor/3dmol-parsers.js`, `${T}/3dmol-parsers.mjs`);
-  fs.writeFileSync(`${T}/model.mjs`, fs.readFileSync(`${root}/plugins/preview/structure-model.js`, "utf8").replace("../vendor/3dmol-parsers.js", "./3dmol-parsers.mjs").replace("./elements.js", "./elements.mjs"));
+  fs.copyFileSync(`${root}/plugins/preview/structure-kind.js`, `${T}/structure-kind.mjs`);
+  fs.writeFileSync(`${T}/model.mjs`, fs.readFileSync(`${root}/plugins/preview/structure-model.js`, "utf8").replace("../vendor/3dmol-parsers.js", "./3dmol-parsers.mjs").replace("./elements.js", "./elements.mjs").replace("./structure-kind.js", "./structure-kind.mjs"));
   fs.copyFileSync(`${root}/plugins/preview/elements.js`, `${T}/elements.mjs`);
   m = await import(`${T}/model.mjs`);
 } finally { fs.rmSync(T, { recursive: true, force: true }); }

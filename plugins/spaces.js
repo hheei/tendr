@@ -9,6 +9,7 @@ import { shortPath } from "./lib/folder.js";
 import { HOST_OS_KEY, LOCAL_MACHINE_KEY, hostIcon } from "./lib/host-icons.js";
 import { hostLabel } from "./lib/hosts.js";
 import { openPointerPopup } from "./lib/popup.js";
+import { indexPanesByTab, primaryTabPane } from "./lib/snapshot.js";
 import { RADIUS, TEXT, dot, iconButton, row, statusMark } from "./lib/ui.js";
 // @ts-ignore build.rs puts defaults/mods/spaces/main.js here
 import HerdrSpaces from "./herdr-spaces.js";
@@ -166,9 +167,8 @@ async function syncTendrSpaceKeybindings() {
   }
 }
 
-function tabInfo(tab) {
-  const inside = panes().filter((p) => p.tab === tab.id);
-  const pane = inside.find((p) => p.program?.agent) ?? inside[0];
+function tabInfo(tab, panesByTab) {
+  const pane = primaryTabPane(panesByTab, tab.id);
   const program = pane?.program;
   return {
     program,
@@ -237,9 +237,9 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
       });
   }
 
-  machineRow(machine, index, keys, t, cx) {
+  machineRow(machine, index, keys, t, cx, machineMap) {
     const key = machineKey(machine);
-    const info = this.machines.find((m) => m.name === machine) ?? this.reconnecting[machine]?.machine;
+    const info = machineMap.get(machine) ?? this.reconnecting[machine]?.machine;
     const connected = !machine || info?.state === "connected";
     const rebuilt = this.rebuilt(info) || Boolean(this.reconnecting[machine]);
     const asks = rebuilt || info?.state === "needs_login";
@@ -285,8 +285,8 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
     });
   }
 
-  tabRow(space, tab, t) {
-    const { program, name, note } = tabInfo(tab);
+  tabRow(space, tab, t, panesByTab) {
+    const { program, name, note } = tabInfo(tab, panesByTab);
     const icon = program?.icon ?? "mods/workspace-chrome/terminal.svg";
     return row(t, `space-tab-${tab.id}`, space.active && tab.active)
       .on_click(() => run("tab.select", { id: tab.id }))
@@ -298,32 +298,46 @@ export class Spaces extends /** @type {any} */ (HerdrSpaces) {
       .children(tabState(t, tab));
   }
 
-  renderList(folded, cx) {
+  renderList(folded, cx, preSpaces = null) {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+    const allSpaces = preSpaces ?? spaces();
     const known = [...this.machines, ...Object.keys(this.reconnecting).map((name) => ({ name }))];
-    const { machineKeys, spaces: list } = orderedSpaces(spaces(), known, shared(MACHINE_ORDER_KEY));
+    const { machineKeys, spaces: list } = orderedSpaces(allSpaces, known, shared(MACHINE_ORDER_KEY));
+    const panesByTab = folded ? null : indexPanesByTab(panes());
+    const machineMap = new Map(this.machines.map((m) => [m.name, m]));
+    /** @type {Map<string, Array<{ space: any, i: number }>>} */
+    const spacesByMachine = new Map();
+    list.forEach((space, i) => {
+      const mKey = machineKey(space.machine);
+      let bucket = spacesByMachine.get(mKey);
+      if (!bucket) {
+        bucket = [];
+        spacesByMachine.set(mKey, bucket);
+      }
+      bucket.push({ space, i });
+    });
     const rows = [];
     let at = -1;
     machineKeys.forEach((key, n) => {
       const machine = key === LOCAL_MACHINE_KEY ? null : key;
-      if (folded && !list.some((s) => machineKey(s.machine) === key)) return;
+      const group = spacesByMachine.get(key) ?? [];
+      if (folded && !group.length) return;
       if (rows.length > 0) rows.push(div().h(12).flex_none());
-      if (!folded) rows.push(this.machineRow(machine, n, machineKeys, t, cx));
+      if (!folded) rows.push(this.machineRow(machine, n, machineKeys, t, cx, machineMap));
       if (!folded && this.folded.has(machine)) return;
-      list.forEach((space, i) => {
-        if (machineKey(space.machine) !== key) return;
+      for (const { space, i } of group) {
         if (space.active) at = rows.length;
         if (folded) {
           rows.push(this.compact({ w: space, i }, t));
-          return;
+          continue;
         }
         const tabs = space.tabs.filter((tab) => tab.active || !tab.settled);
         rows.push(this.spaceRow(space, i, t));
         for (const tab of tabs) {
           if (space.active && tab.active) at = rows.length;
-          rows.push(this.tabRow(space, tab, t));
+          rows.push(this.tabRow(space, tab, t, panesByTab));
         }
-      });
+      }
     });
     const active = list.find((s) => s.active);
     const shown = `${active?.id} ${active?.tabs.find((tab) => tab.active)?.id} ${at}`;

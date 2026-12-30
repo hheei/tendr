@@ -4,11 +4,12 @@ import { Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack, h_flex,
 import { closeOverlay, theme } from "herdr";
 import { Scene3D, Scene3DState } from "gpui-component";
 import { readTextHead } from "../lib/hosts.js";
+import { loadLazyModule } from "../lib/lazy.js";
 import { openPointerPopup } from "../lib/popup.js";
 import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { RADIUS, TEXT, button, floating, iconButton, menu, menuHeight, menuLine, menuRow, stop } from "../lib/ui.js";
 import { PreviewError } from "./error.js";
-import { STYLES, readModel, sceneOf, splitFrames, structureKind } from "./structure-model.js";
+import { structureKind } from "./structure-kind.js";
 
 const MOST_TEXT = 8_000_000;
 const MOST_CUBE_TEXT = 512 * 1024;
@@ -28,7 +29,10 @@ export const structurePreviewer = {
   async open(file, { onClose }) {
     const kind = /** @type {string} */ (structureKind(file.name));
     const most = kind === "cube" ? MOST_CUBE_TEXT : MOST_TEXT;
-    const text = await readTextHead(file.host, file.path, most);
+    const [text, { STYLES, readModel, sceneOf, splitFrames }] = await Promise.all([
+      readTextHead(file.host, file.path, most),
+      loadLazyModule("preview/structure-model", () => import("./structure-model.js")),
+    ]);
     if (text === null) throw new PreviewError("This file is no longer available");
     const cut = text.length >= most * 0.98;
     if (cut && kind !== "cube" && kind !== "xyz" && kind !== "lammpstrj") throw new PreviewError("Too large to show in 3D");

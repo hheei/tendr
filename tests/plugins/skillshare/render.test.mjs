@@ -33,7 +33,7 @@ const gpui = {
   "gpui-base": { v_flex: element, h_flex: element, InputState: {}, Input: { new: element }, TextView: {}, HoverCard: {} },
 };
 const IMPORT = /import\s*\{([^}]+)\}\s*from\s*"([^"]+)";/g;
-const UI_MODULES = new Set(["../lib/ui.js", "../lib/popup.js", "./shared-ui.js", "./detail.js", "./dialogs.js"]);
+const isUiModule = (url) => /\/plugins\/(lib\/(ui|toggle|popup)\.js|skillshare\/(shared-ui|detail|dialogs)\.js|skillshare\/views\/[^/]+\.js)$/.test(url.pathname);
 
 async function resolveImports(url, source, env, cache) {
   const bindings = {};
@@ -42,8 +42,10 @@ async function resolveImports(url, source, env, cache) {
     if (gpui[specifier]) exports = gpui[specifier];
     else if (specifier === "herdr") exports = env.herdr;
     else if (specifier === "../preview/index.js") exports = env.preview;
-    else if (UI_MODULES.has(specifier)) exports = await loadUiModule(new URL(specifier, url), env, cache);
-    else exports = await import(new URL(specifier, url));
+    else {
+      const target = new URL(specifier, url);
+      exports = isUiModule(target) ? await loadUiModule(target, env, cache) : await import(target);
+    }
     for (const name of names.split(",").map((name) => name.trim()).filter(Boolean)) {
       const [key, alias = key] = name.split(/\s+as\s+/);
       bindings[alias] = exports[key];
@@ -90,7 +92,7 @@ async function panel(dialogProps = {}, overrides = {}) {
   const bindings = await resolveImports(url, source, env, cache);
   const body = source
     .replace(IMPORT, "")
-    .replace(/^export const SKILLSHARE_OVERLAY_KEY/m, "const SKILLSHARE_OVERLAY_KEY")
+    .replace(/^export \{ SKILLSHARE_OVERLAY_KEY \};/m, "")
     .replace(/export function initSkillshare[\s\S]*$/, "")
     .replace("export default class", "class")
     + "\nreturn Skillshare;";
@@ -645,4 +647,33 @@ test("Status bar hides routine success notices and renders wrapped warn card wit
   view.hoveringNotice = false;
   view.noticeHoldUntil = 0;
   assert.equal(view.renderStatus(colors), null, "expired notice disappears after hover ends");
+});
+
+test("Project header includes Copy mode toggle beside Shared/Local and Git exclude", async () => {
+  const queued = [];
+  const { view } = await panel();
+  view.ctx = { on: "judy", folder: "/home/u/agents-mono", spaceFolder: "/home/u/agents-mono" };
+  view.loadedAt = Date.now();
+  view.projects = [
+    { name: "agents-mono", root: "/home/u/agents-mono", origin: "local", gitExcludeOn: true, targets: ["agents", "claude"], skills: { mode: "", include: ["no-comments"], exclude: [] } },
+  ];
+  view.selectedProject = "agents-mono";
+  view.enqueueOrRun = (req, cx) => {
+    queued.push(req);
+    view.applyOptimistic(req);
+    cx?.notify?.();
+  };
+  const cx = { stop_propagation: () => {}, notify: () => {} };
+  const page1 = view.renderProjects(colors, view.ctx);
+  const nodes1 = flatten(page1);
+  const modeBtn = nodes1.find((n) => n.id === "pmode-agents-mono");
+  assert.ok(modeBtn, "renders Copy mode toggle button in project header");
+  modeBtn.click({}, cx);
+  assert.deepEqual(queued[0], { op: "projectEditSkillsMode", on: "judy", projectName: "agents-mono", mode: "copy" });
+  assert.equal(view.projects[0].skills.mode, "copy", "optimistically marks project skills.mode as copy");
+
+  const modeBtn2 = flatten(view.renderProjects(colors, view.ctx)).find((n) => n.id === "pmode-agents-mono");
+  modeBtn2.click({}, cx);
+  assert.deepEqual(queued[1], { op: "projectEditSkillsMode", on: "judy", projectName: "agents-mono", mode: "" });
+  assert.equal(view.projects[0].skills.mode, "", "toggling again resets project skills.mode to inherit merge");
 });

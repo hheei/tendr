@@ -1,32 +1,14 @@
 // @ts-check
 import { conversionMatrix3, parsers } from "../vendor/3dmol-parsers.js";
 import { elementLook, symbolOf } from "./elements.js";
+export { structureKind } from "./structure-kind.js";
 
 /**
  * @typedef {[number, number, number]} Vec
  * @typedef {{ elems: string[], at: Float32Array, bonds: Int32Array | null, edges: Float32Array }} Model
- * Packed, as every step of a trajectory that was shown is kept: `at` has x y z of each atom after each other,
- * `bonds` two atoms each, null where they were not asked for; `edges` are those of the cell, two places each.
  */
 
-const STRUCTURES = /** @type {const} */ ([
-  ["vasp", /^(?:POSCAR|CONTCAR)|\.(?:vasp|poscar)$/i],
-  ["xyz", /\.(?:xyz|extxyz)$/i],
-  ["cif", /\.cif$/i],
-  ["cube", /\.cube$/i],
-  ["pdb", /\.pdb$/i],
-  ["sdf", /\.(?:sdf|mol)$/i],
-  ["mol2", /\.mol2$/i],
-  ["gro", /\.gro$/i],
-  ["lammpstrj", /\.lammpstrj$/i],
-]);
-const SCRIPT = /\.(?:py|sh|txt|md|json|png|jpg|csv|log|in|out|gz|zst|tar|zip)$/i;
-
-/** @param {string} name */
-export const structureKind = (name) => (SCRIPT.test(name) ? null : STRUCTURES.find(([, rx]) => rx.test(name))?.[0] ?? null);
-
-/** The text of each step of a trajectory, still unread; other formats are one. A last step that was cut
- *  off is left out. @param {string} kind @param {string} text @param {boolean} cut */
+/** @param {string} kind @param {string} text @param {boolean} cut */
 export function splitFrames(kind, text, cut) {
   if (kind === "lammpstrj") {
     const frames = text.split(/^(?=ITEM: TIMESTEP)/m).filter((f) => f.startsWith("ITEM"));

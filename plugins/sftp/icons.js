@@ -37,6 +37,10 @@ export function lsColorForEntry(entry, t) {
   return t.foreground;
 }
 
+export const SFTP_CLOSE_ICON = "mods/pane/close.svg";
+export const sftpIcon = (name) => `mods/tendr/icons/${name}.svg`;
+export const sftpCopyLabel = (job) => (job.names.length === 1 ? job.names[0] : `${job.names.length} items`);
+
 export function formatFileSize(bytes) {
   if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "";
   if (bytes < 1024) return `${Math.round(bytes)} B`;
