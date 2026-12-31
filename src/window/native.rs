@@ -158,7 +158,7 @@ impl NativeView {
 
     fn handle_command(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
         match name {
-            "window.close" | "pane.close" => self.request_close(window, cx),
+            "window.close" | "pane.close" | "tab.close" => self.request_close(window, cx),
             "window.minimize" => window.minimize_window(),
             "window.maximize" => window.zoom_window(),
             "terminal.copy" => {

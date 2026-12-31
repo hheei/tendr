@@ -764,6 +764,12 @@ test("Skillshare host picker switches machines and remembers last host and view 
   const { view } = await panel({ role: "panel", overlay: "ov-ss" }, herdrEnv);
   view.init({ role: "panel", overlay: "ov-ss" }, cx);
   view.nextRequest = () => null;
+  view.machines = {
+    "": { on: null, label: "Local", here: true },
+    judy: { on: "judy", label: "judy" },
+    workstation: { on: "workstation", label: "workstation", missing: true },
+    offline: { on: "offline", label: "offline", unavailable: true },
+  };
   view.machinesAt = Date.now();
 
   const tree1 = view.render(cx);
@@ -777,7 +783,7 @@ test("Skillshare host picker switches machines and remembers last host and view 
   const menuText = label(menu);
   assert.match(menuText, /Local/);
   assert.match(menuText, /judy/);
-  assert.match(menuText, /workstation/);
+  assert.doesNotMatch(menuText, /workstation/, "machines without skillshare are excluded from host switcher");
   assert.doesNotMatch(menuText, /offline/, "unavailable machines are excluded from host switcher");
 
   const pickLocal = flatten(menu).find((n) => n.id === "skillshare-pick-host-0-local");
@@ -792,10 +798,12 @@ test("Skillshare host picker switches machines and remembers last host and view 
   assert.equal(view.ctx.on, null, "switching terminal machine does not hijack Skillshare host");
 
   const { view: reopened } = await panel({ role: "panel", overlay: "ov-ss2" }, herdrEnv);
+  store.set("tendr.skillshare.state", { ...store.get("tendr.skillshare.state"), capableHosts: ["", "judy"] });
   reopened.init({ role: "panel", overlay: "ov-ss2" }, cx);
   assert.equal(reopened.selectedHost, null, "reopening remembers last selected host even when terminal is on sccpu");
   assert.equal(reopened.view, "projects", "reopening remembers last visited view");
   assert.equal(reopened.savedProject, "scratch", "reopening remembers last selected project");
+  assert.deepEqual(reopened.availableHosts(), [null, "judy"], "unprobed host picker shows cached skillshare-capable hosts without flashing unprobed machines");
 });
 
 test("Skill updates stay non-blocking, show inline button progress without subtitle churn or bottom busy bar, and route plain errors to global notify", async () => {

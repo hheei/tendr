@@ -1248,6 +1248,14 @@ impl TerminalView {
             // leak its keystrokes into the shell running in this terminal.
             return;
         }
+        #[cfg(target_os = "macos")]
+        if ev.keystroke.modifiers.platform
+            && !ev.keystroke.modifiers.control
+            && !ev.keystroke.modifiers.alt
+            && matches!(ev.keystroke.key.as_str(), "`" | "~")
+        {
+            return;
+        }
         if self.send_key_event(ev, false, cx) {
             cx.stop_propagation();
         }
@@ -1261,6 +1269,9 @@ impl TerminalView {
         }
         let bytes = key_bytes_with_alt_override(&mut self.grid.borrow_mut().vt, ev, force_alt);
         if let Some(bytes) = bytes {
+            if bytes.is_empty() && k.modifiers.platform {
+                return false;
+            }
             self.send(&bytes);
             return true;
         }

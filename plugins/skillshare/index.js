@@ -102,6 +102,7 @@ export default class Skillshare extends View {
     this.selectedHost = hasSaved && "host" in saved ? (saved.host ?? null) : (activeSpace()?.machine ?? null);
     this.view = hasSaved && VALID_VIEWS.has(saved.view) ? saved.view : "overview";
     this.savedProject = hasSaved && typeof saved.project === "string" ? saved.project : null;
+    this.knownCapableHosts = Array.isArray(saved?.capableHosts) ? saved.capableHosts : null;
     this.hostMenuOpen = false;
     this.overHostButton = false;
     this.scope = "all";
@@ -137,6 +138,7 @@ export default class Skillshare extends View {
     });
     cx.timer.every(MACHINES_POLL, (cx) => { if (this.view === "machines" && !hidden() && window()?.active !== false) this.loadMachines(cx); });
     cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "focus") this.handle.focus(); cx.notify(); } });
+    later(cx, (cx) => { if (!hidden() && !this.machinesAt && !this.machinesLoading) this.loadMachines(cx); });
   }
 
   scheduleStatusWake(cx, targetAt) {
@@ -210,6 +212,7 @@ export default class Skillshare extends View {
       host: this.selectedHost ?? null,
       view: this.view ?? "overview",
       project: this.selectedProject ?? this.savedProject ?? null,
+      ...(Array.isArray(this.knownCapableHosts) ? { capableHosts: this.knownCapableHosts } : {}),
     });
   }
 
@@ -234,19 +237,34 @@ export default class Skillshare extends View {
   availableHosts() {
     const machineList = machines() ?? [];
     const machineMap = new Map(machineList.map((m) => [m.name, m]));
-    const names = new Set([
-      ...machineList.filter((m) => m.layout !== "unavailable").map((m) => m.name),
-      ...(spaces() ?? []).map((sp) => sp.machine),
-      ...Object.values(this.machines ?? {}).filter((m) => m.on && !m.unavailable && !m.missing).map((m) => m.on),
-      this.selectedHost,
-    ].filter(Boolean));
-    return [null, ...[...names].sort((a, b) => a.localeCompare(b))].filter((on) => {
-      if (on === (this.selectedHost ?? null)) return true;
-      if (on && machineMap.get(on)?.layout === "unavailable") return false;
-      const probed = this.machines?.[on ?? ""];
-      if (probed && (probed.unavailable || probed.missing)) return false;
-      return true;
-    });
+    const probed = Object.values(this.machines ?? {});
+    const probedCapable = probed
+      .filter((m) => !m.checking && !m.unavailable && !m.missing && !m.error)
+      .map((m) => m.on ?? null);
+    const hasLocal = probedCapable.includes(null)
+      || (this.selectedHost ?? null) === null
+      || (!this.machinesAt && Array.isArray(this.knownCapableHosts) && this.knownCapableHosts.includes(""));
+    const remotes = new Set();
+    for (const on of probedCapable) {
+      if (on) remotes.add(on);
+    }
+    if (!this.machinesAt && Array.isArray(this.knownCapableHosts)) {
+      for (const key of this.knownCapableHosts) {
+        if (!key) continue;
+        const p = this.machines?.[key];
+        if (p && (p.unavailable || p.missing || p.error)) continue;
+        if (machineMap.get(key)?.layout === "unavailable") continue;
+        remotes.add(key);
+      }
+    }
+    if (this.selectedHost) remotes.add(this.selectedHost);
+    const sorted = [...remotes].filter((on) => {
+      if (on === this.selectedHost) return true;
+      if (machineMap.get(on)?.layout === "unavailable") return false;
+      const p = this.machines?.[on];
+      return !(p && (p.unavailable || p.missing || p.error));
+    }).sort((a, b) => a.localeCompare(b));
+    return hasLocal ? [null, ...sorted] : sorted;
   }
 
   navigateTo(view, cx, { project = undefined, detected = null, globalHarness = undefined, resetMachines = false } = {}) {
@@ -606,6 +624,10 @@ export default class Skillshare extends View {
           cx.notify();
         }));
         this.machinesAt = Date.now();
+        this.knownCapableHosts = Object.values(this.machines)
+          .filter((m) => !m.checking && !m.unavailable && !m.missing && !m.error)
+          .map((m) => m.on ?? "");
+        this.persistPosition();
       } finally { this.machinesLoading = false; cx.notify(); }
     });
   }
@@ -737,7 +759,12 @@ export default class Skillshare extends View {
         return menuRow(t, `skillshare-pick-host-${idx}-${key}`, label, (cx) => this.selectHost(on, cx), {
           on: current === on,
         });
-      }));
+      }))
+      .when(Boolean(this.machinesLoading && !this.machinesAt), (el) => el.child(
+        h_flex().id("skillshare-host-checking").h(24).px(8).gap(6).items_center()
+          .text_size(TEXT.tiny).text_color(t.dim)
+          .child(spinner(t.dim, 10)).child("Checking machines…"),
+      ));
   }
 
   renderNav(t, s, ctx, { overlayId, closeWindow, hostLabel, waitingTargets, globalCount, libraryCount, machinesAttention, projData }) {
