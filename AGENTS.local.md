@@ -34,6 +34,7 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `vendor/gpui-pre-macos/src/window.rs` (`set_background_appearance`) | that material: `NSVisualEffectView` Sidebar on macOS 26+, in place of the plain window-server blur |
 | `defaults/mods/sheet-side/menus.js` | the computer menu at the foot says `Local`, as everything of Tendr's does |
 | `defaults/mods/{menu,new-menu,picker,prompt,confirm}`, `sheet-side/menus.js`, `defaults/frame/palette`, `src/window.rs`, `settings.rs`, `mods.rs`, `brand.rs` (`popup`, `popup_colors`, `scrollbar`), `assets/fonts/Geist-SemiBold.ttf`, `scripts/picker.test.ts` | one look for everything that pops up: sizes and colors only; the rename prompt is a line at the top, where the palette opens |
+| `src/window/native.rs`, `src/window.rs`, `src/window/movable.rs`, `src/window/titlebar.rs` | real secondary OS windows (`native: true` on `openOverlay` and Settings): `NativeView` hosts mods in independent `WindowKind::Normal` windows with macOS traffic lights and active-window popup routing |
 | `src/scene3d.rs`, `src/scene3d/`, `src/main.rs`, `mods.rs`, `window.rs`, `build.rs` | `Scene3D`: balls, rods and lines drawn by the GPU, for mods (see `docs/tendr/architecture.md`) |
 | `vendor/gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple` (`custom_pass.rs`, lines marked TENDR) | `Window::paint_custom`, which only `src/scene3d/` uses: draws with GPUI's own device |
 | `crates/herdr-shell` (`Floats`, `replace_default_with`) | a mod can pass a `Float32Array` to a component |

@@ -749,7 +749,10 @@ export default class Skillshare extends View {
       ? h_flex().id("skillshare-header").h(46).flex_none().pl(16).pr(10).gap(8).items_center()
         .child(windowLights(t, "skillshare-close", Boolean(this.overClose), (hovered, cx) => {
           this.overClose = hovered; cx.notify();
-        }, closeWindow, { size: 13, gap: 8, emptyBg: s.field, emptyBorder: s.border, label: "Close Skills" }))
+        }, closeWindow, {
+          size: 13, gap: 8, emptyBg: s.field, emptyBorder: s.border, label: "Close Skills",
+          native: Boolean(blockProps()?.native && window()?.platform === "macos"),
+        }))
       : h_flex().id("skillshare-header").h(46).flex_none().px(14).gap(8).items_center()
         .child(div().flex_none().text_size(TEXT.body).font_semibold().text_color(t.foreground).child("Skills"));
 

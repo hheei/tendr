@@ -64,7 +64,7 @@ pub fn place_of(key: &str) -> Option<Point<Pixels>> {
     Some(point(px(p.first()?.as_f64()? as f32), px(p.get(1)?.as_f64()? as f32)))
 }
 
-fn remember(key: &str, at: Point<Pixels>) {
+pub(super) fn remember(key: &str, at: Point<Pixels>) {
     edit(|v| v["places"][key] = json!([f32::from(at.x).round(), f32::from(at.y).round()]));
 }
 

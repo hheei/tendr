@@ -217,8 +217,9 @@ export function windowBar(t, children, close) {
 /** Shared macOS-style traffic light dots for Settings & Skillshare chrome.
  * @param {any} t @param {string} id @param {boolean} overClose
  * @param {(hovered: boolean, cx: any) => void} onHover @param {Act} onClose
- * @param {{ size?: number, emptyBg?: Color, emptyBorder?: Color, label?: string, gap?: number }} [opts] */
-export function windowLights(t, id, overClose, onHover, onClose, { size = 13, emptyBg = t.hover, emptyBorder = t.border, label = "Close", gap = 8 } = {}) {
+ * @param {{ size?: number, emptyBg?: Color, emptyBorder?: Color, label?: string, gap?: number, native?: boolean }} [opts] */
+export function windowLights(t, id, overClose, onHover, onClose, { size = 13, emptyBg = t.hover, emptyBorder = t.border, label = "Close", gap = 8, native = false } = {}) {
+  if (native) return div().w(56).h(size).flex_none();
   const light = () => div().size(size).flex_none().rounded_full();
   const empty = () => light().bg(emptyBg).border_1().border_color(emptyBorder);
   return h_flex().flex_none().gap(gap).items_center()

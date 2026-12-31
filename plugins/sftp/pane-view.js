@@ -227,7 +227,7 @@ function renderBreadcrumbs(view, slot, p, t, ops) {
   return items;
 }
 
-export function renderHostPane(view, slot, t, ops, actions = []) {
+export function renderHostPane(view, slot, t, ops, actions = [], macNative = false) {
   const p = view.panes[slot];
   const scrollId = `sftp-tree-${slot}`;
   const target = dropTarget(view);
@@ -326,6 +326,7 @@ export function renderHostPane(view, slot, t, ops, actions = []) {
   const paneHeader = h_flex()
     .id(`sftp-pane-header-${slot}`)
     .h(40).flex_none().px(8).gap(6).items_center()
+    .when(macNative && slot === "a", (el) => el.child(div().w(66).h(12).flex_none()))
     .child(hostBadge)
     .child(pathBox)
     .children(actions);

@@ -1,7 +1,7 @@
 // @ts-check
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
-import { updates } from "herdr";
+import { props, updates, window } from "herdr";
 import { darkSurfaces } from "../lib/surfaces.js";
 import { renderToggle } from "../lib/toggle.js";
 import { navRow, segments, separatedRows, windowLights } from "../lib/ui.js";
@@ -197,12 +197,18 @@ export function tendrSettings(Herdr) {
     }
 
     lights(t) {
+      const native = Boolean(props()?.native && window()?.platform === "macos");
       return h_flex().h(50).flex_none().pl(18).items_center()
         .on_mouse_down("left", (_e, cx) => this.focus(cx))
         .child(windowLights(t, "st-close", Boolean(this.overClose), (hovered, cx) => {
           this.overClose = hovered;
           cx.notify();
-        }, () => this.closeWindow(), { size: 14, gap: 9, emptyBg: t.control, emptyBorder: t.border, label: "Close Settings" }));
+        }, () => this.closeWindow(), { size: 14, gap: 9, emptyBg: t.control, emptyBorder: t.border, label: "Close Settings", native }));
+    }
+
+    render(cx) {
+      const el = super.render(cx);
+      return props()?.native ? el.size_full() : el;
     }
 
     async load() {

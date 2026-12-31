@@ -13,6 +13,7 @@ import { closeSidebar, initSidebar, renderSidebar, renderSidebarTop } from "./si
 import { renderStructureMenu } from "./preview/structure.js";
 import { closePreviewDialog, initPreviewDialog, renderPreviewDialog } from "./preview/dialog.js";
 import { renderSftpDirMenu, renderSftpItemMenu } from "./sftp/overlays.js";
+import { renderSlurmHostMenu } from "./slurm/overlays.js";
 import {
   closeChatModelOverlay, initChatModelOverlay, renderChatActivityOverlay,
   renderChatMenuOverlay, renderChatMessageMenuOverlay, renderChatModelOverlay, renderChatSessionOverlay,
@@ -139,6 +140,7 @@ const VIEWS = {
     close: (m, v) => m.closeSlurmModuleDialog(v),
     render: (m, v, p, cx) => m.renderSlurmModuleDialog(v, p, cx),
   }),
+  "slurm-host-menu": { render: (_v, p) => renderSlurmHostMenu(p) },
   chat: lazyEntry("chat", "chat/index", loadChat, {
     init: (m, v, p, cx) => m.initChat(v, cx, p),
     close: (m, v) => m.closeChat(v),

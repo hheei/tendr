@@ -1,7 +1,7 @@
 // @ts-check
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, notify, openOverlay, props, theme } from "herdr";
+import { closeOverlay, notify, openOverlay, props, theme, window } from "herdr";
 import { hostLabel } from "../lib/hosts.js";
 import { openFileButton } from "../lib/launcher.js";
 import { TEXT, button, dot, tint, windowBar, windowFrame } from "../lib/ui.js";
@@ -10,7 +10,14 @@ import { closePreview, openPreview, renderPreview, savePreview } from "./index.j
 /** @param {import("./index.js").PreviewFile} file */
 export function openPreviewDialog(file) {
   return openOverlay({
-    mod: "tendr", kind: "dialog", width: 760, height: 560,
+    mod: "tendr",
+    kind: "window",
+    native: true,
+    key: `tendr-preview:${file.host ?? "local"}:${file.path}`,
+    title: file.name || "Preview",
+    traffic_light_y: 12,
+    width: 760,
+    height: 560,
     props: { view: "preview", ...file },
   });
 }
@@ -47,6 +54,7 @@ export function renderPreviewDialog(view, p, cx) {
   const dirty = Boolean(preview.body?.dirty);
   if (!dirty && view.confirmClose) view.confirmClose = false;
   const close = (context) => requestClose(view, p.overlay, context);
+  const isMacNative = Boolean((p?.native ?? props()?.native) && window()?.platform === "macos");
 
   return windowFrame(t, "tendr-preview")
     .track_focus(view.handle)
@@ -61,11 +69,12 @@ export function renderPreviewDialog(view, p, cx) {
       }
     })
     .child(windowBar(t, [
+      ...(isMacNative ? [div().w(60).h(12).flex_none()] : []),
       ...(dirty ? [dot(t.accent).id("preview-dirty")] : []),
       div().flex_none().font_semibold().child(name),
       div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(`${hostLabel(host)}:${path}`),
       openFileButton(t, preview.file),
-    ], ["preview-close", close]).id("preview-header").border_b(1).border_color(t.border))
+    ], isMacNative ? null : ["preview-close", close]).id("preview-header").border_b(1).border_color(t.border))
     .when(Boolean(view.confirmClose && dirty), (el) => el.child(
       h_flex().id("preview-unsaved-bar").h(38).flex_none().px(12).gap(8).items_center()
         .bg(tint(t.blocked, "1c")).border_b(1).border_color(t.border)

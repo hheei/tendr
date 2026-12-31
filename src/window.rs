@@ -8,6 +8,7 @@ use crate::hc::Core;
 mod corners;
 mod floats;
 mod movable;
+mod native;
 mod pane_drag;
 mod pane_size;
 mod titlebar;
@@ -538,6 +539,7 @@ pub struct AppWindow {
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, Copy>,
     overlays: Vec<Overlay>,
+    native_windows: HashMap<String, native::NativeWin>,
     toast_scroll: ScrollHandle,
     folders: BTreeMap<String, Found>,
     link_handlers: Rc<RefCell<crate::links::Handlers>>,
@@ -681,6 +683,7 @@ impl AppWindow {
             terms: HashMap::new(),
             copies: HashMap::new(),
             overlays: Vec::new(),
+            native_windows: HashMap::new(),
             toast_scroll: ScrollHandle::new(),
             folders: mods::scan(&BTreeMap::new()),
             link_handlers: Rc::default(),
@@ -778,6 +781,7 @@ impl AppWindow {
                 return false;
             }
             let _ = closing.update(cx, |this, cx| {
+                this.close_all_native(cx);
                 this.drain_documents(window, cx);
                 this.close_mods_now(std::time::Instant::now() + Duration::from_millis(250), window, cx);
             });
@@ -1162,6 +1166,7 @@ impl AppWindow {
             self.sync_terminal_padding(cx);
             mods::apply_theme(cx);
             self.refresh_mods(cx);
+            self.refresh_native_windows(cx);
             window.refresh();
         }
     }
@@ -1589,6 +1594,7 @@ impl AppWindow {
                 }
             }
         }
+        self.extend_native_visible(&mut mods);
         (terms, mods)
     }
 
@@ -1652,6 +1658,7 @@ impl AppWindow {
                 }
             }
         }
+        self.extend_native_owned(&mut out);
         out
     }
 
@@ -1659,7 +1666,9 @@ impl AppWindow {
     /// tab) and overlays stay.
     fn drop_layout_copies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let gone: Vec<_> = self.copies.keys().filter(|s| {
-            self.model.tab_of(s).is_none() && !self.overlays.iter().any(|o| o.slot == **s || o.layout.as_ref().is_some_and(|l| l.find(s).is_some()))
+            self.model.tab_of(s).is_none()
+                && !self.native_owns_slot(s)
+                && !self.overlays.iter().any(|o| o.slot == **s || o.layout.as_ref().is_some_and(|l| l.find(s).is_some()))
         }).cloned().collect();
         for slot in gone {
             self.remove_copy(&slot, window, cx);
@@ -4224,16 +4233,28 @@ impl AppWindow {
             }
             "app.settings" => {
                 let section = Self::owned(a, "section");
-                if self.overlays.iter().any(|o| o.id == "settings") {
-                    self.raise_window("settings", cx);
+                if self.overlays.iter().any(|o| o.id == "settings") || self.is_native_open("settings") {
+                    if !self.activate_native("settings", cx) {
+                        self.raise_window("settings", cx);
+                    }
                     if let Some(copy) = self.copies.get("overlay:settings") {
                         let command = section.map_or_else(|| "focus".into(), |section| format!("section:{section}"));
                         mods::send_command_to(copy.id, &command);
                     }
                 } else {
-                    let width = (f32::from(window.viewport_size().width) / settings::zoom() - 24.0).clamp(1.0, 920.0);
-                    let spec = json!({ "mod": "frame-settings", "kind": "window", "key": "settings", "frame": true,
+                    let width = if cfg!(test) {
+                        (f32::from(window.viewport_size().width) / settings::zoom() - 24.0).clamp(1.0, 920.0)
+                    } else {
+                        860.0
+                    };
+                    let mut spec = json!({ "mod": "frame-settings", "kind": "window", "key": "settings", "frame": true,
                         "width": width, "props": { "section": section } });
+                    if !cfg!(test) {
+                        spec["native"] = json!(true);
+                        spec["title"] = json!("Settings");
+                        spec["traffic_light_y"] = json!(19.0);
+                        spec["height"] = json!(640.0);
+                    }
                     self.open_overlay("settings".into(), spec, window, cx);
                 }
                 return;
@@ -4508,6 +4529,16 @@ impl AppWindow {
             Some("window") => OverlayKind::Window,
             _ => OverlayKind::Dialog,
         };
+        if kind == OverlayKind::Popup && self.open_native_popup(id.clone(), spec.clone(), cx) {
+            return;
+        }
+        if spec.get("native").and_then(Value::as_bool) == Some(true)
+            && !matches!(kind, OverlayKind::Toast | OverlayKind::Popup)
+            && spec.get("layout").is_none()
+        {
+            self.open_native_window(id, spec, window, cx);
+            return;
+        }
         if kind == OverlayKind::Toast && self.person.notifications == settings::NotificationDelivery::System {
             let note = &spec["notification"];
             let tag = format!("{}{id}", self.notification_prefix);
@@ -4674,6 +4705,9 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        if self.close_native(id, cx) {
+            return;
+        }
         if let Some(k) = self.overlays.iter().find(|o| o.id == id).and_then(|o| o.key.clone()) {
             movable::forget(&self.layout_name, &k);
         }
@@ -4681,6 +4715,9 @@ impl AppWindow {
     }
 
     fn remove_overlay(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_native(id, cx) {
+            return;
+        }
         if let Some(i) = self.overlays.iter().position(|o| o.id == id) {
             let o = self.overlays.remove(i);
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
@@ -4955,7 +4992,9 @@ impl AppWindow {
             }
         }
         let mut exhausted = BTreeSet::new();
-        for copy in self.copies.values_mut().filter(|c| edited.contains(&c.inst.name) && loaded.contains(&c.id)) {
+        let native_slots: HashSet<String> = self.copies.keys().filter(|s| self.native_owns_slot(s)).cloned().collect();
+        for (slot, copy) in self.copies.iter_mut().filter(|(s, c)| !native_slots.contains(*s) && edited.contains(&c.inst.name) && loaded.contains(&c.id)) {
+            let _ = slot;
             let Some(root) = &copy.root else { continue };
             let near_limit = runtime.memory_share() >= RESTART_MODS_AT;
             let error = runtime.reload_now(root, window, cx).err();
@@ -4968,6 +5007,7 @@ impl AppWindow {
             }
             copy.error = error;
         }
+        self.reload_native_copies(&edited, &loaded, cx);
         if !exhausted.is_empty() {
             self.recover_mods(&exhausted, window, cx);
         }
@@ -5003,6 +5043,7 @@ impl AppWindow {
             fresh.set_source_revision_provider(events.revision_provider());
         }
         // A toast would show (or send) its notification again: it closes.
+        self.close_all_native(cx);
         let toasts: Vec<String> = self.overlays.iter().filter(|o| o.kind == OverlayKind::Toast).map(|o| o.id.clone()).collect();
         for id in toasts {
             self.remove_overlay(&id, window, cx);

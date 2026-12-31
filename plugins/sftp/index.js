@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { InputState, VirtualListScrollHandle } from "gpui-base";
 import {
-  spaces, panes, focused, theme, closeOverlay, shared, setShared, props, notify, pickFolder, home,
+  spaces, panes, focused, theme, closeOverlay, shared, setShared, props, notify, pickFolder, home, window,
 } from "herdr";
 import { SFTP_OVERLAY_KEY } from "../lib/keys.js";
 import { hasOvitoRow } from "../lib/launcher.js";
@@ -541,6 +541,7 @@ export function renderSftp(view, cx) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
   const overlayId = /** @type {any} */ (props())?.overlay ?? view.overlayId ?? null;
   if (overlayId) view.overlayId = overlayId;
+  const isMacNative = Boolean(/** @type {any} */ (props())?.native && window()?.platform === "macos");
 
   const actions = [
     iconButton(t, "sftp-refresh", sftpIcon("refresh"), "Refresh", (context) => {
@@ -548,7 +549,7 @@ export function renderSftp(view, cx) {
       refreshPane(view, "a", context);
       refreshPane(view, "b", context);
     }, { size: 24 }),
-    ...(overlayId ? [iconButton(t, "sftp-close", SFTP_CLOSE_ICON, "Close", () => {
+    ...(overlayId && !isMacNative ? [iconButton(t, "sftp-close", SFTP_CLOSE_ICON, "Close", () => {
       if (shared(SFTP_OVERLAY_KEY) === overlayId) setShared(SFTP_OVERLAY_KEY, null);
       closeOverlay(overlayId);
     }, { size: 24 })] : []),
@@ -598,7 +599,7 @@ export function renderSftp(view, cx) {
     .child(div()
       .id("sftp-panes")
       .flex().flex_row().items_stretch().flex_1().w_full().min_w(0).min_h(0)
-      .child(renderHostPane(view, "a", t, PANE_OPS))
+      .child(renderHostPane(view, "a", t, PANE_OPS, [], isMacNative))
       .child(div().w(1).h_full().flex_none().bg(t.border))
       .child(renderHostPane(view, "b", t, PANE_OPS, actions)))
     .when(Boolean(view.copy), (el) => el.child(renderActionBar(view, t, PANE_OPS)))

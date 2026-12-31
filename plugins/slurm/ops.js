@@ -16,13 +16,6 @@ const MARK_GRP_USAGE = "===TENDR_SLURM_GRP_USAGE===";
 const MARK_PART_QUEUE = "===TENDR_SLURM_PART_QUEUE===";
 const MARK_SACCT = "===TENDR_SLURM_SACCT===";
 
-const PROBE_SCRIPT = [
-  SLURM_PATH_PROLOGUE,
-  'command -v squeue >/dev/null 2>&1 || exit 127',
-  'squeue --version 2>/dev/null | head -n 1',
-  'whoami 2>/dev/null || id -un 2>/dev/null || true',
-].join("\n");
-
 const SNAPSHOT_SCRIPT = [
   SLURM_PATH_PROLOGUE,
   'command -v squeue >/dev/null 2>&1 || exit 127',
@@ -153,16 +146,26 @@ const MODULES_AVAIL_SCRIPT = [
   'type module >/dev/null 2>&1 || exit 127',
   `printf '%s\\n%s\\n' '${MARK_MOD_HOME}' "$HOME"`,
   `printf '%s\\n' '${MARK_MOD_VER}'`,
-  'module --version 2>&1 | head -n 2',
+  'module --version </dev/null 2>&1 | head -n 2',
   `printf '%s\\n' '${MARK_MOD_AVAIL}'`,
-  'module -t avail 2>&1',
+  'module -t avail </dev/null 2>&1',
 ].join("\n");
 
 const MODULE_SHOW_SCRIPT = [
   MODULES_INIT_PROLOGUE,
-  'type module >/dev/null 2>&1 || exit 127',
-  'module show "$1" 2>&1',
+  'name=$1; root=$2',
+  'if type module >/dev/null 2>&1; then',
+  '  module show "$name" </dev/null 2>&1 && exit 0',
+  'fi',
+  'if [ -n "$root" ] && [ -f "$root/$name" ] && [ -r "$root/$name" ]; then',
+  '  printf "%s:\\n\\n" "$root/$name"',
+  '  head -c 32768 < "$root/$name"',
+  '  exit 0',
+  'fi',
+  'exit 127',
 ].join("\n");
+
+const MODULE_SHOW_CACHE = new Map();
 
 function splitSections(stdout) {
   const markers = [MARK_VER, MARK_USER, MARK_SQUEUE, MARK_SINFO, MARK_USER_USAGE, MARK_GRP_USAGE, MARK_PART_QUEUE, MARK_SACCT];
@@ -186,23 +189,6 @@ function splitSections(stdout) {
 
 export async function discoverCandidateHosts() {
   return discoverHosts();
-}
-
-/** @param {string | null} host */
-export async function probeSlurmHost(host) {
-  try {
-    const r = await runHostShell(host, PROBE_SCRIPT, "slurm-probe", [], { timeout: 10_000 });
-    if (r.code === 0) {
-      const [versionLine = "", userLine = ""] = String(r.stdout ?? "").split(/\r?\n/);
-      return { host, available: true, missing: false, version: versionLine.trim(), user: userLine.trim(), error: null };
-    }
-    if (r.code === 127) {
-      return { host, available: false, missing: true, version: "", user: "", error: null };
-    }
-    return { host, available: false, missing: false, version: "", user: "", error: (r.stderr || r.stdout || "Unreachable").trim() };
-  } catch (err) {
-    return { host, available: false, missing: false, version: "", user: "", error: String(/** @type {any} */ (err)?.message ?? err) };
-  }
 }
 
 /** @param {string | null} host @param {{ mine?: boolean, includePartitions?: boolean, includeHistory?: boolean }} [opts] */
@@ -346,11 +332,20 @@ export async function fetchClusterModules(host) {
   };
 }
 
-/** @param {string | null} host @param {string} moduleName */
-export async function fetchModuleShow(host, moduleName) {
-  const r = await runHostShell(host, MODULE_SHOW_SCRIPT, "slurm-mod-show", [moduleName], { timeout: 12_000 });
+/** @param {string | null} host @param {string} moduleName @param {{ root?: string, force?: boolean }} [opts] */
+export async function fetchModuleShow(host, moduleName, { root = "", force = false } = {}) {
+  const cacheKey = `${host ?? "local"}:${root}:${moduleName}`;
+  if (!force && MODULE_SHOW_CACHE.has(cacheKey)) return MODULE_SHOW_CACHE.get(cacheKey);
+  const r = await runHostShell(host, MODULE_SHOW_SCRIPT, "slurm-mod-show", [moduleName, root], { timeout: 10_000 });
   if (r.code === 127) throw new Error("Environment Modules not available on this host.");
   const combined = `${r.stdout ?? ""}${r.stderr ? `\n${r.stderr}` : ""}`.trim();
   if (r.code !== 0 && !combined) throw new Error(`module show ${moduleName} failed`);
-  return parseModuleShowOutput(combined);
+  const parsed = parseModuleShowOutput(combined);
+  if (!parsed.filePath && root) parsed.filePath = `${root.replace(/\/+$/, "")}/${moduleName}`;
+  if (MODULE_SHOW_CACHE.size >= 64) {
+    const oldest = MODULE_SHOW_CACHE.keys().next().value;
+    if (oldest !== undefined) MODULE_SHOW_CACHE.delete(oldest);
+  }
+  MODULE_SHOW_CACHE.set(cacheKey, parsed);
+  return parsed;
 }

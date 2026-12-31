@@ -503,18 +503,25 @@ async function main() {
   assert.deepEqual(tabsTree.kids.map((k) => k?.nodeId).filter((id) => id?.startsWith("panel-")), ["panel-slurm", "panel-sftp"]);
   findById(tabsTree, "panel-slurm").handlers.on_click(null, cx);
   const slurmWindow = calls.find((c) => c[0] === "overlay")[1];
-  assert.deepEqual(plain(slurmWindow), { mod: "tendr", kind: "window", key: "tendr-slurm", width: 960, height: 620, props: { view: "slurm" } });
+  assert.deepEqual(plain(slurmWindow), {
+    mod: "tendr", kind: "window", native: true, key: "tendr-slurm", title: "Slurm", traffic_light_y: 17, width: 960, height: 620, props: { view: "slurm" },
+  });
   assert.equal(preferences["tendr.slurmOverlay"], "overlay-1");
   findById(safeRender(tabsMod), "panel-slurm").handlers.on_click(null, cx);
-  assert.equal(preferences["tendr.slurmOverlay"], null);
+  assert.equal(preferences["tendr.slurmOverlay"], "overlay-1", "second click raises native Slurm window without clearing handle");
+  assert.equal(calls.filter((c) => c[0] === "overlay" && c[1].key === "tendr-slurm").length, 2);
+  preferences["tendr.slurmOverlay"] = null;
   calls.length = 0;
   findById(tabsTree, "panel-sftp").handlers.on_click(null, cx);
   const sftpWindow = calls.find((c) => c[0] === "overlay")[1];
-  assert.deepEqual(plain(sftpWindow), { mod: "tendr", kind: "window", key: "tendr-sftp", width: 860, height: 560, props: { view: "sftp" } });
+  assert.deepEqual(plain(sftpWindow), {
+    mod: "tendr", kind: "window", native: true, key: "tendr-sftp", title: "SFTP", traffic_light_y: 14, width: 860, height: 560, props: { view: "sftp" },
+  });
   assert.equal(preferences["tendr.sftpOverlay"], "overlay-1");
   findById(safeRender(tabsMod), "panel-sftp").handlers.on_click(null, cx);
-  assert.ok(calls.some((c) => c[0] === "close" && c[1] === "overlay-1"), "second click closes floating Sftp window");
-  assert.equal(preferences["tendr.sftpOverlay"], null);
+  assert.equal(preferences["tendr.sftpOverlay"], "overlay-1", "second click raises native Sftp window without clearing handle");
+  assert.equal(calls.filter((c) => c[0] === "overlay" && c[1].key === "tendr-sftp").length, 2);
+  preferences["tendr.sftpOverlay"] = null;
 
   const sidebarToggle = findById(tabsTree, "tendr-sidebar-toggle");
   assert.ok(sidebarToggle, "unified sidebar toggle renders at left of tab bar");
@@ -627,7 +634,8 @@ async function main() {
   assert.deepEqual(state.skillshareProbes, [], "no per-space skillshare SSH probes needed");
   assert.equal(calls.findLast((c) => c[0] === "overlay")[1].props.view, "skillshare");
   skillsButton().handlers.on_click(null, cx);
-  assert.equal(preferences["tendr.skillshareOverlay"], null, "a second click closes it");
+  assert.equal(preferences["tendr.skillshareOverlay"], "overlay-1", "a second click raises the native Skills window");
+  preferences["tendr.skillshareOverlay"] = null;
   for (const [id, action] of [["sidebar-add-host", "mod.open"], ["sidebar-settings", "app.settings"]]) {
     findById(safeRender(sidebarMod), id).handlers.on_click(null, cx);
     assert.equal(calls.at(-1)[1], action);
@@ -918,7 +926,7 @@ async function main() {
   calls.length = 0;
   eyeBtn.handlers.on_click(null, cx);
   const previewOverlay = calls.find((x) => x[0] === "overlay" && x[1].props?.view === "preview");
-  assert.ok(previewOverlay && previewOverlay[1].kind === "dialog", "eye opens preview dialog");
+  assert.ok(previewOverlay && previewOverlay[1].kind === "window" && previewOverlay[1].native === true, "eye opens native preview window");
 
   findById(hoveredTree, "sftp-a-docs").handlers.on_hover(true, cx);
   const hoveredFolderTree = sftpMod.render(cx);

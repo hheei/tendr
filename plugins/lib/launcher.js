@@ -1,7 +1,7 @@
 // @ts-check
 import {
   theme, window, focused, spaces, exec,
-  notify, closeOverlay,
+  notify, closeOverlay, openOverlay, shared, setShared,
 } from "herdr";
 import { baseName } from "./hosts.js";
 import { openInOvito, ovitoReads } from "./ovito.js";
@@ -9,14 +9,23 @@ import { openPointerPopup } from "./popup.js";
 import { chosenEditor } from "./prefs.js";
 import { iconButton, menu, menuHeight, menuRow, stop } from "./ui.js";
 
+export const FILE_OPENER_KEY = "tendr.file-opener";
+
 export const ICON = {
+  preview: "mods/tendr/icons/eye.svg",
   vscode: "mods/tendr/icons/vscode.svg",
   zed: "mods/tendr/icons/zed.svg",
   finder: "mods/tendr/icons/finder.svg",
   ovito: "mods/tendr/icons/ovito.svg",
 };
 
+export function chosenFileOpener() {
+  const saved = shared(FILE_OPENER_KEY);
+  return saved === "vscode" || saved === "zed" || saved === "finder" ? saved : "preview";
+}
+
 function editorLabel(action) {
+  if (action === "preview") return "Preview";
   if (action === "zed") return "Zed";
   if (action === "finder") return window()?.platform === "macos" ? "Finder" : "File Manager";
   return "VS Code";
@@ -156,8 +165,74 @@ export function launcherButton(t, pane) {
     { size: 20, color: t.dim });
 }
 
+function openPreviewOverlay({ host, path, name }) {
+  const fileName = name || baseName(path);
+  return openOverlay({
+    mod: "tendr",
+    kind: "window",
+    native: true,
+    key: `tendr-preview:${host ?? "local"}:${path}`,
+    title: fileName || "Preview",
+    traffic_light_y: 12,
+    width: 760,
+    height: 560,
+    props: { view: "preview", host: host ?? null, path, name: fileName },
+  });
+}
+
+function openWithFileOpener(action, { host, path, name }, cx) {
+  if (action === "preview") {
+    openPreviewOverlay({ host, path, name });
+    return;
+  }
+  if (action === "ovito") {
+    if (cx?.spawn) cx.spawn(async () => { await openInOvito({ host, path, name }); });
+    else void openInOvito({ host, path, name });
+    return;
+  }
+  if (cx?.spawn) cx.spawn(async () => { await openExternalTarget(action, { path, machine: host ?? null, isDir: false }); });
+  else void openExternalTarget(action, { path, machine: host ?? null, isDir: false });
+}
+
+/** @param {any} t @param {{ id: string, host?: string | null, path: string, name?: string, size?: 28 | 24 | 20 }} opts */
+export function openFileOpenerButton(t, { id, host = null, path, name, size = 24 }) {
+  const action = chosenFileOpener();
+  const label = editorLabel(action);
+  const fileName = name || baseName(path);
+  return iconButton(t, id, ICON[action], label, (cx) => {
+    openWithFileOpener(action, { host, path, name: fileName }, cx);
+  }, { size }).on_mouse_down("right", (e, cx) => {
+    stop(e, cx);
+    const hasOvito = hasOvitoRow({ path, isDir: false });
+    const count = 3 + (host ? 0 : 1) + (hasOvito ? 1 : 0);
+    openPointerPopup({
+      mod: "tendr",
+      width: 192,
+      height: menuHeight(count),
+      props: { view: "launcher-menu", mode: "file-opener", path, machine: host, name: fileName, isDir: false },
+    }, e);
+  });
+}
+
 export function renderLauncherMenu(p) {
   const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
+  if (p?.mode === "file-opener") {
+    const cur = chosenFileOpener();
+    const host = p.machine ?? null;
+    const pick = (action, persist = true) => (cx) => {
+      if (persist) setShared(FILE_OPENER_KEY, action);
+      if (p.overlay) closeOverlay(p.overlay);
+      openWithFileOpener(action, { host, path: p.path, name: p.name }, cx);
+    };
+    const rows = [
+      menuRow(t, "launcher-fo-preview", "Preview", pick("preview"), { icon: ICON.preview, on: cur === "preview" }),
+      menuRow(t, "launcher-fo-vscode", "VS Code", pick("vscode"), { icon: ICON.vscode, on: cur === "vscode" }),
+      menuRow(t, "launcher-fo-zed", "Zed", pick("zed"), { icon: ICON.zed, on: cur === "zed" }),
+      ...(!host ? [menuRow(t, "launcher-fo-finder", editorLabel("finder"), pick("finder"), { icon: ICON.finder, on: cur === "finder" })] : []),
+      ...(hasOvitoRow(p) ? [menuRow(t, "launcher-fo-ovito", "OVITO", pick("ovito", false), { icon: ICON.ovito })] : []),
+    ];
+    return menu(t, "tendr-launcher-menu", rows);
+  }
   return menu(t, "tendr-launcher-menu", [
     ...(hasOvitoRow(p) ? [ovitoMenuRow(t, { ...p, id: "launcher-ovito" })] : []),
     editorMenuRow(t, { ...p, id: "launcher-open" }),

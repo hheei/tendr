@@ -1,5 +1,7 @@
 // @ts-check
-import { closeOverlay, openOverlay, setShared } from "herdr";
+import { openOverlay, setShared } from "herdr";
+
+const WINDOW_TITLES = { sftp: "SFTP", skillshare: "Skills", slurm: "Slurm" };
 
 /**
  * Extract window-relative popup coordinates from a GPUI pointer event.
@@ -39,10 +41,16 @@ export function openPointerPopup(spec, event) {
  * @param {number} [width]
  */
 export function toggleWindow(view, key, open, height, width = 860) {
-  if (open) {
-    closeOverlay(String(open));
-    setShared(key, null);
-  } else {
-    setShared(key, openOverlay({ mod: "tendr", kind: "window", key: `tendr-${view}`, width, height, props: { view } }));
-  }
+  const id = openOverlay({
+    mod: "tendr",
+    kind: "window",
+    native: true,
+    key: `tendr-${view}`,
+    title: WINDOW_TITLES[view] ?? view,
+    traffic_light_y: view === "sftp" ? 14 : 17,
+    width,
+    height,
+    props: { view },
+  });
+  if (!open) setShared(key, id);
 }

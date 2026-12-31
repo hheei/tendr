@@ -110,6 +110,7 @@ export const SLURM_PATH_PROLOGUE = [
 ].join("\n");
 
 export const MODULES_INIT_PROLOGUE = [
+  'export MODULES_PAGER=cat PAGER=cat',
   'for _mf in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh /etc/profile.d/z00_lmod.sh /usr/share/Modules/init/sh /usr/share/lmod/lmod/init/sh /opt/ohpc/admin/lmod/lmod/init/sh; do',
   '  [ -f "$_mf" ] && . "$_mf" >/dev/null 2>&1 && break',
   'done',
@@ -595,7 +596,7 @@ export function filterJobs(jobs, query, stateFilter = "all") {
 export function stateColor(stateCode, t) {
   const s = String(stateCode ?? "").toUpperCase();
   if (s === "R" || s === "RUNNING" || s === "COMPLETED" || s === "CD") return t.ansi2 ?? t.accent;
-  if (s === "PD" || s === "PENDING" || s === "CF" || s === "CONFIGURING" || s === "CG" || s === "COMPLETING") return t.blocked ?? t.ansi3 ?? t.accent;
+  if (s === "PD" || s === "PENDING" || s === "CF" || s === "CONFIGURING" || s === "CG" || s === "COMPLETING") return t.ansi3 ?? t.accent;
   if (s === "F" || s === "FAILED" || s === "TO" || s === "TIMEOUT" || s === "OOM" || s === "NF" || s === "CA" || s === "CANCELLED") return t.ansi1 ?? t.blocked;
   return t.muted;
 }
@@ -888,7 +889,8 @@ export function parseModuleShowOutput(stdout) {
       }
     }
   }
-  return { filePath, whatis, conflicts, prereqs, raw: String(stdout ?? "").trim() };
+  const raw = String(stdout ?? "").trim();
+  return { filePath, whatis, conflicts, prereqs, raw: raw.length > 32768 ? `${raw.slice(0, 32768)}\n…` : raw };
 }
 
 /** @param {SlurmModule[]} modules @param {string} query @param {"all" | "default" | "personal"} [filter] @returns {SlurmModule[]} */
