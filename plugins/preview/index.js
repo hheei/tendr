@@ -1,8 +1,8 @@
 // @ts-check
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
-import { TEXT, button } from "../lib/ui.js";
+import { RADIUS, TEXT, segments } from "../lib/ui.js";
 import { PreviewError } from "./error.js";
 import { mediaPreviewer } from "./media.js";
 import { structurePreviewer } from "./structure.js";
@@ -106,15 +106,23 @@ function renderBar(preview, t) {
   const { file } = preview;
   const special = PREVIEWERS.find((p) => p.matches(file));
   if (!special?.hasSource?.(file)) return [];
-  const [now, other] = preview.as === textPreviewer ? ["Text", special.label] : [special.label, "Text"];
-  return [h_flex().id("preview-bar").h(36).flex_none().px(8).items_center().border_b(1).border_color(t.border)
-    .child(button(t, "preview-switch", now, (cx) => {
-      if (preview.body?.dirty) return notify({ title: "Unsaved changes", body: "Save the text first.", level: "warning" });
-      load(preview, preview.as === textPreviewer ? special : textPreviewer, cx, { asked: true });
-      cx.notify();
-    }, { small: true })
-      .tooltip(`Switch to ${other}${preview.body?.menu ? " (right-click: display style)" : ""}`)
-      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); preview.body?.menu?.(e); }))];
+  const active = preview.as === textPreviewer ? "text" : special.id;
+  const switchTo = (next, cx) => {
+    if (next === active) return;
+    if (preview.body?.dirty) return notify({ title: "Unsaved changes", body: "Save the text first.", level: "warning" });
+    load(preview, next === "text" ? textPreviewer : special, cx, { asked: true });
+    cx.notify();
+  };
+  return [h_flex().id("preview-bar").h(36).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
+    .child(segments(t, "preview-mode", [["text", "Text"], [special.id, special.label]], active, switchTo, { pill: true })
+      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); preview.body?.menu?.(e); }))
+    .when(Boolean(preview.body?.menu), (el) => el.child(
+      div().id("preview-style").role("button").accessibility_label("Display style").tooltip("Display style")
+        .size(24).flex_none().flex().items_center().justify_center().rounded(RADIUS.control).cursor_pointer()
+        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); preview.body?.menu?.(e); })
+        .child(svg("mods/workspace-chrome/settings.svg").size(13).flex_none()),
+    ))];
 }
 
 /** @param {Preview | null | undefined} preview */
@@ -124,18 +132,21 @@ export function closePreview(preview) {
   unload(preview);
 }
 
-/** @param {Preview} preview @param {any} cx */
-export function savePreview(preview, cx) {
+/** @param {Preview} preview @param {any} cx @param {() => void} [onSaved] */
+export function savePreview(preview, cx, onSaved) {
   const { body } = preview;
   if (!body?.save || !body.dirty || preview.saving) return;
   preview.saving = true;
   cx.spawn(async (context) => {
+    let ok = false;
     try {
       await body.save();
+      ok = true;
     } catch (err) {
       notify({ title: "Save failed", body: String(err), level: "error" });
     }
     preview.saving = false;
-    if (!preview.closed) context.notify();
+    if (ok && onSaved) onSaved();
+    else if (!preview.closed) context.notify();
   });
 }

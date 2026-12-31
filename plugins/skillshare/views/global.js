@@ -113,7 +113,7 @@ export function createGlobalMethods({ request }) {
       } else if (!listed.length) {
         list = v_flex().px(24).py(12).child(note(t, this.query ? "Nothing matches the filter." : `No ${KINDS.find(([k]) => k === this.kind)[1].toLowerCase()} in Global yet.`));
       } else {
-        list = v_flex().px(24).pb(24).child(surfaceCard(s, separatedRows(s, listed.map((it) => this.readFirstRow(t, it, ctx, null, "g", null)))));
+        list = v_flex().px(24).pb(24).child(surfaceCard(s, separatedRows(s, listed.map((it) => this.readFirstRow(t, it, ctx, "g")))));
       }
       return v_flex().flex_1().min_h(0).child(header).child(controls)
         .child(div().id("global-list").flex_1().min_h(0).overflow_y_scrollbar().child(list));

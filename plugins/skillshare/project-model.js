@@ -3,7 +3,7 @@
 /** @typedef {{ title: string, path: string, source?: string, sources?: string[] }} DetectedProject */
 /** @typedef {{ include?: string[], exclude?: string[] }} FilterSpec */
 /** @typedef {{ global: Set<string>, projects: Set<string>, projectTargets: Map<string, Set<string>> }} AssignmentDraft */
-/** @typedef {{ light?: boolean, resetChecks?: boolean, phase?: string, coalesce?: (req: any) => string | null }} OpPolicy */
+/** @typedef {{ light?: boolean, queueable?: boolean, quietBusy?: boolean, resetChecks?: boolean, phase?: string, coalesce?: (req: any) => string | null }} OpPolicy */
 
 export function driftFrom(diff) {
   const out = new Map();
@@ -123,7 +123,7 @@ export const OP_POLICY = {
   syncboth: { resetChecks: true, phase: "pull" },
   resolve: { resetChecks: true, phase: "pull" },
   upgrade: { phase: "upgrade" },
-  update: { resetChecks: true },
+  update: { queueable: true, quietBusy: true, resetChecks: true },
   uninstall: { resetChecks: true },
   refresh: { resetChecks: true },
 };

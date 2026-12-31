@@ -82,15 +82,21 @@ export const menuLine = (t) => div().h(1).my(4).flex_none().bg(t.border);
 export const menuHeight = (rows, lines = 0) => 12 + rows * MENU_LINE + lines * 9;
 
 /** One of a few. @param {any} t @param {string} id @param {readonly (readonly [string, any])[]} choices @param {string} now
- *  @param {(id: string, cx: any) => void} pick @param {{ pill?: boolean }} [look] */
-export function segments(t, id, choices, now, pick, { pill = false } = {}) {
+ *  @param {(id: string, cx: any) => void} pick
+ *  @param {{ pill?: boolean, bg?: Color, chosenBg?: Color, hoverBg?: Color, keyByLabel?: boolean }} [look] */
+export function segments(t, id, choices, now, pick, { pill = false, bg, chosenBg, hoverBg, keyByLabel = false } = {}) {
   return h_flex().h(pill ? 26 : LINE).flex_none().p(2).gap(2).items_center()
     .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control))
-    .bg(t.hover).text_size(TEXT.small)
-    .children(choices.map(([value, label]) => pressed(h_flex().id(`${id}-${value}`).h_full().px(pill ? 11 : 9).gap(5).items_center()
-      .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control - 2))
-      .bg(value === now ? t.background : CLEAR).text_color(value === now ? t.foreground : t.muted)
-      .when(pill && value === now, (it) => it.font_semibold().shadow_xs()), (cx) => pick(value, cx)).child(label)));
+    .bg(bg ?? t.hover).text_size(TEXT.small)
+    .children(choices.map(([value, label]) => {
+      const chosen = value === now;
+      return pressed(h_flex().id(`${id}-${keyByLabel ? label : value}`).aria_selected(chosen).h_full().px(pill ? 11 : 9).gap(5).items_center()
+        .when(pill, (it) => it.rounded_full()).when(!pill, (it) => it.rounded(RADIUS.control - 2))
+        .whitespace_nowrap()
+        .bg(chosen ? (chosenBg ?? t.background) : CLEAR).text_color(chosen ? t.foreground : t.muted)
+        .when(!chosen && Boolean(hoverBg), (it) => it.hover((s) => s.bg(hoverBg)))
+        .when(pill && chosen, (it) => it.font_semibold().shadow_xs()), (cx) => pick(value, cx)).child(label);
+    }));
 }
 
 /** A box to type in. @param {any} t @param {string} id @param {any} input @param {{ icon?: string, small?: boolean, on?: boolean, pill?: boolean, bg?: Color }} [look] */
@@ -206,4 +212,40 @@ export function windowFrame(t, id) {
 export function windowBar(t, children, close) {
   return h_flex().h(36).flex_none().pl(14).pr(6).gap(8).items_center().children(children)
     .children(close ? [iconButton(t, close[0], "mods/pane/close.svg", "Close", close[1], { size: 24 })] : []);
+}
+
+/** Shared macOS-style traffic light dots for Settings & Skillshare chrome.
+ * @param {any} t @param {string} id @param {boolean} overClose
+ * @param {(hovered: boolean, cx: any) => void} onHover @param {Act} onClose
+ * @param {{ size?: number, emptyBg?: Color, emptyBorder?: Color, label?: string, gap?: number }} [opts] */
+export function windowLights(t, id, overClose, onHover, onClose, { size = 13, emptyBg = t.hover, emptyBorder = t.border, label = "Close", gap = 8 } = {}) {
+  const light = () => div().size(size).flex_none().rounded_full();
+  const empty = () => light().bg(emptyBg).border_1().border_color(emptyBorder);
+  return h_flex().flex_none().gap(gap).items_center()
+    .child(light().id(id).role("button").accessibility_label(label).bg("#ec6a5e").cursor_pointer()
+      .flex().items_center().justify_center()
+      .on_hover(onHover)
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); onClose(cx); })
+      .child(svg("mods/workspace-chrome/x.svg").size(Math.max(8, size - 4)).text_color("#000000a0")
+        .opacity(overClose ? 1 : 0).transition("opacity", { duration: 100, easing: "ease-out" })))
+    .child(empty()).child(empty());
+}
+
+/** Shared Rex-style sidebar navigation row for Settings & Skillshare.
+ * @param {any} t @param {any} s @param {string} id @param {string} label @param {any} iconEl
+ * @param {boolean} active @param {(e: any, cx: any) => void} onClick
+ * @param {{ h?: number, right?: any, muted?: boolean, extra?: any }} [opts] */
+export function navRow(t, s, id, label, iconEl, active, onClick, { h = 30, right = null, muted = false, extra = null } = {}) {
+  return h_flex().id(id).role("button").aria_selected(active).h(h).flex_none().px(8).gap(8).items_center()
+    .rounded(RADIUS.control).cursor_pointer()
+    .when(active, (el) => el.bg(s.navActive))
+    .when(!active, (el) => el.hover((st) => st.bg(s.navHover)))
+    .on_mouse_down("left", stop)
+    .on_click(onClick)
+    .child(iconEl)
+    .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+      .child(div().min_w(0).truncate().text_size(TEXT.body).text_color(muted ? t.muted : t.foreground).when(active, (el) => el.font_semibold()).child(label))
+      .when(Boolean(extra), (el) => el.child(extra)))
+    .when(right != null, (el) => el.child(right));
 }

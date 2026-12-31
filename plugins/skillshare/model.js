@@ -328,7 +328,7 @@ export function optimistic(items, req, project = req.project) {
   if (req.op === "toggle") return one(able);
   if (req.op === "hook") return one(req.action === "remove" ? () => [] : able);
   if (req.op === "uninstall") return one(() => []);
-  if (req.op === "update") return doing("updating", (i) => i.state === "update" && (req.updates ?? []).some((u) => u.kind === i.kind && u.scope === i.scope && (u.all || u.name === i.update)));
+  if (req.op === "update") return doing(req._queued ? "queued" : "updating", (i) => i.state === "update" && (req.updates ?? []).some((u) => u.kind === i.kind && u.scope === i.scope && (u.all || u.name === i.update)));
   if (req.op === "sync") return doing("syncing", (i) => !i.notice && waitsForSync(i) && (req.scopes ?? []).includes(i.scope) && (i.kind !== "plugins" || req.plugins));
   if (req.op === "projectSync") return doing("syncing", (i) => !i.notice && waitsForSync(i) && i.scope === "global" && (req.targets ?? []).some((t) => (i.targets ?? []).includes(t)));
   if (req.op === "refresh" && req.added?.length) {

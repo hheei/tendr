@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  exec, layout, run, setShared, shared, spaces, theme, updates, window,
+  layout, run, setShared, shared, spaces, theme, updates, window,
 } from "herdr";
 import { ChangesList } from "./changes.js";
 import { closeFiles, initFiles, renderFiles } from "./files.js";
@@ -78,30 +78,11 @@ export function renderSidebarTop() {
     .child(searchPaletteBox(t, mac));
 }
 
-function hasSkillshare(view, cx, activeSpace) {
-  const on = activeSpace?.machine;
-  if (!activeSpace) view.skillshareCheck = null;
-  else if (view.skillshareCheck?.on !== on) {
-    const check = { on };
-    view.skillshareCheck = check;
-    cx.spawn(async (context) => {
-      const script = 'PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; command -v skillshare';
-      const result = await exec("sh", ["-c", script], { on, timeout: 5000 }).catch(() => null);
-      if (view.skillshareCheck !== check) return;
-      if (result?.code === 0) view.skillshareHosts.add(on);
-      else view.skillshareHosts.delete(on);
-      context.notify();
-    });
-  }
-  return view.skillshareHosts.has(on);
-}
-
 export function initSidebar(view, cx) {
   view.tab = TABS.find((tab) => tab.id === localStorage.getItem("sidebar.tab"))?.id ?? "spaces";
   view.spaces = new Spaces();
   view.files = initFiles(cx);
   view.changes = new ChangesList();
-  view.skillshareHosts = new Set();
   if (shared(SKILLSHARE_OVERLAY_KEY)) setShared(SKILLSHARE_OVERLAY_KEY, null);
 }
 
@@ -118,7 +99,7 @@ function renderTabButtons(view, t, folded) {
   }, { on: !folded && view.tab === id }));
 }
 
-function renderFoot(view, t, folded, cx, activeSpace) {
+function renderFoot(t, folded) {
   const { app, mode } = updates();
   const hasUpdate = Boolean(app?.ready || (app?.available && !(mode === "auto" && app?.downloading)));
   const skillsOpen = shared(SKILLSHARE_OVERLAY_KEY);
@@ -126,8 +107,8 @@ function renderFoot(view, t, folded, cx, activeSpace) {
     .child(iconButton(t, "sidebar-settings", "mods/workspace-chrome/settings.svg", "Settings", () => run("app.settings"))
       .relative().when(hasUpdate, (el) => el.child(dot(t.accent, 5).absolute().top(4).right(4))))
     .when(!folded, (el) => el.child(div().flex_1()))
-    .when(hasSkillshare(view, cx, activeSpace), (el) => el.child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skills.svg", "Skills",
-      () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580), { on: Boolean(skillsOpen) })))
+    .child(iconButton(t, "sidebar-skills", "mods/tendr/icons/skills.svg", "Skills",
+      () => toggleWindow("skillshare", SKILLSHARE_OVERLAY_KEY, skillsOpen, 580), { on: Boolean(skillsOpen) }))
     .child(iconButton(t, "sidebar-add-host", "mods/tendr/icons/host-add.svg", "Add host", () => run("mod.open", { name: "machine-add" })));
 }
 
@@ -137,7 +118,6 @@ export function renderSidebar(view, cx) {
   const mac = w?.platform === "macos";
   const folded = isSidebarFolded();
   const allSpaces = spaces();
-  const activeSpace = allSpaces.find((s) => s.active) ?? null;
   view.files.shown = !folded && view.tab === "files";
   view.changes.shown = !folded && view.tab === "changes";
   const tabs = renderTabButtons(view, t, folded);
@@ -153,5 +133,5 @@ export function renderSidebar(view, cx) {
     .child(view.files.shown ? renderFiles(view.files, t, cx)
       : view.changes.shown ? view.changes.renderList(t, cx)
       : view.spaces.renderList(folded, cx, allSpaces))
-    .child(renderFoot(view, t, folded, cx, activeSpace));
+    .child(renderFoot(t, folded));
 }

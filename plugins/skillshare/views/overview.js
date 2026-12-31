@@ -30,8 +30,8 @@ export function createOverviewMethods({ channel, request }) {
       const updates = all.filter((i) => !i.notice && i.state === "update").sort(byLabel), notices = all.filter(needsLook);
       const pending = [...waiting, ...notices.filter((i) => i.pending)];
       const targets = targetList(raw, scope, items), lag = targets.list.filter((x) => x.n);
-      const busy = this.busyAt(ctx.on);
       const activeOp = this.activeOpAt(ctx.on);
+      const busy = this.busyAt(ctx.on) && activeOp?.op !== "update";
       const moving = Boolean(busy) && (opPolicy(activeOp?.op).phase === "sync" || /^Sync/.test(channel.textAt(ctx.on) ?? ""));
       const { kind: answer, headline, sub } = overviewAnswer({ loading, failed, error: this.error, moving, reading: progress.pending, incomplete: progress.incomplete, pending: pending.length, lag, total: kc.all, targets: targets.list.length, broken: all.filter((i) => i.state === "broken").length });
       const hot = new Set(pending.map((x) => x.kind));

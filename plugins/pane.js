@@ -117,10 +117,12 @@ export function renderPane(view, _cx) {
       run("pane.focus", { pane });
       run("layout.select", { stack: "main-surface", child: "chat-surface" });
     }, { kind: "quiet", small: true, icon: "mods/tendr/icons/chat.svg" })))
-    .when(showControls, (el) => el.child(h_flex().flex_none().gap(2)
-      .child(launcherButton(t, typedPane))
-      .child(control(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
-      .child(control(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
-      .child(control(t, `ph-z-${pane}`, typedPane.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
-      .child(control(t, `ph-x-${pane}`, "close", "pane.close", { pane }))));
+    .child(h_flex().id(`ph-controls-${pane}`).flex_none().gap(2).items_center()
+      .opacity(showControls ? 1 : 0).transition("opacity", { duration: 100, easing: "ease-out" })
+      .when(showControls, (el) => el
+        .child(launcherButton(t, typedPane))
+        .child(control(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
+        .child(control(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
+        .child(control(t, `ph-z-${pane}`, typedPane.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
+        .child(control(t, `ph-x-${pane}`, "close", "pane.close", { pane }))));
 }

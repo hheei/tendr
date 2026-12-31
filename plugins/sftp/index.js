@@ -171,55 +171,34 @@ function loadHosts(view, cx) {
   });
 }
 
-function navigatePane(view, slot, rawPath, cx, { recordHistory = true, notifyNow = true } = {}) {
+/** @param {any} view @param {"a" | "b"} slot
+ *  @param {{ host?: string | null, resolve?: (host: string | null, cur: string) => Promise<string>, recordHistory?: boolean, resetHistory?: boolean, clear?: boolean, notifyNow?: boolean }} opts
+ *  @param {any} cx */
+function loadPane(view, slot, { host, resolve, recordHistory = false, resetHistory = false, clear = false, notifyNow = true } = {}, cx) {
   const p = view.panes[slot];
-  clearSelection(view, slot);
-  p.crumbsExpanded = false;
+  const nextHost = host !== undefined ? host : p.host;
+  if (!resolve && !p.root) return;
   const seq = ++p.seq;
+  if (host !== undefined) p.host = nextHost;
+  if (resetHistory) p.history = [];
+  if (clear) {
+    p.crumbsExpanded = false;
+    clearSelection(view, slot);
+    p.entries = [];
+  }
   p.loading = true;
   p.error = null;
   if (notifyNow) cx.notify();
   cx.spawn(async (context) => {
     try {
-      const resolved = await resolveHostPath(p.host, rawPath, p.root || "/");
+      const nextRoot = resolve ? await resolve(nextHost, p.root || "/") : p.root;
       if (p.seq !== seq) return;
-      const prev = p.root;
-      p.root = resolved;
-      if (recordHistory) pushHistory(p, prev);
-      p.entries = [];
-      refreshPane(view, slot, context);
-    } catch (err) {
-      if (p.seq === seq) {
-        p.error = String(err);
-        p.loading = false;
-        context.notify();
+      if (resolve) {
+        const prev = p.root;
+        p.root = nextRoot;
+        if (recordHistory) pushHistory(p, prev);
+        p.entries = [];
       }
-    }
-  });
-}
-
-function goBack(view, slot, cx) {
-  const prev = view.panes[slot].history.pop();
-  if (prev) navigatePane(view, slot, prev, cx, { recordHistory: false });
-}
-
-function switchPaneHost(view, slot, nextHost, cx, { notifyNow = true } = {}) {
-  if (slot === "a") return;
-  const p = view.panes[slot];
-  const seq = ++p.seq;
-  p.host = nextHost;
-  p.history = [];
-  p.crumbsExpanded = false;
-  clearSelection(view, slot);
-  p.entries = [];
-  p.error = null;
-  p.loading = true;
-  if (notifyNow) cx.notify();
-  cx.spawn(async (context) => {
-    try {
-      const nextRoot = await resolveHostHome(nextHost);
-      if (p.seq !== seq) return;
-      p.root = nextRoot;
       const entries = await listDirectory(nextHost, nextRoot);
       if (p.seq !== seq) return;
       showEntries(view, p, entries);
@@ -235,28 +214,22 @@ function switchPaneHost(view, slot, nextHost, cx, { notifyNow = true } = {}) {
   });
 }
 
+function navigatePane(view, slot, rawPath, cx, { recordHistory = true, notifyNow = true } = {}) {
+  loadPane(view, slot, { resolve: (h, cur) => resolveHostPath(h, rawPath, cur), recordHistory, clear: true, notifyNow }, cx);
+}
+
+function goBack(view, slot, cx) {
+  const prev = view.panes[slot].history.pop();
+  if (prev) navigatePane(view, slot, prev, cx, { recordHistory: false });
+}
+
+function switchPaneHost(view, slot, nextHost, cx, { notifyNow = true } = {}) {
+  if (slot === "a") return;
+  loadPane(view, slot, { host: nextHost, resolve: resolveHostHome, resetHistory: true, clear: true, notifyNow }, cx);
+}
+
 function refreshPane(view, slot, cx, { notifyNow = true } = {}) {
-  const p = view.panes[slot];
-  if (!p.root) return;
-  const seq = ++p.seq;
-  p.loading = true;
-  p.error = null;
-  if (notifyNow) cx.notify();
-  cx.spawn(async (context) => {
-    try {
-      const entries = await listDirectory(p.host, p.root);
-      if (p.seq !== seq) return;
-      showEntries(view, p, entries);
-      p.error = null;
-    } catch (err) {
-      if (p.seq === seq) p.error = String(err);
-    } finally {
-      if (p.seq === seq) {
-        p.loading = false;
-        context.notify();
-      }
-    }
-  });
+  loadPane(view, slot, { notifyNow }, cx);
 }
 
 function openEntry(view, slot, entry, cx, { notifyNow = true } = {}) {
@@ -340,7 +313,7 @@ function stopCopy(view, cx) {
   cx.spawn(() => cancelCopy(job));
 }
 
-function downloadItems(view, _slot, srcHost, absPaths, cx) {
+function downloadItems(view, srcHost, absPaths, cx) {
   cx.spawn(async (context) => {
     const dest = await pickFolder({ prompt: "Download here" });
     if (!dest) return;
@@ -348,7 +321,8 @@ function downloadItems(view, _slot, srcHost, absPaths, cx) {
   });
 }
 
-function archiveEntries(view, slot, host, root, names, cx) {
+function archiveEntries(view, slot, location, names, cx) {
+  const { host, root } = location;
   const p = view.panes[slot];
   if (p.host === host && p.root === root) {
     for (const name of names) {
@@ -396,8 +370,8 @@ function openItemMenu(view, slot, entry, event) {
   }, event);
 }
 
-function startRename(view, slot, name, host = view.panes[slot].host, root = view.panes[slot].root) {
-  view.renaming = { slot, name, host, root };
+function startRename(view, slot, name, location = { host: view.panes[slot].host, root: view.panes[slot].root }) {
+  view.renaming = { slot, name, host: location.host, root: location.root };
   view.renameInput.set_value(name);
   view.renameInput.focus();
 }
@@ -409,36 +383,36 @@ function syncItemAction(view, cx) {
   if ((act.slot !== "a" && act.slot !== "b") || !act.name) return;
   const slot = act.slot;
   const p = view.panes[slot];
-  const host = act.host !== undefined ? act.host : p.host;
-  const root = act.root || p.root;
+  const location = { host: act.host !== undefined ? act.host : p.host, root: act.root || p.root };
   const names = Array.isArray(act.names) && act.names.length ? act.names : [act.name];
-  const entry = (p.host === host && p.root === root ? p.entries.find((e) => e.name === act.name) : null) ?? { name: act.name, dir: Boolean(act.dir) };
+  const entry = (p.host === location.host && p.root === location.root ? p.entries.find((e) => e.name === act.name) : null) ?? { name: act.name, dir: Boolean(act.dir) };
   if (act.action === "open") {
-    const abs = joinPath(root, entry.name);
+    const abs = joinPath(location.root, entry.name);
     if (entry.dir) {
-      if (p.host === host) navigatePane(view, slot, abs, cx, { notifyNow: false });
+      if (p.host === location.host) navigatePane(view, slot, abs, cx, { notifyNow: false });
     } else {
-      openPreviewDialog({ host, path: abs, name: entry.name });
+      openPreviewDialog({ host: location.host, path: abs, name: entry.name });
     }
   } else if (act.action === "rename") {
-    if (p.host === host && p.root === root) startRename(view, slot, entry.name, host, root);
+    if (p.host === location.host && p.root === location.root) startRename(view, slot, entry.name, location);
   } else if (act.action === "copy") {
     const to = slot === "a" ? "b" : "a", dst = view.panes[to];
     const dstHost = dst.host, dstRoot = dst.root;
-    const paths = names.map((n) => joinPath(root, n));
+    const paths = names.map((n) => joinPath(location.root, n));
     cx.spawn(async (context) => {
       await context.sleep(0);
-      runTransfer(view, host, paths, dstHost, dstRoot, to, context);
+      runTransfer(view, location.host, paths, dstHost, dstRoot, to, context);
     });
   } else if (act.action === "download") {
-    downloadItems(view, slot, host, names.map((n) => joinPath(root, n)), cx);
+    downloadItems(view, location.host, names.map((n) => joinPath(location.root, n)), cx);
   } else if (act.action === "archive") {
-    archiveEntries(view, slot, host, root, names, cx);
+    archiveEntries(view, slot, location, names, cx);
   }
 }
 
 function syncAutoFollow(view, cx) {
   const a = view.panes.a;
+  if (view.renaming || view.drag || view.press?.marquee || a.editingPath || view.hostMenuOpen) return;
   const loc = activeSpaceLocation();
   if (loc.host !== a.host) {
     a.host = loc.host;

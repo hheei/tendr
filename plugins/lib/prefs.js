@@ -26,27 +26,21 @@ export const DEFAULT_TENDR_PREFS = {
   structureStyle: "spheres",
 };
 
+const BOOL_PREF_KEYS = /** @type {const} */ ([
+  "unfocusedHeaderTint", "showBranch", "sftpFollowTerminal", "sftpColorNames", "sftpDirCounts",
+]);
+
 /** @param {any} raw @returns {TendrPrefs} */
 export function normalizeTendrPrefs(raw) {
-  return {
+  /** @type {any} */
+  const out = {
     paneControls: raw?.paneControls === "hover" ? "hover" : "focused",
-    unfocusedHeaderTint: typeof raw?.unfocusedHeaderTint === "boolean"
-      ? raw.unfocusedHeaderTint
-      : DEFAULT_TENDR_PREFS.unfocusedHeaderTint,
-    showBranch: typeof raw?.showBranch === "boolean"
-      ? raw.showBranch
-      : DEFAULT_TENDR_PREFS.showBranch,
-    sftpFollowTerminal: typeof raw?.sftpFollowTerminal === "boolean"
-      ? raw.sftpFollowTerminal
-      : DEFAULT_TENDR_PREFS.sftpFollowTerminal,
-    sftpColorNames: typeof raw?.sftpColorNames === "boolean"
-      ? raw.sftpColorNames
-      : DEFAULT_TENDR_PREFS.sftpColorNames,
-    sftpDirCounts: typeof raw?.sftpDirCounts === "boolean"
-      ? raw.sftpDirCounts
-      : DEFAULT_TENDR_PREFS.sftpDirCounts,
     structureStyle: raw?.structureStyle === "sticks" ? "sticks" : DEFAULT_TENDR_PREFS.structureStyle,
   };
+  for (const key of BOOL_PREF_KEYS) {
+    out[key] = typeof raw?.[key] === "boolean" ? raw[key] : DEFAULT_TENDR_PREFS[key];
+  }
+  return out;
 }
 
 export function getTendrPrefs() {

@@ -57,8 +57,9 @@ export function createLibraryMethods({ request, IN_SYNC_VIEW }) {
         if (notices.length) sections.push(this.groupHeader(t, "notices", `NEED A LOOK · ${notices.length}`, t.muted, null), ...rows(notices));
         if (groups.sync.length) sections.push(this.groupHeader(t, "sync", `NEEDS SYNC · ${groups.sync.length}`, t.blocked, null), ...rows(groups.sync));
         if (groups.update.length) {
+          const remaining = groups.update.filter((i) => !i.doing);
           sections.push(this.groupHeader(t, "update", `UPDATE AVAILABLE · ${groups.update.length}`, t.accent,
-            groups.update.filter((i) => !i.doing).length > 1 ? button(t, "update-all", "Update all", () => this.updateAll(groups.update, ctx), { small: true }) : null), ...rows(groups.update));
+            remaining.length > 1 ? button(t, "update-all", "Update all", (cx) => this.updateAll(remaining, ctx, cx), { small: true }) : null, true), ...rows(groups.update));
         }
         const groupable = this.kind === "skills" || this.kind === "agents", bySource = groupable && shared(IN_SYNC_VIEW) !== "list";
         if (live.length) sections.push(this.groupHeader(t, "ok", `IN SYNC · ${live.length}`, t.muted, null).when(groupable, (el) => el.child(this.viewSwitch(t, bySource))));
@@ -82,10 +83,10 @@ export function createLibraryMethods({ request, IN_SYNC_VIEW }) {
         .child(div().id("list").flex_1().min_h(0).overflow_y_scrollbar().child(list));
     },
 
-    groupHeader(t, id, label, color, action) {
+    groupHeader(t, id, label, color, action, allowWhileBusy = false) {
       return h_flex().id(`group-${id}`).min_h(24).px(18).pt(14).pb(4).gap(8).items_center()
         .child(div().flex_1().text_size(TEXT.tiny).font_semibold().text_color(color).child(label))
-        .when(Boolean(action), (el) => el.child(this.busyAt(this.ctx?.on) ? button(t, `${id}-busy`, "Working…", null, { small: true, disabled: true }) : action));
+        .when(Boolean(action), (el) => el.child(!allowWhileBusy && this.busyAt(this.ctx?.on) ? button(t, `${id}-busy`, "Working…", null, { small: true, disabled: true }) : action));
     },
 
     viewSwitch(t, bySource) {

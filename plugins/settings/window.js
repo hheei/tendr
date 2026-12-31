@@ -4,6 +4,7 @@ import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
 import { updates } from "herdr";
 import { darkSurfaces } from "../lib/surfaces.js";
 import { renderToggle } from "../lib/toggle.js";
+import { navRow, segments, separatedRows, windowLights } from "../lib/ui.js";
 import { SERVER_ICON, coreReady, pages } from "./pages.js";
 
 const NONE = "#00000000";
@@ -49,8 +50,7 @@ const parts = {
   },
 
   rows(t, rows) {
-    const line = () => div().h(1).mx(10).bg(t.border);
-    return v_flex().w_full().children(rows.flatMap((row, i) => (i ? [line(), row] : [row])));
+    return v_flex().w_full().children(separatedRows(t, rows));
   },
 
   row(t, title, about, control, errorKey) {
@@ -71,15 +71,9 @@ const parts = {
   },
 
   segmented(t, id, options, current, select) {
-    return h_flex().flex_none().p(2).rounded_full().bg(t.control)
-      .children(options.map(([value, label]) => {
-        const chosen = current === value;
-        return div().id(`${id}-${label}`).role("button").px(12).h(22).flex().items_center().rounded_full()
-          .whitespace_nowrap().text_size(12.5).cursor_pointer().text_color(t.foreground)
-          .when(chosen, (el) => el.bg(t.chosen).font_semibold().shadow_xs())
-          .when(!chosen, (el) => el.hover((s) => s.bg(t.controlHover)))
-          .on_click((_e, cx) => select(value, cx)).child(label);
-      }));
+    return segments(t, id, options, current, select, {
+      pill: true, bg: t.control, chosenBg: t.chosen, hoverBg: t.controlHover, keyByLabel: true,
+    });
   },
 
   stepper(t, id, value, onMinus, onPlus) {
@@ -203,20 +197,12 @@ export function tendrSettings(Herdr) {
     }
 
     lights(t) {
-      const light = () => div().size(14).flex_none().rounded_full();
-      const empty = () => light().bg(t.control).border_1().border_color(t.border);
-      return h_flex().h(50).flex_none().pl(18).gap(9).items_center()
+      return h_flex().h(50).flex_none().pl(18).items_center()
         .on_mouse_down("left", (_e, cx) => this.focus(cx))
-        .child(light().id("st-close").role("button").accessibility_label("Close Settings").bg("#ec6a5e")
-          .flex().items_center().justify_center()
-          .on_hover((hovered, cx) => {
-            this.overClose = hovered;
-            cx.notify();
-          })
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click(() => this.closeWindow())
-          .when(Boolean(this.overClose), (el) => el.child(svg(chrome("x")).size(10).text_color("#000000a0"))))
-        .child(empty()).child(empty());
+        .child(windowLights(t, "st-close", Boolean(this.overClose), (hovered, cx) => {
+          this.overClose = hovered;
+          cx.notify();
+        }, () => this.closeWindow(), { size: 14, gap: 9, emptyBg: t.control, emptyBorder: t.border, label: "Close Settings" }));
     }
 
     async load() {
@@ -239,16 +225,11 @@ export function tendrSettings(Herdr) {
     navigation(t, compact) {
       const u = updates();
       const waiting = Boolean(u.app.ready || (u.app.available && !(u.mode === "auto" && u.app.downloading)) || (u.core.ready && !u.core.managed));
-      const item = ({ id, title, icon }) => {
-        const chosen = id === this.section;
-        return h_flex().id("st-s-" + id).role("button").h(30).flex_none().gap(8).px(8).items_center().rounded(8).cursor_pointer()
-          .when(chosen, (el) => el.bg(t.navActive).font_semibold())
-          .when(!chosen, (el) => el.hover((s) => s.bg(t.navHover)))
-          .on_click((_e, cx) => this.selectSection(id, cx))
-          .child(image(own(icon)).size(20).flex_none())
-          .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(title))
-          .when(id === "updates" && waiting, (el) => el.child(div().size(7).flex_none().rounded_full().bg(t.accent)));
-      };
+      const item = ({ id, title, icon }) => navRow(
+        t, t, `st-s-${id}`, title, image(own(icon)).size(20).flex_none(), id === this.section,
+        (_e, cx) => this.selectSection(id, cx),
+        { right: id === "updates" && waiting ? div().size(7).flex_none().rounded_full().bg(t.accent) : null },
+      );
       const found = pagesFor(this.search.value());
       return v_flex().id("st-nav").flex_none().w(compact ? 152 : 212).h_full().min_h(0).bg(t.rail)
         .child(this.lights(t))

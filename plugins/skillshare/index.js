@@ -1,8 +1,8 @@
 // @ts-nocheck
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState } from "gpui-base";
+import { Popup, v_flex, h_flex, InputState } from "gpui-base";
 import {
-  exec, spaces, agents, focused, machines, shared, setShared, theme, window,
+  exec, spaces, agents, focused, machines, shared, setShared, theme, window, notify,
   closeOverlay, nextCommand, readTextFile, knownAgents, props as blockProps,
 } from "herdr";
 import { SKILLSHARE_OVERLAY_KEY } from "../lib/keys.js";
@@ -24,8 +24,8 @@ import { findProject, loadProjects, loadDetectedProjects, loadSkillDescriptions,
 import { dualSurfaces } from "../lib/surfaces.js";
 import { openPointerPopup } from "../lib/popup.js";
 import {
-  RADIUS, TEXT, button, dot, iconButton, menuHeight, row, segments, spinner, stop, tint,
-  toolbarCapsule, windowFrame,
+  RADIUS, TEXT, button, dot, floating, iconButton, menuHeight, menuRow, navRow, row, segments, spinner, stop, tint,
+  toolbarCapsule, windowFrame, windowLights,
 } from "../lib/ui.js";
 import {
   TALL, mono, setKnownPrograms, glyphPath, icon, navIcon, openDialog, line, plural,
@@ -42,10 +42,11 @@ export { SKILLSHARE_OVERLAY_KEY };
 
 const RECENT = "skillshare.recent.v1";
 const IN_SYNC_VIEW = "skillshare.inSyncView.v1";
+const SKILLSHARE_STATE_KEY = "tendr.skillshare.state";
+const VALID_VIEWS = new Set(["overview", "global", "library", "machines", "projects"]);
 const POLL = 60000, FULL_POLL = 5 * 60 * 1000, CHECK_EVERY = 10 * 60 * 1000, MACHINES_POLL = 60000, NOTICE_MS = 4000, PROBLEM_MS = 8000;
-const hostQueueKey = (on) => on ?? "";
-const HOST_QUEUES = new Map();
-const HOST_META = new Map();
+const hostKey = (on) => on ?? "";
+const HOST_STATES = new Map();
 const noticeTtl = (n) => (n.kind === "warn" || n.kind === "error" ? PROBLEM_MS : NOTICE_MS);
 const expired = (n) => Date.now() - n.at > noticeTtl(n);
 const PATHS = 'PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH';
@@ -96,14 +97,19 @@ export default class Skillshare extends View {
     if (this.role !== "panel") return this.initDialog(cx);
     if (this.overlayId) setShared(SKILLSHARE_OVERLAY_KEY, this.overlayId);
 
-    this.view = "overview";
+    const saved = shared(SKILLSHARE_STATE_KEY);
+    const hasSaved = Boolean(saved && typeof saved === "object");
+    this.selectedHost = hasSaved && "host" in saved ? (saved.host ?? null) : (activeSpace()?.machine ?? null);
+    this.view = hasSaved && VALID_VIEWS.has(saved.view) ? saved.view : "overview";
+    this.savedProject = hasSaved && typeof saved.project === "string" ? saved.project : null;
+    this.hostMenuOpen = false;
+    this.overHostButton = false;
     this.scope = "all";
     this.kind = "skills";
     this.globalHarness = "all";
     this.query = "";
     this.expanded = new Set();
     this.pending = [];
-    this.heldHosts = new Set();
     this.ioSession = runner.session();
     this.shownNotice = null;
     this.nextRequest = channel.listen();
@@ -112,11 +118,11 @@ export default class Skillshare extends View {
     this.machinesAt = 0;
     this.version = null;
     this.token = 0;
-    this.ctxKey = null;
     this.ctx = null;
     this.statusWakeToken = 0;
     this.statusWakeAt = 0;
     this.resetContextState();
+    if (!hasSaved) this.persistPosition();
 
     this.filter = InputState.new({ placeholder: "Filter skills…" });
     this.filter.on("change", (_e, cx) => { this.query = this.filter.value(); cx.notify(); });
@@ -124,7 +130,7 @@ export default class Skillshare extends View {
     const hidden = () => Boolean(this.closed);
     cx.timer.every(POLL, (cx) => {
       if (hidden() || window()?.active === false) return;
-      if (this.busyAt(this.ctx?.on) || this.hostQueue(this.ctx?.on).length) return;
+      if (this.busyAt(this.ctx?.on) || this.hostState(this.ctx?.on).queue.length) return;
       const fullDue = !this.loadedAt || Date.now() - this.loadedAt >= FULL_POLL;
       if (!fullDue && !this.project) this.refreshLight(cx);
       else this.refresh(cx, false);
@@ -174,7 +180,6 @@ export default class Skillshare extends View {
     this.hoveringNotice = false;
     this.noticeHoldUntil = 0;
     this.skillOrder = new Map();
-    this.hoveredRow = null;
     this.hoveredDetected = null;
     this.loading = false;
     this.lightLoading = false;
@@ -184,38 +189,80 @@ export default class Skillshare extends View {
     this.initSelectors();
   }
 
-  hostQueue(on) {
-    const key = hostQueueKey(on);
-    let q = HOST_QUEUES.get(key);
-    if (!q) {
-      q = [];
-      HOST_QUEUES.set(key, q);
+  hostState(on = this.ctx?.on ?? null) {
+    const key = hostKey(on);
+    let st = HOST_STATES.get(key);
+    if (!st) {
+      st = { queue: [], stopped: null, forceSync: null, checkedAt: 0 };
+      HOST_STATES.set(key, st);
     }
-    return q;
-  }
-
-  hostMeta(on = this.ctx?.on ?? null) {
-    const key = hostQueueKey(on);
-    let m = HOST_META.get(key);
-    if (!m) {
-      m = { stopped: null, forceSync: null, checkedAt: 0 };
-      HOST_META.set(key, m);
-    }
-    return m;
-  }
-
-  hostForceSync(on = this.ctx?.on ?? null) {
-    return this.forceSync ?? this.hostMeta(on).forceSync;
-  }
-
-  hostStopped(on = this.ctx?.on ?? null) {
-    return this.stopped ?? this.hostMeta(on).stopped;
+    return st;
   }
 
   clearSearch() {
     if (!this.query) return;
     this.query = "";
     this.filter?.set_value?.("");
+  }
+
+  persistPosition() {
+    setShared(SKILLSHARE_STATE_KEY, {
+      host: this.selectedHost ?? null,
+      view: this.view ?? "overview",
+      project: this.selectedProject ?? this.savedProject ?? null,
+    });
+  }
+
+  selectHost(nextOn, cx) {
+    const target = nextOn ?? null;
+    this.hostMenuOpen = false;
+    this.overHostButton = false;
+    if (target === (this.selectedHost ?? null)) {
+      cx.notify();
+      return;
+    }
+    this.selectedHost = target;
+    this.savedProject = null;
+    this.selectedProject = null;
+    this.selectedDetected = null;
+    this.clearSearch();
+    this.skillOrder?.clear();
+    this.persistPosition();
+    cx.notify();
+  }
+
+  availableHosts() {
+    const machineList = machines() ?? [];
+    const machineMap = new Map(machineList.map((m) => [m.name, m]));
+    const names = new Set([
+      ...machineList.filter((m) => m.layout !== "unavailable").map((m) => m.name),
+      ...(spaces() ?? []).map((sp) => sp.machine),
+      ...Object.values(this.machines ?? {}).filter((m) => m.on && !m.unavailable && !m.missing).map((m) => m.on),
+      this.selectedHost,
+    ].filter(Boolean));
+    return [null, ...[...names].sort((a, b) => a.localeCompare(b))].filter((on) => {
+      if (on === (this.selectedHost ?? null)) return true;
+      if (on && machineMap.get(on)?.layout === "unavailable") return false;
+      const probed = this.machines?.[on ?? ""];
+      if (probed && (probed.unavailable || probed.missing)) return false;
+      return true;
+    });
+  }
+
+  navigateTo(view, cx, { project = undefined, detected = null, globalHarness = undefined, resetMachines = false } = {}) {
+    this.clearSearch();
+    this.skillOrder?.clear();
+    this.hostMenuOpen = false;
+    this.selectedDetected = detected;
+    if (project !== undefined) {
+      this.selectedProject = project;
+      this.savedProject = project;
+    }
+    if (globalHarness !== undefined) this.globalHarness = globalHarness;
+    if (resetMachines) this.machinesAt = 0;
+    this.view = view;
+    this.persistPosition();
+    cx.notify();
   }
 
   recomputeDisplay() {
@@ -225,7 +272,7 @@ export default class Skillshare extends View {
       projects: this.snapshotProjects ?? this.projects ?? [],
     };
     const active = (this.pending ?? []).filter((r) => !r.ended && (r.on ?? null) === on);
-    const queued = this.hostQueue(on);
+    const queued = this.hostState(on).queue;
     for (const req of [...active, ...queued]) {
       state = applyOptimisticState(state, req);
     }
@@ -277,8 +324,6 @@ export default class Skillshare extends View {
   close() {
     this.closed = true;
     this.statusWakeToken = (this.statusWakeToken ?? 0) + 1;
-    for (const on of this.heldHosts ?? []) channel.release(on);
-    this.heldHosts?.clear();
     this.releaseFilePreview();
     if (this.overlayId && shared(SKILLSHARE_OVERLAY_KEY) === this.overlayId) {
       setShared(SKILLSHARE_OVERLAY_KEY, null);
@@ -286,11 +331,25 @@ export default class Skillshare extends View {
   }
 
   context() {
+    const on = this.selectedHost !== undefined ? this.selectedHost : (this.ctx?.on ?? activeSpace()?.machine ?? null);
     const space = activeSpace();
-    if (!space) return null;
-    const f = focused();
-    const cwd = f?.space === space.id && f?.cwd ? f.cwd : null;
-    return { on: space.machine ?? null, folder: cwd ?? space.folder ?? "", spaceFolder: space.folder ?? "", space: space.id, spaceName: space.name };
+    if (space && (space.machine ?? null) === on) {
+      const f = focused();
+      const cwd = f?.space === space.id && f?.cwd ? f.cwd : null;
+      return { on, folder: cwd ?? space.folder ?? "", spaceFolder: space.folder ?? "", space: space.id, spaceName: space.name };
+    }
+    return { on, folder: "", spaceFolder: "", space: null, spaceName: "" };
+  }
+
+  syncProjectSelection(projects, folder, spaceFolder) {
+    const matched = this.project ? null : matchRegisteredProject(projects, [folder, spaceFolder]);
+    this.matchedProject = matched;
+    if (this.selectedProject && !projects.some((item) => item.name === this.selectedProject)) this.selectedProject = null;
+    if (!this.selectedProject && this.savedProject && projects.some((item) => item.name === this.savedProject)) {
+      this.selectedProject = this.savedProject;
+    }
+    if (!this.selectedProject && projects.length) this.selectedProject = matched?.name ?? projects[0]?.name ?? null;
+    this.savedProject = this.selectedProject;
   }
 
   refresh(cx, network) {
@@ -303,7 +362,7 @@ export default class Skillshare extends View {
     }
     this.loading = true;
     const token = this.token, seq = ++this.readSeq, ended = endedRequests(this.pending);
-    const meta = this.hostMeta(ctx.on);
+    const hs = this.hostState(ctx.on);
     cx.spawn(async (cx) => {
       try {
         const { on, folder, spaceFolder } = ctx;
@@ -316,17 +375,14 @@ export default class Skillshare extends View {
         ]);
         if (token !== this.token || seq < this.appliedReadSeq) return;
         const nextProjects = projects ?? this.snapshotProjects ?? [];
-        const matched = project ? null : matchRegisteredProject(nextProjects, [folder, spaceFolder]);
         const refreshing = this.loadedAt && this.project === project;
         this.project = project;
         if (projects !== null) this.snapshotProjects = projects;
         if (detectedProjects !== null) this.detectedProjects = detectedProjects;
         if (descriptions !== null) this.descriptions = descriptions;
-        this.matchedProject = matched;
         this.projectKnown = true;
-        if (this.selectedProject && !nextProjects.some((item) => item.name === this.selectedProject)) this.selectedProject = null;
-        if (!this.selectedProject && nextProjects.length) this.selectedProject = matched?.name ?? nextProjects[0]?.name ?? null;
-        const wantCheck = network || Date.now() - meta.checkedAt > CHECK_EVERY || this.checkKey !== `${on}:${project}`;
+        this.syncProjectSelection(nextProjects, folder, spaceFolder);
+        const wantCheck = network || Date.now() - hs.checkedAt > CHECK_EVERY || this.checkKey !== `${on}:${project}`;
         const res = await loadResources(io, on, project, network, (partial) => {
           if (token !== this.token || refreshing || seq < this.appliedReadSeq) return;
           this.snapshotRaw = partial.raw; this.git = partial.git; this.version = partial.version ?? this.version; this.error = null;
@@ -342,7 +398,7 @@ export default class Skillshare extends View {
         this.rebuild(); this.loadedAt = Date.now();
         cx.notify();
         if (wantCheck) {
-          this.checkKey = `${on}:${project}`; meta.checkedAt = Date.now();
+          this.checkKey = `${on}:${project}`; hs.checkedAt = Date.now();
           const checks = await loadChecks(io, on, project);
           if (token !== this.token) return;
           this.checks = checks; this.pending = afterChecks(this.pending, late);
@@ -370,7 +426,8 @@ export default class Skillshare extends View {
 
   rebuild() {
     const read = Object.entries(this.raw).flatMap(([scope, r]) => buildItems(scope, { ...r, ...(this.checks[scope] ?? {}) }));
-    this.items = shownRows(read, this.pending, this.ctx?.on, this.project);
+    const queued = this.hostState(this.ctx?.on).queue.map((q) => ({ ...q, _queued: true }));
+    this.items = shownRows(read, [...this.pending, ...queued], this.ctx?.on, this.project);
   }
 
   refreshLight(cx) {
@@ -388,16 +445,11 @@ export default class Skillshare extends View {
           io.run(["diff", "--json", "-g"], { on }),
         ]);
         if (token !== this.token || seq < this.appliedReadSeq) return;
-        if (this.hostQueue(on).length || this.busyAt(on)) return;
+        if (this.hostState(on).queue.length || this.busyAt(on)) return;
         this.appliedReadSeq = seq;
         if (projects !== null) {
           this.snapshotProjects = projects;
-          this.matchedProject = this.project ? null : matchRegisteredProject(projects, [folder, spaceFolder]);
-          if (this.selectedProject && !projects.some((item) => item.name === this.selectedProject)) {
-            this.selectedProject = this.matchedProject?.name ?? projects[0]?.name ?? null;
-          } else if (!this.selectedProject && projects.length) {
-            this.selectedProject = this.matchedProject?.name ?? projects[0]?.name ?? null;
-          }
+          this.syncProjectSelection(projects, folder, spaceFolder);
         }
         const st = parseJSON(statusRes.stdout);
         const df = parseJSON(diffRes.stdout);
@@ -428,7 +480,12 @@ export default class Skillshare extends View {
   }
 
   queueLightOp(req) {
-    const queue = this.hostQueue(req.on);
+    const queue = this.hostState(req.on).queue;
+    if (req.op === "update" && req.updates?.length === 1 && !req.updates[0].all) {
+      const u = req.updates[0];
+      const same = (r) => r.op === "update" && (r.updates ?? []).some((x) => x.kind === u.kind && x.scope === u.scope && (x.all || x.name === u.name));
+      if (this.pending.some((r) => !r.ended && (r.on ?? null) === (req.on ?? null) && same(r)) || queue.some(same)) return;
+    }
     const keyFn = opPolicy(req.op).coalesce;
     if (keyFn) {
       const key = keyFn(req);
@@ -439,9 +496,11 @@ export default class Skillshare extends View {
   }
 
   enqueueOrRun(req, cx) {
-    if (opPolicy(req.op).light && channel.busyAt(req.on)) {
+    const policy = opPolicy(req.op);
+    if ((policy.light || policy.queueable) && channel.busyAt(req.on)) {
       this.queueLightOp(req);
       this.recomputeDisplay();
+      this.rebuild();
       cx.notify();
       return;
     }
@@ -452,38 +511,40 @@ export default class Skillshare extends View {
     if (req.op === "show") {
       this.view = "library"; this.kind = "skills";
       if (this.project) this.scope = req.scope;
-      this.filter.set_value(req.name); this.query = req.name; this.hostMeta(this.ctx?.on).checkedAt = 0;
+      this.filter.set_value(req.name); this.query = req.name; this.hostState(this.ctx?.on).checkedAt = 0;
       if (!this.busyAt(this.ctx?.on)) this.refresh(cx, false);
       cx.notify(); return;
     }
     const policy = opPolicy(req.op);
     if (!channel.claim(req.on, "Working…")) {
-      if (policy.light) {
+      if (policy.light || policy.queueable) {
         this.queueLightOp(req);
         this.recomputeDisplay();
+        this.rebuild();
         cx.notify(); return;
       }
-      if (req.op !== "refresh") channel.say("warn", "skillshare is busy on that machine; try again when it finishes");
+      if (req.op !== "refresh") notify({ title: "Skills", body: "skillshare is busy on that machine; try again when it finishes", level: "warning" });
       return;
     }
-    this.heldHosts?.add(req.on ?? null);
     this.pending.push(req);
     this.recomputeDisplay();
     this.rebuild();
     cx.notify();
     const drop = () => {
       this.pending = this.pending.filter((r) => r !== req);
-      this.recomputeDisplay();
-      this.rebuild();
+      if (!this.closed) {
+        this.recomputeDisplay();
+        this.rebuild();
+      }
     };
-    cx.spawn(async (cx) => {
-      const step = (text) => { channel.step(req.on, text); cx.notify(); };
-      const meta = this.hostMeta(req.on);
+    cx.spawn(async (opCx) => {
+      const step = (text) => { channel.step(req.on, text); if (!this.closed) opCx.notify(); };
+      const hs = this.hostState(req.on);
       try {
-        const res = await operate(req, { ...machineIO(cx, { lock: req.on, session: this.ioSession }), step });
-        const sameHost = (req.on ?? null) === (this.ctx?.on ?? null);
+        const res = await operate(req, { ...machineIO(opCx, { lock: req.on, session: this.ioSession }), step });
+        const sameHost = !this.closed && (req.on ?? null) === (this.ctx?.on ?? null);
         if (res.conflict !== undefined) {
-          meta.stopped = res.conflict;
+          hs.stopped = res.conflict;
           if (res.conflict && sameHost) this.openConflict();
         }
         if (res.overlay && sameHost) openDialog({ width: 620, height: 520, props: { role: "text", ...res.overlay } });
@@ -492,26 +553,29 @@ export default class Skillshare extends View {
           if (res.projectName) { this.selectedDetected = null; this.selectedProject = res.projectName; }
           if (res.removedProject && this.selectedProject === res.removedProject) this.selectedProject = null;
         }
-        meta.forceSync = res.forceSync ?? null;
-        if (res.kind === "warn" || res.kind === "error") channel.say(res.kind, res.text);
-        else if (res.kind === "done") channel.clearNotice();
+        hs.forceSync = res.forceSync ?? null;
+        if (res.kind === "warn" || res.kind === "error") {
+          if (res.forceSync || res.conflict) channel.say(res.kind, res.text);
+          else notify({ title: "Skills", body: res.text, level: res.kind === "error" ? "error" : "warning" });
+        } else if (res.kind === "done") {
+          channel.clearNotice();
+        }
         if (res.kind === "error") drop();
       } catch (e) { drop(); throw e; } finally {
         req.ended = true;
-        if (policy.resetChecks) meta.checkedAt = 0;
-        this.heldHosts?.delete(req.on ?? null);
+        if (policy.resetChecks) hs.checkedAt = 0;
         channel.release(req.on);
-        const nextQueued = this.hostQueue(req.on).shift();
+        const nextQueued = hs.queue.shift();
         if (nextQueued) {
-          this.perform(nextQueued, cx);
-        } else if ((req.on ?? null) === (this.ctx?.on ?? null)) {
-          if (policy.light) this.refreshLight(cx);
-          else this.refresh(cx, false);
+          this.perform(nextQueued, opCx);
+        } else if (!this.closed && (req.on ?? null) === (this.ctx?.on ?? null)) {
+          if (policy.light) this.refreshLight(opCx);
+          else this.refresh(opCx, false);
         }
-        if (this.view === "machines") this.loadMachines(cx);
-        cx.notify();
+        if (!this.closed && this.view === "machines") this.loadMachines(opCx);
+        if (!this.closed) opCx.notify();
       }
-    });
+    }, { owner: null });
   }
 
   loadMachines(cx) {
@@ -570,17 +634,30 @@ export default class Skillshare extends View {
     const overlayId = blockProps()?.overlay ?? this.overlayId ?? null;
     if (overlayId) this.overlayId = overlayId;
 
-    const ctx = this.context(), key = ctx ? `${ctx.on}|${ctx.folder}|${ctx.spaceFolder}` : null;
-    if (key !== this.ctxKey) {
-      this.ctxKey = key; this.ctx = ctx; this.token++;
+    const ctx = this.context();
+    const prev = this.ctx;
+    const hostChanged = Boolean(ctx) !== Boolean(prev) || (ctx && prev && ctx.on !== prev.on);
+    const folderChanged = Boolean(ctx && prev && !hostChanged && (ctx.folder !== prev.folder || ctx.spaceFolder !== prev.spaceFolder));
+    if (hostChanged) {
+      this.ctx = ctx; this.token++;
       this.resetContextState();
       if (ctx) later(cx, (cx) => this.refresh(cx, false));
+    } else if (folderChanged) {
+      this.ctx = ctx;
+      this.syncProjectSelection(this.projects ?? [], ctx.folder, ctx.spaceFolder);
+      if (this.project) {
+        const token = this.token;
+        later(cx, async (checkCx) => {
+          const nextProject = await findProject(machineIO(checkCx, { session: this.ioSession }), ctx.on, [ctx.folder, ctx.spaceFolder]);
+          if (token === this.token && nextProject !== this.project) this.refresh(checkCx, false);
+        });
+      }
     }
     const req = this.nextRequest();
     if (req) later(cx, (cx) => this.perform(req, cx));
-    else if (ctx && this.hostQueue(ctx.on).length && !this.busyAt(ctx.on)) {
+    else if (ctx && this.hostState(ctx.on).queue.length && !this.busyAt(ctx.on)) {
       later(cx, (cx) => {
-        const next = this.hostQueue(ctx.on).shift();
+        const next = this.hostState(ctx.on).queue.shift();
         if (next) this.perform(next, cx);
       });
     }
@@ -623,6 +700,12 @@ export default class Skillshare extends View {
       .track_focus(this.handle)
       .on_key_down((e, context) => {
         if (e.key !== "escape") return;
+        if (this.hostMenuOpen) {
+          this.hostMenuOpen = false;
+          context.stop_propagation();
+          context.notify();
+          return;
+        }
         if (this.query) {
           this.query = "";
           this.filter?.set_value?.("");
@@ -634,58 +717,80 @@ export default class Skillshare extends View {
       })
       .child(h_flex().flex_1().min_h(0).min_w(0).w_full().items_stretch()
         .child(nav)
-        .child(v_flex().id("skillshare-content").flex_1().min_w(0).h_full().min_h(0).bg(s.canvas)
+        .child(v_flex().id("skillshare-content").relative().flex_1().min_w(0).h_full().min_h(0).bg(s.canvas)
           .child(pageBody)
           .when(Boolean(statusEl), (el) => el.child(statusEl))));
+  }
+
+  renderHostMenu(t, ctx) {
+    const current = ctx?.on ?? this.selectedHost ?? null;
+    const hosts = this.availableHosts();
+    return floating(t, v_flex().id("skillshare-host-menu").w(184).mt(4).p(5))
+      .on_mouse_down_out((_e, cx) => {
+        if (this.overHostButton) return;
+        this.hostMenuOpen = false;
+        cx.notify();
+      })
+      .children(hosts.map((on, idx) => {
+        const label = on ?? this.machines?.[""]?.label ?? "Local";
+        const key = on ?? "local";
+        return menuRow(t, `skillshare-pick-host-${idx}-${key}`, label, (cx) => this.selectHost(on, cx), {
+          on: current === on,
+        });
+      }));
   }
 
   renderNav(t, s, ctx, { overlayId, closeWindow, hostLabel, waitingTargets, globalCount, libraryCount, machinesAttention, projData }) {
     const { list, summaries, detected } = projData;
     const matchedName = this.matchedProject?.name ?? null;
     const selectedName = (list.find((p) => p.name === this.selectedProject) ?? list[0])?.name ?? null;
-    const hostMeta = hostLabel || "";
-    const lightDot = () => div().size(13).flex_none().rounded_full();
+    const hostMeta = hostLabel || "Local";
     const topChrome = overlayId
       ? h_flex().id("skillshare-header").h(46).flex_none().pl(16).pr(10).gap(8).items_center()
-        .child(lightDot().id("skillshare-close").bg("#ec6a5e").cursor_pointer()
-          .flex().items_center().justify_center()
-          .on_hover((hovered, cx) => { this.overClose = hovered; cx.notify(); })
-          .on_mouse_down("left", stop)
-          .on_click((_e, cx) => closeWindow(cx))
-          .when(Boolean(this.overClose), (el) => el.child(svg("mods/workspace-chrome/x.svg").size(9).text_color("#000000a0"))))
-        .child(lightDot().bg(s.field).border_1().border_color(s.border))
-        .child(lightDot().bg(s.field).border_1().border_color(s.border))
-        .child(div().flex_1())
-        .child(div().id("skillshare-host").min_w(0).truncate().text_size(TEXT.tiny).text_color(t.dim).child(hostMeta || "Skills"))
+        .child(windowLights(t, "skillshare-close", Boolean(this.overClose), (hovered, cx) => {
+          this.overClose = hovered; cx.notify();
+        }, closeWindow, { size: 13, gap: 8, emptyBg: s.field, emptyBorder: s.border, label: "Close Skills" }))
       : h_flex().id("skillshare-header").h(46).flex_none().px(14).gap(8).items_center()
-        .child(div().flex_none().text_size(TEXT.body).font_semibold().text_color(t.foreground).child("Skills"))
-        .child(div().id("skillshare-host").flex_1().min_w(0).truncate().text_size(TEXT.tiny).text_color(t.dim).child(hostMeta));
+        .child(div().flex_none().text_size(TEXT.body).font_semibold().text_color(t.foreground).child("Skills"));
 
-    const busy = ctx ? this.busyAt(ctx.on) : false;
+    const busy = ctx ? this.busyAt(ctx.on) && this.activeOpAt(ctx.on)?.op !== "update" : false;
     const progress = resourceProgress(this.raw, this.project ? this.scope : "global");
     const unconfirmed = Boolean(this.error || progress.errors.length || progress.incomplete);
     const overviewSub = busy ? "Syncing…" : waitingTargets > 0 ? `${plural(waitingTargets, "target")} to sync` : unconfirmed ? "Unconfirmed" : this.loadedAt ? "In sync" : "Checking…";
-    const overviewRow = h_flex().id("nav-overview").h(44).flex_none().px(8).gap(9).items_center().rounded(RADIUS.control).cursor_pointer()
+    const hostPicker = Popup.new(
+      "skillshare-host-popup",
+      h_flex().id("skillshare-host").role("button").h(22).max_w(86).px(7).gap(3).flex_none().items_center()
+        .rounded_full().cursor_pointer()
+        .bg(this.hostMenuOpen ? s.field : s.rowHover)
+        .border_1().border_color(this.hostMenuOpen ? t.accent : s.subtleBorder)
+        .text_size(TEXT.tiny).text_color(this.hostMenuOpen ? t.foreground : t.muted)
+        .hover((st) => st.bg(s.field).text_color(t.foreground))
+        .tooltip("Switch machine")
+        .on_hover((hovered) => { this.overHostButton = hovered; })
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.hostMenuOpen = !this.hostMenuOpen;
+          if (this.hostMenuOpen && !this.machinesAt && !this.machinesLoading) this.loadMachines(cx);
+          cx.notify();
+        })
+        .child(div().min_w(0).truncate().child(hostMeta))
+        .child(svg("mods/workspace-chrome/chevron-down.svg").size(10).flex_none().text_color(t.dim)),
+    ).when(Boolean(this.hostMenuOpen), (el) => el.content(this.renderHostMenu(t, ctx)));
+
+    const overviewRow = h_flex().id("nav-overview").role("button").aria_selected(this.view === "overview").h(44).flex_none().px(8).gap(8).items_center().rounded(RADIUS.control).cursor_pointer()
       .when(this.view === "overview", (el) => el.bg(s.navActive))
       .when(this.view !== "overview", (el) => el.hover((st) => st.bg(s.navHover)))
       .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { this.clearSearch(); this.skillOrder?.clear(); this.selectedDetected = null; this.view = "overview"; cx.notify(); })
+      .on_click((_e, cx) => this.navigateTo("overview", cx))
       .child(navIcon(waitingTargets > 0 || unconfirmed ? "nav-overview-warn" : "nav-overview-ok", 26))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(TEXT.body).line_height("16px").font_medium().text_color(t.foreground).child("Overview"))
-        .child(div().truncate().text_size(TEXT.tiny).line_height("14px").text_color(waitingTargets > 0 || unconfirmed ? t.blocked : t.muted).child(overviewSub)));
+        .child(div().truncate().text_size(TEXT.tiny).line_height("14px").text_color(waitingTargets > 0 || unconfirmed ? t.blocked : t.muted).child(overviewSub)))
+      .child(hostPicker);
 
-    const navItem = (id, label, iconName, active, onClick, right = null, muted = false, extra = null) => h_flex()
-      .id(id).h(30).flex_none().px(8).gap(8).items_center().rounded(RADIUS.control).cursor_pointer()
-      .when(active, (el) => el.bg(s.navActive))
-      .when(!active, (el) => el.hover((st) => st.bg(s.navHover)))
-      .on_mouse_down("left", stop)
-      .on_click(onClick)
-      .child(navIcon(iconName, 20))
-      .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().min_w(0).truncate().text_size(TEXT.body).text_color(muted ? t.muted : t.foreground).when(active, (el) => el.font_semibold()).child(label))
-        .when(Boolean(extra), (el) => el.child(extra)))
-      .when(right != null, (el) => el.child(right));
+    const navItem = (id, label, iconName, active, onClick, right = null, muted = false, extra = null) =>
+      navRow(t, s, id, label, navIcon(iconName, 20), active, onClick, { right, muted, extra });
 
     const projectItems = list.map((p) => {
       const sum = summaries.get(p.name);
@@ -694,7 +799,7 @@ export default class Skillshare extends View {
         .when(sum.drift > 0, (el) => el.child(dot(t.blocked)))
         .child(div().text_size(TEXT.tiny).text_color(sum.drift > 0 ? t.blocked : t.muted).child(String(sum.skills.length)));
       return navItem(`proj-${p.name}`, p.name, p.missing ? "nav-project-missing" : "nav-project", isActive,
-        (_e, cx) => { this.clearSearch(); this.skillOrder?.clear(); this.selectedDetected = null; this.selectedProject = p.name; this.view = "projects"; cx.notify(); },
+        (_e, cx) => this.navigateTo("projects", cx, { project: p.name }),
         right, Boolean(p.missing), p.name === matchedName ? dot(t.accent) : null)
         .on_mouse_down("right", (e, cx) => {
           cx.stop_propagation();
@@ -743,13 +848,13 @@ export default class Skillshare extends View {
         .child(overviewRow)
         .child(div().h(10).flex_none())
         .child(navItem("nav-global", "Global", "nav-global", this.view === "global",
-          (_e, cx) => { this.clearSearch(); this.skillOrder?.clear(); this.selectedDetected = null; this.globalHarness = "all"; this.view = "global"; cx.notify(); },
+          (_e, cx) => this.navigateTo("global", cx, { globalHarness: "all" }),
           div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(globalCount))))
         .child(navItem("nav-library", "Library", "nav-library", this.view === "library",
-          (_e, cx) => { this.clearSearch(); this.skillOrder?.clear(); this.selectedDetected = null; this.view = "library"; cx.notify(); },
+          (_e, cx) => this.navigateTo("library", cx),
           div().flex_none().text_size(TEXT.tiny).text_color(t.muted).child(String(libraryCount))))
         .child(navItem("nav-machines", "Machines", "nav-machines", this.view === "machines",
-          (_e, cx) => { this.clearSearch(); this.skillOrder?.clear(); this.selectedDetected = null; this.view = "machines"; this.machinesAt = 0; cx.notify(); },
+          (_e, cx) => this.navigateTo("machines", cx, { resetMachines: true }),
           machinesAttention ? dot(t.blocked) : null))
         .child(div().h(12).flex_none())
         .child(div().px(8).pb(4).text_size(TEXT.tiny).font_semibold().text_color(t.muted).child("Projects"))
@@ -800,39 +905,29 @@ export default class Skillshare extends View {
     return skillMetaOf(this.descriptions, item).description || rowState(item, false);
   }
 
-  readFirstRow(t, item, ctx, onRemove = null, keyPrefix = "rf", nextHoverKey = null) {
-    const rk = `${keyPrefix}:${item.key}`;
-    const hovered = this.hoveredRow === rk;
+  itemMark(t, item) {
     const color = needsLook(item) || item.diagnostic ? t.blocked : { update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[item.state] ?? null;
-    const removeBtn = onRemove && hovered
-      ? iconButton(t, `rm-${rk}`, glyphPath("close"), "Remove", (cx) => {
-        this.hoveredRow = nextHoverKey;
-        onRemove(cx);
-        cx.notify();
-      }, { size: 20 })
-      : null;
-    return row(t, `row-${rk}`).h(TALL).mx(8).gap(10)
-      .on_hover((isOver, cx) => {
-        if (isOver && this.hoveredRow !== rk) { this.hoveredRow = rk; cx.notify(); }
-        else if (!isOver && this.hoveredRow === rk) { this.hoveredRow = null; cx.notify(); }
-      })
-      .on_mouse_down("left", stop).on_click(() => this.openPreview(item, ctx))
-      .when(Boolean(color), (el) => el.child(dot(color, 6, item.state === "missing" || item.state === "off")))
-      .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().truncate().text_size(TEXT.body).font_medium().text_color(item.state === "off" ? t.muted : t.foreground).child(item.label))
-        .child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(this.skillDesc(item))))
-      .children([removeBtn].filter(Boolean))
-      .child(icon("chevron-right", 14, t.muted));
+    return color ? dot(color, 6, item.state === "missing" || item.state === "off") : null;
+  }
+
+  readFirstRow(t, item, ctx, keyPrefix = "rf") {
+    return line(t, `row-${keyPrefix}:${item.key}`, this.itemMark(t, item), item.label, this.skillDesc(item),
+      () => this.openPreview(item, ctx), null, item.state === "off");
   }
 
   row(t, item, showScope, ctx) {
-    const color = needsLook(item) || item.diagnostic ? t.blocked : { update: t.accent, sync: t.blocked, missing: t.ansi1, off: t.muted }[item.state] ?? null;
-    const mark = color ? dot(color, 6, item.state === "missing" || item.state === "off") : null;
-    const update = item.state === "update" && !item.doing && (item.kind === "skills" || item.kind === "agents") && !this.busyAt(ctx.on)
-      ? button(t, `update-${item.key}`, "Update", () => { request({ op: "update", on: ctx.on, project: this.project, updates: [{ kind: item.kind, scope: item.scope, name: item.update, label: item.label }] }); }, { small: true })
+    const canUpdate = item.state === "update" && (item.kind === "skills" || item.kind === "agents");
+    const updating = item.doing === "updating" || item.doing === "queued";
+    const update = canUpdate
+      ? updating
+        ? button(t, `update-${item.key}`, item.doing === "queued" ? "Queued" : "Updating…", () => {}, { small: true, icon: spinner(t.muted, 11), disabled: true })
+        : button(t, `update-${item.key}`, "Update", (_cx) => {
+          this.enqueueOrRun({ op: "update", on: ctx.on, project: this.project, updates: [{ kind: item.kind, scope: item.scope, name: item.update, label: item.label }] }, _cx);
+        }, { small: true })
       : null;
-    return line(t, `row-${item.key}`, mark, item.notice ? item.reason || item.label : item.label,
-      [item.notice ? null : item.root, rowState(item, showScope)].filter(Boolean).join(" · "), () => this.openPreview(item, ctx), update, item.state === "off");
+    const subItem = updating ? { ...item, doing: null } : item;
+    return line(t, `row-${item.key}`, this.itemMark(t, item), item.notice ? item.reason || item.label : item.label,
+      [item.notice ? null : item.root, rowState(subItem, showScope)].filter(Boolean).join(" · "), () => this.openPreview(item, ctx), update, item.state === "off");
   }
 
   openPreview(item, ctx) {
@@ -853,17 +948,19 @@ export default class Skillshare extends View {
           agent: a ? { address: a.address, name: a.program?.name ?? "the agent" } : null,
         },
       });
-    } catch (e) { channel.say("error", `Preview could not open: ${e?.message ?? e}`); }
+    } catch (e) { notify({ title: "Skills", body: `Preview could not open: ${e?.message ?? e}`, level: "error" }); }
   }
 
-  updateAll(items, ctx) {
+  updateAll(items, ctx, cx = null) {
     const seen = new Set(), updates = [];
     for (const i of items) {
       const k = `${i.kind}:${i.scope}`;
       if (i.kind !== "skills" && i.kind !== "agents") continue;
       if (!seen.has(k)) { seen.add(k); updates.push({ kind: i.kind, scope: i.scope, all: true }); }
     }
-    request({ op: "update", on: ctx.on, project: this.project, updates });
+    const req = { op: "update", on: ctx.on, project: this.project, updates };
+    if (cx) this.enqueueOrRun(req, cx);
+    else request(req);
   }
 
   openInstall(ctx, opts = {}) {
@@ -887,7 +984,7 @@ export default class Skillshare extends View {
 
   noticeExpired(n) {
     if (this.hoveringNotice) return false;
-    if (n?.kind === "warn" && this.hostForceSync()) return false;
+    if (n?.kind === "warn" && this.hostState().forceSync) return false;
     if (this.noticeHoldUntil && Date.now() < this.noticeHoldUntil) return false;
     return expired(n);
   }
@@ -895,78 +992,78 @@ export default class Skillshare extends View {
   renderStatus(t, s = dualSurfaces(t), cx = null) {
     const bar = this.statusBar(t, s, cx);
     if (!bar) return null;
-    return div().id("status").flex_none().px(24).pt(4).pb(14).child(bar);
+    return div().id("status").absolute().bottom(12).left(24).right(24).child(bar);
+  }
+
+  noticeCard(t, s, text, accent, actions = []) {
+    const copied = Boolean(this.copiedNoticeText === text && Date.now() - this.copiedNoticeAt < 2000);
+    const borderCol = tint(copied ? t.ansi2 : accent, "44");
+    return h_flex().id("notice").h(38).px(14).gap(10).items_center().rounded(RADIUS.card)
+      .bg(s.card).border_1().border_color(borderCol).shadow_lg()
+      .cursor_pointer().hover((st) => st.bg(s.rowHover))
+      .transition("opacity", { duration: 140, easing: "ease-out" })
+      .on_hover((hovered, hoverCx) => {
+        this.hoveringNotice = Boolean(hovered);
+        if (!hovered) {
+          this.noticeHoldUntil = Date.now() + 2500;
+          this.scheduleStatusWake(hoverCx, this.noticeHoldUntil + 50);
+        }
+        hoverCx.notify();
+      })
+      .on_mouse_down("left", stop)
+      .on_click((_e, clickCx) => {
+        try { clickCx.write_to_clipboard(text); } catch {}
+        this.copiedNoticeText = text;
+        this.copiedNoticeAt = Date.now();
+        this.scheduleStatusWake(clickCx, this.copiedNoticeAt + 1500);
+        clickCx.notify();
+      })
+      .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : accent))
+      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(copied ? t.ansi2 : t.foreground).child(copied ? "Copied" : text))
+      .children(actions.filter(Boolean));
   }
 
   statusBar(t, s = dualSurfaces(t), cx = null) {
     const n = channel.notice(), busy = channel.busyText();
-    const quietLight = new Set(["projectEditSkills", "projectEditTargets", "projectEditGitExclude", "projectEditSkillsMode", "projectSetOrigin", "globalEditSkills"]);
     const activeOps = this.pending.filter((r) => !r.ended);
-    const onlyLightToggle = activeOps.length > 0 && activeOps.every((r) => quietLight.has(r.op));
-    if (busy && !onlyLightToggle) {
-      return h_flex().min_h(36).px(14).py(9).gap(9).items_center().rounded(RADIUS.card)
-        .bg(s.card).border_1().border_color(s.border)
+    const onlyQuietOp = activeOps.length > 0 && activeOps.every((r) => {
+      const p = opPolicy(r.op);
+      return p.quietBusy || (p.light && !p.phase);
+    });
+    if (busy && !onlyQuietOp) {
+      return h_flex().id("status-busy").h(38).px(14).gap(9).items_center().rounded(RADIUS.card)
+        .bg(s.card).border_1().border_color(s.border).shadow_lg()
         .text_size(TEXT.small).text_color(t.muted)
         .child(spinner(t.muted, 13))
-        .child(div().flex_1().min_w(0).line_height("18px").child(busy));
+        .child(div().flex_1().min_w(0).truncate().child(busy));
     }
-    const copyNotice = (text, clickCx) => {
-      try { clickCx.write_to_clipboard(text); } catch {}
-      this.copiedNoticeText = text;
-      this.copiedNoticeAt = Date.now();
-      this.scheduleStatusWake(clickCx, this.copiedNoticeAt + 1500);
-      clickCx.notify();
-    };
-    const isCopied = (text) => Boolean(this.copiedNoticeText === text && Date.now() - this.copiedNoticeAt < 2000);
-    const onNoticeHover = (hovered, hoverCx) => {
-      this.hoveringNotice = Boolean(hovered);
-      if (!hovered) {
-        this.noticeHoldUntil = Date.now() + 2500;
-        this.scheduleStatusWake(hoverCx, this.noticeHoldUntil + 50);
-      }
-      hoverCx.notify();
-    };
+    const hs = this.hostState();
     if (!n || this.noticeExpired(n) || (n.kind !== "warn" && n.kind !== "error")) {
-      if (this.hostStopped()) {
-        const text = "Pull stopped · same files changed";
-        const copied = isCopied(text);
-        return h_flex().id("notice").min_h(36).px(14).py(9).gap(10).items_center().rounded(RADIUS.card)
-          .bg(s.card).border_1().border_color(tint(copied ? t.ansi2 : t.ansi1, "44"))
-          .cursor_pointer().hover((st) => st.bg(s.rowHover))
-          .on_hover(onNoticeHover)
-          .on_mouse_down("left", stop)
-          .on_click((_e, clickCx) => copyNotice(text, clickCx))
-          .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : t.ansi1))
-          .child(div().flex_1().min_w(0).text_size(TEXT.small).line_height("18px").text_color(copied ? t.ansi2 : t.foreground).child(copied ? "Copied" : text))
-          .child(button(t, "review", "Review conflicts", () => this.openConflict(), { small: true, pill: true }));
+      if (hs.stopped) {
+        return this.noticeCard(t, s, "Pull stopped · same files changed", t.ansi1, [
+          button(t, "review", "Review conflicts", () => this.openConflict(), { small: true, pill: true }),
+        ]);
       }
       return null;
     }
-    const force = n.kind === "warn" ? this.hostForceSync() : null;
+    const force = n.kind === "warn" ? hs.forceSync : null;
     if (!this.hoveringNotice && !force && cx) {
       const expireAt = Math.max(n.at + noticeTtl(n), this.noticeHoldUntil || 0);
       this.scheduleStatusWake(cx, expireAt + 50);
     }
-    const accent = n.kind === "error" ? t.ansi1 : t.blocked;
-    const copied = isCopied(n.text);
-    const clearForce = () => {
-      this.forceSync = null;
-      this.hostMeta().forceSync = null;
+    const clearNotice = () => {
+      hs.forceSync = null;
+      this.hoveringNotice = false;
+      this.noticeHoldUntil = 0;
     };
-    return h_flex().id("notice").min_h(36).px(14).py(9).gap(10).items_center().rounded(RADIUS.card)
-      .bg(s.card).border_1().border_color(tint(copied ? t.ansi2 : accent, "44"))
-      .cursor_pointer().hover((st) => st.bg(s.rowHover))
-      .on_hover(onNoticeHover)
-      .on_mouse_down("left", stop)
-      .on_click((_e, clickCx) => copyNotice(n.text, clickCx))
-      .child(icon(copied ? "check" : "alert", 14, copied ? t.ansi2 : accent))
-      .child(div().flex_1().min_w(0).text_size(TEXT.small).line_height("18px").text_color(copied ? t.ansi2 : t.foreground).child(copied ? "Copied" : n.text))
-      .when(Boolean(force), (el) => el.child(button(t, "force-sync", "Force sync", () => { const req = force; clearForce(); this.hoveringNotice = false; this.noticeHoldUntil = 0; if (req) request(req); }, { small: true, pill: true })))
-      .child(iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => { clearForce(); this.copiedNoticeText = null; this.hoveringNotice = false; this.noticeHoldUntil = 0; channel.clearNotice(); }, { size: 20 }));
+    return this.noticeCard(t, s, n.text, n.kind === "error" ? t.ansi1 : t.blocked, [
+      force ? button(t, "force-sync", "Force sync", () => { clearNotice(); request(force); }, { small: true, pill: true }) : null,
+      iconButton(t, "notice-x", glyphPath("close"), "Dismiss", () => { clearNotice(); this.copiedNoticeText = null; channel.clearNotice(); }, { size: 20 }),
+    ]);
   }
 
   openConflict() {
-    const c = this.hostStopped();
+    const c = this.hostState().stopped;
     if (!c) return;
     openDialog({
       modal: true, width: 820, height: Math.min(760, 300 + c.files.length * 260),

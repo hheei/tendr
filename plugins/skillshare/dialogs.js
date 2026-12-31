@@ -1,7 +1,7 @@
 // @ts-check
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { agents, closeOverlay, hc, props as blockProps, run, setShared, shared, theme } from "herdr";
+import { agents, closeOverlay, hc, notify, props as blockProps, run, setShared, shared, theme } from "herdr";
 import { DISCOVER, AUDIT } from "./scripts.js";
 import { lastLine, flag, cloneUrl, installResult, parseDiscover, parseAudit } from "./model.js";
 import { matchesFilter, nextProjectSkillFilter } from "./project-model.js";
@@ -137,7 +137,7 @@ export function createDialogMethods({ channel, machineIO, sh, request, RECENT })
         const canPull = g.upstream && !dirty && behind > 0;
         const pullLabel = ahead && behind ? "Pull and merge" : behind ? `Pull ${plural(behind, "commit")}` : "Pull";
         const pull = () => { sendReq({ op: "pull", on: p.on, repo: g.top }); close(); };
-        const push = () => (behind ? (channel.say("warn", "Push rejected · origin has newer commits. Use Sync both ways."), close()) : pushNow());
+        const push = () => (behind ? (notify({ title: "Skills", body: "Push rejected · origin has newer commits. Use Sync both ways.", level: "warning" }), close()) : pushNow());
         const pushNow = () => { sendReq({ op: "push", on: p.on, commit: dirty > 0, message: this.msg.value().trim() || "Update skills" }); close(); };
         const both = () => { close(); openDialog({ width: 460, height: 360, props: { role: "syncboth", on: p.on, repo: g.top, git: g } }); };
         const tile = (n, label, warn) => v_flex().flex_1().min_w(0).px(12).py(10).gap(3).rounded(RADIUS.card).border_1().border_color(t.border).bg(t.popover)

@@ -17,11 +17,12 @@ look() {
 types() { npx -y -p typescript@5 tsc -p jsconfig.json; }
 panel() { node tests/plugins/tendr.test.cjs; }
 skillshare() { node --test tests/plugins/skillshare/*.test.mjs; }
+slurm() { node --test tests/plugins/slurm.test.mjs; }
 transfer() { node tests/plugins/sftp-transfer.test.mjs ${host:+"$host"}; }
 structure() { node tests/plugins/structure.test.mjs; }
 media() { node tests/plugins/preview-media.test.mjs ${host:+"$host"}; }
 
-all="syntax look types panel skillshare transfer structure media"
+all="syntax look types panel skillshare slurm transfer structure media"
 for name in $all; do
   { "$name" >"$logs/$name" 2>&1; echo $? >"$logs/$name.code"; } &
 done

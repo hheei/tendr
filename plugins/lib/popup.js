@@ -32,16 +32,17 @@ export function openPointerPopup(spec, event) {
 
 /**
  * Opens a floating window of Tendr's, or closes the open one.
- * @param {"sftp" | "skillshare"} view
+ * @param {"sftp" | "skillshare" | "slurm"} view
  * @param {string} key the shared() key that has its overlay id while it is open
  * @param {unknown} open that id
  * @param {number} height
+ * @param {number} [width]
  */
-export function toggleWindow(view, key, open, height) {
+export function toggleWindow(view, key, open, height, width = 860) {
   if (open) {
     closeOverlay(String(open));
     setShared(key, null);
   } else {
-    setShared(key, openOverlay({ mod: "tendr", kind: "window", key: `tendr-${view}`, width: 860, height, props: { view } }));
+    setShared(key, openOverlay({ mod: "tendr", kind: "window", key: `tendr-${view}`, width, height, props: { view } }));
   }
 }

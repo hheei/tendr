@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { Popup, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { hostIcon } from "../lib/host-icons.js";
 import { hostLabel, joinPath, parentPath } from "../lib/hosts.js";
-import { getTendrPrefs } from "../lib/prefs.js";
+import { getTendrPrefs, setTendrPrefs } from "../lib/prefs.js";
 import { CLEAR, RADIUS, TEXT, button, dot, field, floating, iconButton, stop, tint } from "../lib/ui.js";
 import { SFTP_CLOSE_ICON, formatFileSize, lsColorForEntry, sftpCopyLabel, sftpIcon } from "./icons.js";
 import { closeHostDropdown, renderHostDropdown } from "./host-picker.js";
@@ -41,7 +41,8 @@ export function renderActionBar(view, t, ops) {
       .when(Boolean(detail), (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(detail))))
     .when(share !== null, (b) => b.child(
       div().id("sftp-copy-progress").w(72).h(3).mr(4).flex_none().rounded_full().overflow_hidden().bg(t.selected)
-        .child(div().h(3).w(Math.round(72 * share)).rounded_full().bg(t.accent))))
+        .child(div().id("sftp-copy-progress-fill").h(3).w(Math.round(72 * share)).rounded_full().bg(t.accent)
+          .transition("width", { duration: 120, easing: "ease-out" }))))
     .when(job.state === "asking", (b) => b
       .child(button(t, "sftp-copy-replace", "Replace", (context) => ops.answerCopy(view, "replace", context)))
       .child(button(t, "sftp-copy-keep", "Keep those", (context) => ops.answerCopy(view, "keep", context))))
@@ -158,17 +159,19 @@ function renderRowItem(view, slot, list, idx, t, prefs, target, showHidden, ops)
         context.stop_propagation();
         ops.openDirMenu(slot, e);
       })))
-    .when(!showHoverActions && !isRenaming, (el) => {
-      const meta = yaziLinemode(view, slot, entry, prefs, showHidden);
-      return meta
-        ? el.child(div().id(`sftp-meta-${slot}-${entry.name}`).flex_none().text_size(TEXT.tiny).text_color(t.dim)
-          .on_mouse_down("left", () => { view.onText = true; }).child(meta))
-        : el;
-    })
-    .when(showHoverActions, (el) => el.children([
-      ...(entry.dir ? [] : [iconButton(t, `sftp-preview-${slot}-${entry.name}`, sftpIcon("eye"), "Preview", (context) => ops.openEntry(view, slot, entry, context), { size: 20 })]),
-      iconButton(t, `sftp-dl-${slot}-${entry.name}`, sftpIcon("download"), "Download", (context) => ops.downloadItems(view, slot, p.host, [abs], context), { size: 20 }),
-    ].map((action) => action.on_mouse_up("left", stop))));
+    .when(!isRenaming, (el) => {
+      const meta = showHoverActions ? "" : yaziLinemode(view, slot, entry, prefs, showHidden);
+      return el.child(h_flex().id(`sftp-trail-${slot}-${entry.name}`).w(44).h_full().flex_none().justify_end().items_center().gap(2)
+        .children(showHoverActions
+          ? [
+            ...(entry.dir ? [] : [iconButton(t, `sftp-preview-${slot}-${entry.name}`, sftpIcon("eye"), "Preview", (context) => ops.openEntry(view, slot, entry, context), { size: 20 })]),
+            iconButton(t, `sftp-dl-${slot}-${entry.name}`, sftpIcon("download"), "Download", (context) => ops.downloadItems(view, p.host, [abs], context), { size: 20 }),
+          ].map((action) => action.on_mouse_up("left", stop))
+          : meta
+            ? [div().id(`sftp-meta-${slot}-${entry.name}`).truncate().text_size(TEXT.tiny).text_color(t.dim)
+              .on_mouse_down("left", () => { view.onText = true; }).child(meta)]
+            : []));
+    });
 }
 
 function renderBreadcrumbs(view, slot, p, t, ops) {
@@ -282,22 +285,24 @@ export function renderHostPane(view, slot, t, ops, actions = []) {
         context.notify();
       })
       .child(crumbStrip)
-      .when(p.pathHovered, (el) => el
-        .children([
+      .child(h_flex().id(`sftp-path-nav-${slot}`).w(64).flex_none().justify_end().items_center().gap(2)
+        .opacity(p.pathHovered ? 1 : 0).transition("opacity", { duration: 100, easing: "ease-out" })
+        .when(p.pathHovered, (el) => el.children([
           p.history.length > 0 && pathButton("back", "arrow-left", "Back", (context) => ops.goBack(view, slot, context)),
           pathButton("home", "home", "Home directory", (context) => ops.navigatePane(view, slot, "~", context)),
           Boolean(p.root && p.root !== "/")
             && pathButton("up", "arrow-up", "Parent directory", (context) => ops.navigatePane(view, slot, parentPath(p.root), context)),
-        ].filter(Boolean)));
+        ].filter(Boolean))));
 
   const followTerminal = prefs.sftpFollowTerminal;
   const hostBadge = slot === "a"
-    ? h_flex().id("sftp-host-a").h(24).px(8).gap(6).flex_none().items_center().text_size(TEXT.small).font_medium()
-      .tooltip(followTerminal
-        ? "Following focused terminal cwd · Configure in Tendr Settings"
-        : "Not following terminal cwd · Configure in Tendr Settings")
-      .child(hostIcon(t, p.host))
-      .child(hostLabel(p.host))
+    ? button(t, "sftp-host-a", hostLabel(p.host), (context) => {
+      setTendrPrefs({ sftpFollowTerminal: !followTerminal });
+      context.notify();
+    }, { kind: "quiet", small: true, icon: hostIcon(t, p.host), color: followTerminal ? t.foreground : t.muted })
+      .font_medium()
+      .tooltip(followTerminal ? "Following terminal" : "Pinned")
+      .child(dot(followTerminal ? t.accent : t.dim, 5, !followTerminal))
     : Popup.new(
       "sftp-host-b-popup",
       button(t, "sftp-host-b", hostLabel(p.host), (context) => {

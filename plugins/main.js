@@ -12,59 +12,22 @@ import { initHostIcon, renderHostIcon, renderHostMenu } from "./host-icon.js";
 import { closeSidebar, initSidebar, renderSidebar, renderSidebarTop } from "./sidebar.js";
 import { renderStructureMenu } from "./preview/structure.js";
 import { closePreviewDialog, initPreviewDialog, renderPreviewDialog } from "./preview/dialog.js";
+import { renderSftpDirMenu, renderSftpItemMenu } from "./sftp/overlays.js";
+import {
+  closeChatModelOverlay, initChatModelOverlay, renderChatActivityOverlay,
+  renderChatMenuOverlay, renderChatMessageMenuOverlay, renderChatModelOverlay, renderChatSessionOverlay,
+} from "./chat/overlays.js";
 
 const loadSftp = () => loadLazyModule("sftp/index", () => import("./sftp/index.js"));
-const loadSftpOverlays = () => loadLazyModule("sftp/overlays", () => import("./sftp/overlays.js"));
 const loadSkillshare = () => loadLazyModule("skillshare/index", () => import("./skillshare/index.js"));
+const loadSlurm = () => loadLazyModule("slurm/index", () => import("./slurm/index.js"));
 const loadChat = () => loadLazyModule("chat/index", () => import("./chat/index.js"));
-const loadChatOverlays = () => loadLazyModule("chat/overlays", () => import("./chat/overlays.js"));
 
 /** @param {string} viewId @param {string} key @param {() => Promise<any>} load
  *  @param {{ init?: (mod: any, v: any, p: any, cx: any) => void, close?: (mod: any, v: any) => any, render: (mod: any, v: any, p: any, cx: any) => any }} spec */
 function lazyEntry(viewId, key, load, spec) {
-  if (!spec.init) {
-    return {
-      render(v, p, cx) {
-        const cached = peekLazyModule(key);
-        if (cached) return spec.render(cached, v, p, cx);
-        const st = v._lazyMenu?.[viewId];
-        if (!st || st.phase === "idle") {
-          const next = { phase: "loading", error: null };
-          (v._lazyMenu ??= {})[viewId] = next;
-          if (cx?.spawn) {
-            cx.spawn(async (loadCx) => {
-              try {
-                await load();
-                next.phase = "ready";
-              } catch (err) {
-                next.phase = "error";
-                next.error = String(/** @type {any} */ (err)?.message ?? err);
-              }
-              loadCx.notify();
-            });
-          }
-        }
-        const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
-        const cur = v._lazyMenu?.[viewId];
-        if (cur?.phase === "error") {
-          return v_flex().id(`lazy-error-${viewId}`).size_full().items_center().justify_center().gap(8).p(16).bg(t.background)
-            .child(div().text_size(TEXT.small).text_color(t.muted).child(cur.error || "Failed to load view"))
-            .child(button(t, `lazy-retry-${viewId}`, "Retry", (retryCx) => {
-              cur.phase = "idle";
-              cur.error = null;
-              retryCx.notify();
-            }, { small: true }));
-        }
-        return v_flex().id(`lazy-loading-${viewId}`).size_full().items_center().justify_center().bg(t.background)
-          .child(spinner(t.muted, 14));
-      },
-    };
-  }
-  const stateOf = (v) => {
-    if (!v._lazy || v._lazy.viewId !== viewId) v._lazy = { viewId, phase: "idle", error: null };
-    return v._lazy;
-  };
-  const initialize = (st, mod, v, p, cx) => {
+  const stateOf = (v) => (v._lazy?.viewId === viewId ? v._lazy : (v._lazy = { viewId, phase: "idle", error: null }));
+  const mount = (st, mod, v, p, cx) => {
     try {
       spec.init?.(mod, v, p, cx);
       st.phase = "ready";
@@ -77,24 +40,20 @@ function lazyEntry(viewId, key, load, spec) {
   };
   const start = (v, p, cx) => {
     const st = stateOf(v);
-    if (st.phase === "loading" || st.phase === "closed" || st.phase === "ready") return;
+    if (st.phase !== "idle") return;
     const cached = peekLazyModule(key);
-    if (cached) {
-      initialize(st, cached, v, p, cx);
-      return;
-    }
+    if (cached) return mount(st, cached, v, p, cx);
     if (!cx?.spawn) return;
     st.phase = "loading";
-    st.error = null;
     cx.spawn(async (loadCx) => {
       try {
         const mod = await load();
-        if (st.phase === "closed") return;
-        initialize(st, mod, v, p, loadCx);
+        if (st.phase !== "closed") mount(st, mod, v, p, loadCx);
       } catch (err) {
-        if (st.phase === "closed") return;
-        st.phase = "error";
-        st.error = String(/** @type {any} */ (err)?.message ?? err);
+        if (st.phase !== "closed") {
+          st.phase = "error";
+          st.error = String(/** @type {any} */ (err)?.message ?? err);
+        }
       }
       loadCx.notify();
     });
@@ -106,20 +65,15 @@ function lazyEntry(viewId, key, load, spec) {
     },
     close(v) {
       const st = v._lazy;
-      if (!st || st.viewId !== viewId) return undefined;
+      if (st?.viewId !== viewId) return undefined;
       const wasReady = st.phase === "ready";
       st.phase = "closed";
-      if (!wasReady) return undefined;
-      const mod = peekLazyModule(key);
+      const mod = wasReady ? peekLazyModule(key) : null;
       return mod ? spec.close?.(mod, v) : undefined;
     },
     render(v, p, cx) {
       const st = stateOf(v);
-      if (st.phase === "idle") {
-        const cached = peekLazyModule(key);
-        if (cached && !spec.init) st.phase = "ready";
-        else start(v, p, cx);
-      }
+      if (st.phase === "idle") start(v, p, cx);
       if (st.phase === "ready") {
         const mod = peekLazyModule(key);
         if (mod) return spec.render(mod, v, p, cx);
@@ -158,8 +112,8 @@ const VIEWS = {
     close: (m, v) => m.closeSftp(v),
     render: (m, v, _p, cx) => m.renderSftp(v, cx),
   }),
-  "sftp-dir-menu": lazyEntry("sftp-dir-menu", "sftp/overlays", loadSftpOverlays, { render: (m, _v, p) => m.renderSftpDirMenu(p) }),
-  "sftp-item-menu": lazyEntry("sftp-item-menu", "sftp/overlays", loadSftpOverlays, { render: (m, _v, p) => m.renderSftpItemMenu(p) }),
+  "sftp-dir-menu": { render: (_v, p) => renderSftpDirMenu(p) },
+  "sftp-item-menu": { render: (_v, p) => renderSftpItemMenu(p) },
   skillshare: lazyEntry("skillshare", "skillshare/index", loadSkillshare, {
     init: (m, v, _p, cx) => m.initSkillshare(v, cx),
     close: (m, v) => m.closeSkillshare(v),
@@ -170,20 +124,31 @@ const VIEWS = {
     close: (m, v) => m.closeSkillshareDialog(v),
     render: (m, v, _p, cx) => m.renderSkillshareDialog(v, cx),
   }),
+  slurm: lazyEntry("slurm", "slurm/index", loadSlurm, {
+    init: (m, v, _p, cx) => m.initSlurm(v, cx),
+    close: (m, v) => m.closeSlurm(v),
+    render: (m, v, _p, cx) => m.renderSlurm(v, cx),
+  }),
+  "slurm-dialog": lazyEntry("slurm-dialog", "slurm/index", loadSlurm, {
+    init: (m, v, _p, cx) => m.initSlurmDialog(v, cx),
+    close: (m, v) => m.closeSlurmDialog(v),
+    render: (m, v, p, cx) => m.renderSlurmDialog(v, p, cx),
+  }),
+  "slurm-module-dialog": lazyEntry("slurm-module-dialog", "slurm/index", loadSlurm, {
+    init: (m, v, _p, cx) => m.initSlurmModuleDialog(v, cx),
+    close: (m, v) => m.closeSlurmModuleDialog(v),
+    render: (m, v, p, cx) => m.renderSlurmModuleDialog(v, p, cx),
+  }),
   chat: lazyEntry("chat", "chat/index", loadChat, {
     init: (m, v, p, cx) => m.initChat(v, cx, p),
     close: (m, v) => m.closeChat(v),
     render: (m, v, _p, cx) => m.renderChat(v, cx),
   }),
-  "chat-menu": lazyEntry("chat-menu", "chat/overlays", loadChatOverlays, { render: (m, _v, p) => m.renderChatMenuOverlay(p) }),
-  "chat-session-menu": lazyEntry("chat-session-menu", "chat/overlays", loadChatOverlays, { render: (m, _v, p) => m.renderChatSessionOverlay(p) }),
-  "chat-activity-menu": lazyEntry("chat-activity-menu", "chat/overlays", loadChatOverlays, { render: (m, _v, p) => m.renderChatActivityOverlay(p) }),
-  "chat-msg-menu": lazyEntry("chat-msg-menu", "chat/overlays", loadChatOverlays, { render: (m, _v, p) => m.renderChatMessageMenuOverlay(p) }),
-  "chat-model-menu": lazyEntry("chat-model-menu", "chat/overlays", loadChatOverlays, {
-    init: (m, v) => m.initChatModelOverlay(v),
-    close: (m, v) => m.closeChatModelOverlay(v),
-    render: (m, v, p) => m.renderChatModelOverlay(v, p),
-  }),
+  "chat-menu": { render: (_v, p) => renderChatMenuOverlay(p) },
+  "chat-session-menu": { render: (_v, p) => renderChatSessionOverlay(p) },
+  "chat-activity-menu": { render: (_v, p) => renderChatActivityOverlay(p) },
+  "chat-msg-menu": { render: (_v, p) => renderChatMessageMenuOverlay(p) },
+  "chat-model-menu": { init: (v) => initChatModelOverlay(v), close: (v) => closeChatModelOverlay(v), render: (v, p) => renderChatModelOverlay(v, p) },
 };
 
 export default class Tendr extends View {

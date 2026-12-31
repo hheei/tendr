@@ -10,7 +10,7 @@ function element() {
   const el = new Proxy(node, { get(target, key) {
     if (key in target) return target[key];
     return (...args) => {
-      if (key === "child") node.nodes.push(args[0]);
+      if (key === "child" || key === "content") node.nodes.push(args[0]);
       else if (key === "children") node.nodes.push(...args[0]);
       else if (key === "when") { if (args[0]) args[1](el); }
       else if (key === "id") node.id = args[0];
@@ -30,7 +30,15 @@ const label = (node) => node.nodes.map((child) => typeof child === "object" ? la
 const colors = new Proxy({}, { get: (_t, key) => (key === "background" ? "#171a21" : key === "foreground" ? "#eef1f6" : "#888888") });
 const gpui = {
   "gpui-kit": { View: class {}, div: element, image: element, svg: element },
-  "gpui-base": { v_flex: element, h_flex: element, InputState: {}, Input: { new: element }, TextView: {}, HoverCard: {} },
+  "gpui-base": {
+    v_flex: element,
+    h_flex: element,
+    Popup: { new: (id, trigger) => { const p = element(); p.id(id); if (trigger) p.child(trigger); return p; } },
+    InputState: { new: () => ({ on() {}, value: () => "", set_value() {}, focus() {} }) },
+    Input: { new: element },
+    TextView: {},
+    HoverCard: {},
+  },
 };
 const IMPORT = /import\s*\{([^}]+)\}\s*from\s*"([^"]+)";/g;
 const isUiModule = (url) => /\/plugins\/(lib\/(ui|toggle|popup)\.js|skillshare\/(shared-ui|detail|dialogs)\.js|skillshare\/views\/[^/]+\.js)$/.test(url.pathname);
@@ -71,7 +79,7 @@ async function loadUiModule(url, env, cache) {
 
 async function panel(dialogProps = {}, overrides = {}) {
   const shared = new Map();
-  const herdr = Object.fromEntries(["exec", "hc", "run", "spaces", "agents", "focused", "machines", "setShared", "theme", "layout", "openOverlay", "closeOverlay", "nextCommand", "readTextFile", "knownAgents", "props"].map((key) => [key, () => {}]));
+  const herdr = Object.fromEntries(["exec", "hc", "run", "spaces", "agents", "focused", "machines", "setShared", "theme", "layout", "notify", "openOverlay", "closeOverlay", "nextCommand", "readTextFile", "knownAgents", "props"].map((key) => [key, () => {}]));
   herdr.shared = (key) => shared.get(key);
   herdr.settings = () => ({});
   herdr.theme = () => colors;
@@ -403,7 +411,7 @@ test("Floating window chrome names its host, Settings-twin left rail, and Esc cl
   });
   view.role = "panel";
   view.overlayId = "ov-ss";
-  view.ctxKey = "judy|/home/u/cupc|/home/u/cupc";
+  view.ctx = { on: "judy", folder: "/home/u/cupc", spaceFolder: "/home/u/cupc", space: "s1", spaceName: "cupc" };
   view.view = "projects";
   view.projectKnown = true;
   view.loadedAt = 1;
@@ -436,8 +444,12 @@ test("Floating window chrome names its host, Settings-twin left rail, and Esc cl
   assert.ok(projCupc, "lists project directly in left navigation rail");
   assert.equal(typeof projCupc.rightClick, "function", "sidebar project row supports right-click context menu");
   const hostNode = nodes.find((n) => n.id === "skillshare-host");
-  assert.ok(hostNode, "header names its host");
-  assert.equal(label(hostNode), "judy", "header shows host only without skillshare CLI version");
+  const overviewNode = nodes.find((n) => n.id === "nav-overview");
+  const headerNode = nodes.find((n) => n.id === "skillshare-header");
+  assert.ok(hostNode, "host switcher exists");
+  assert.ok(flatten(overviewNode).some((n) => n.id === "skillshare-host"), "host switcher lives inside Overview card");
+  assert.equal(flatten(headerNode).some((n) => n.id === "skillshare-host"), false, "host label removed from top traffic-light bar");
+  assert.equal(label(hostNode).trim(), "judy", "host pill shows host only without skillshare CLI version");
   assert.ok(nodes.find((n) => n.id === "skillshare-refresh"), "header has refresh button");
   assert.ok(nodes.find((n) => n.id === "skillshare-close"), "header has close button");
 
@@ -577,7 +589,7 @@ test("Missing projects show Archive view instead of skill list, and clicking Det
     setShared: (k, v) => { if (k === "skillshare.request.v1" && v) requests.push(v); },
   });
   view.role = "panel";
-  view.ctxKey = "judy|/home/u/cupc|/home/u/cupc";
+  view.ctx = { on: "judy", folder: "/home/u/cupc", spaceFolder: "/home/u/cupc", space: "s1", spaceName: "cupc" };
   view.view = "projects";
   view.projectKnown = true;
   view.loadedAt = 1;
@@ -635,7 +647,7 @@ test("Status bar hides routine success notices and renders wrapped warn card wit
   assert.equal(view.renderStatus(colors), null, "does not render bottom banner for routine success");
 
   store.set("skillshare.notice.v1", { kind: "warn", text: "cupc@agents: kept local: atoms-skill, lammps-lookup, ppafm-skill, research-log", at: Date.now() });
-  view.forceSync = { op: "sync", on: "judy", project: null, scopes: ["global"], force: true };
+  view.hostState().forceSync = { op: "sync", on: "judy", project: null, scopes: ["global"], force: true };
   const bar = view.renderStatus(colors);
   assert.ok(bar, "renders inset card for warn notice");
   assert.match(label(bar), /atoms-skill, lammps-lookup, ppafm-skill, research-log/);
@@ -653,7 +665,7 @@ test("Status bar hides routine success notices and renders wrapped warn card wit
   view.hoveringNotice = false;
   view.noticeHoldUntil = 0;
   assert.ok(view.renderStatus(colors), "actionable Force sync warning persists until acted on or dismissed");
-  view.forceSync = null;
+  view.hostState().forceSync = null;
   assert.equal(view.renderStatus(colors), null, "plain expired notice disappears after hover ends");
 });
 
@@ -706,5 +718,156 @@ test("Skillshare recomputeDisplay derives from snapshot + pending/hostQueue and 
 
   view.queueLightOp(op);
   view.resetContextState();
-  assert.equal(view.hostQueue("judy").length, 1, "host-scoped opQueue survives workspace context switch");
+  assert.equal(view.hostState("judy").queue.length, 1, "host-scoped HostState queue survives workspace context switch");
+  view.hostState("judy").queue.length = 0;
+});
+
+test("Skillshare changing terminal cwd on same host preserves loaded Global and Projects state", async () => {
+  let cwd = "/home/u/cupc";
+  const { view } = await panel({}, {
+    spaces: () => [{ id: "s1", active: true, machine: "judy", folder: "/home/u/cupc" }],
+    focused: () => ({ space: "s1", cwd }),
+    agents: () => [],
+  });
+  view.role = "panel";
+  view.ctx = { on: "judy", folder: "/home/u/cupc", spaceFolder: "/home/u/cupc", space: "s1" };
+  view.loadedAt = 12345;
+  view.projectKnown = true;
+  view.nextRequest = () => null;
+  view.snapshotProjects = [{ name: "cupc", root: "/home/u/cupc", path: "/home/u/cupc", origin: "local", targets: ["agents"], skills: { include: [], exclude: [] }, groups: [] }];
+  view.projects = view.snapshotProjects;
+  view.selectedProject = "cupc";
+  const cx = { spawn: () => {}, notify: () => {} };
+  cwd = "/home/u/cupc/src";
+  view.render(cx);
+  assert.equal(view.loadedAt, 12345, "changing cwd on the same host does not wipe loaded snapshot");
+  assert.equal(view.selectedProject, "cupc", "changing cwd on the same host preserves selected project");
+});
+
+test("Skillshare host picker switches machines and remembers last host and view independent of terminal machine", async () => {
+  const store = new Map();
+  let activeMachine = "judy";
+  const herdrEnv = {
+    spaces: () => [{ id: "s1", active: true, machine: activeMachine, folder: "/home/u/cupc" }],
+    machines: () => [{ name: "judy", layout: "ready" }, { name: "workstation", layout: "ready" }, { name: "offline", layout: "unavailable" }],
+    agents: () => [],
+    shared: (k) => store.get(k),
+    setShared: (k, v) => store.set(k, v),
+  };
+  const cx = {
+    focus_handle: () => ({ focus() {} }),
+    timer: { every() {} },
+    spawn: () => {},
+    notify: () => {},
+    stop_propagation: () => {},
+  };
+  const { view } = await panel({ role: "panel", overlay: "ov-ss" }, herdrEnv);
+  view.init({ role: "panel", overlay: "ov-ss" }, cx);
+  view.nextRequest = () => null;
+  view.machinesAt = Date.now();
+
+  const tree1 = view.render(cx);
+  const hostBtn = flatten(tree1).find((n) => n.id === "skillshare-host");
+  assert.ok(hostBtn, "host switcher button renders inside Overview");
+  assert.equal(label(hostBtn).trim(), "judy", "initial host comes from active space when no saved state exists");
+  hostBtn.click({}, cx);
+  const tree2 = view.render(cx);
+  const menu = flatten(tree2).find((n) => n.id === "skillshare-host-menu");
+  assert.ok(menu, "clicking host switcher opens machine dropdown");
+  const menuText = label(menu);
+  assert.match(menuText, /Local/);
+  assert.match(menuText, /judy/);
+  assert.match(menuText, /workstation/);
+  assert.doesNotMatch(menuText, /offline/, "unavailable machines are excluded from host switcher");
+
+  const pickLocal = flatten(menu).find((n) => n.id === "skillshare-pick-host-0-local");
+  assert.ok(pickLocal, "Local entry exists in host dropdown");
+  pickLocal.click({}, cx);
+  assert.equal(view.selectedHost, null, "picking Local switches selectedHost to null");
+  assert.equal(view.hostMenuOpen, false, "picking a host closes dropdown");
+  view.navigateTo("projects", cx, { project: "scratch" });
+
+  activeMachine = "sccpu";
+  view.render(cx);
+  assert.equal(view.ctx.on, null, "switching terminal machine does not hijack Skillshare host");
+
+  const { view: reopened } = await panel({ role: "panel", overlay: "ov-ss2" }, herdrEnv);
+  reopened.init({ role: "panel", overlay: "ov-ss2" }, cx);
+  assert.equal(reopened.selectedHost, null, "reopening remembers last selected host even when terminal is on sccpu");
+  assert.equal(reopened.view, "projects", "reopening remembers last visited view");
+  assert.equal(reopened.savedProject, "scratch", "reopening remembers last selected project");
+});
+
+test("Skill updates stay non-blocking, show inline button progress without subtitle churn or bottom busy bar, and route plain errors to global notify", async () => {
+  const store = new Map();
+  const toasts = [];
+  const { view } = await panel({}, {
+    spaces: () => [{ id: "s1", active: true, machine: "judy", folder: "/home/u/cupc" }],
+    agents: () => [],
+    shared: (k) => store.get(k),
+    setShared: (k, v) => store.set(k, v),
+    notify: (n) => toasts.push(n),
+  });
+  const cx = {
+    focus_handle: () => ({ focus() {} }),
+    timer: { every() {} },
+    spawn: () => {},
+    notify: () => {},
+    stop_propagation: () => {},
+  };
+  view.init({ role: "panel", overlay: "ov-ss" }, cx);
+  view.ctx = { on: "judy", folder: "/home/u/cupc", spaceFolder: "/home/u/cupc", space: "s1" };
+  view.loadedAt = 1;
+  view.raw = {
+    global: {
+      targets: ["agents"],
+      list: [
+        { name: "deja-history", kind: "skill", relPath: "deja-history", source: "github.com/a/b" },
+        { name: "deja-search", kind: "skill", relPath: "deja-search", source: "github.com/a/b" },
+        { name: "skillshare", kind: "skill", relPath: "skillshare", source: "github.com/a/b" },
+      ],
+      diff: { targets: [] },
+      pending: [],
+      errors: {},
+    },
+  };
+  view.snapshotRaw = view.raw;
+  view.checks = {
+    global: {
+      check: {
+        skills: [
+          { name: "deja-history", status: "update_available" },
+          { name: "deja-search", status: "update_available" },
+          { name: "skillshare", status: "update_available" },
+        ],
+      },
+    },
+  };
+  view.rebuild();
+
+  const row1Before = view.row(colors, view.items[0], false, view.ctx);
+  const btn1 = flatten(row1Before).find((n) => n.id === "update-global:skills:deja-history");
+  assert.ok(btn1, "first skill has Update button");
+  btn1.click({}, cx);
+  assert.equal(view.renderStatus(colors), null, "skill update does not pop up bottom busy bar inside Skillshare window");
+
+  const row1Active = view.row(colors, view.items.find((i) => i.name === "deja-history"), false, view.ctx);
+  const row1Text = label(row1Active);
+  assert.match(label(flatten(row1Active).find((n) => n.id === "update-global:skills:deja-history")), /Updating…/, "progress shows inside the update button");
+  assert.doesNotMatch(row1Text, /updating…/, "subtitle under skill name is not replaced with updating…");
+
+  const row2Still = view.row(colors, view.items.find((i) => i.name === "deja-search"), false, view.ctx);
+  const btn2 = flatten(row2Still).find((n) => n.id === "update-global:skills:deja-search");
+  assert.ok(btn2 && typeof btn2.click === "function", "other skills keep clickable Update button while one is updating");
+  btn2.click({}, cx);
+
+  const row2Queued = view.row(colors, view.items.find((i) => i.name === "deja-search"), false, view.ctx);
+  assert.match(label(flatten(row2Queued).find((n) => n.id === "update-global:skills:deja-search")), /Queued/, "queued skill shows Queued right in its button");
+  assert.equal(view.hostState("judy").queue.length, 1, "second update queued cleanly on host without busy warning");
+  assert.equal(toasts.length, 0, "no spurious toast on queued update");
+
+  view.perform({ op: "sync", on: "judy", project: null, scopes: ["global"] }, cx);
+  assert.equal(toasts.length, 1, "busy non-queueable warning routes to Tendr root bottom-right notify()");
+  assert.equal(toasts[0].level, "warning");
+  view.hostState("judy").queue.length = 0;
 });
