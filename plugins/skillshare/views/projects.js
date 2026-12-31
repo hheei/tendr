@@ -104,7 +104,7 @@ export function createProjectMethods({ request }) {
     renderProjects(t, ctx, s = dualSurfaces(t), refreshNow = null) {
       if (!ctx) return v_flex().flex_1().p(24).child(note(t, "Open a space to see its projects."));
       if (!this._selectProjectSkills) this.initSelectors();
-      const busy = this.busyAt(ctx.on);
+      const busy = this.blockingBusyAt(ctx.on);
       const activeReq = this.activeOpAt(ctx.on);
       const g = this.raw?.global;
       const { list, summaries, detected, availableHarnesses } = this.projectData();
@@ -123,7 +123,7 @@ export function createProjectMethods({ request }) {
       if (selected.missing) return this.renderMissingProject(t, ctx, s, refreshNow, selected, sum, busy, activeReq);
       const listed = this._selectProjectSkills(selected, g, this.items, this.query, this.descriptions);
       const syncingThis = Boolean(busy) && activeReq?.op === "projectSync" && activeReq?.projectName === selected.name;
-      const syncOne = () => request({ op: "projectSync", on: ctx.on, projectName: selected.name, targets: sum.targetNames });
+      const syncOne = (cx) => this.enqueueOrRun({ op: "projectSync", on: ctx.on, projectName: selected.name, targets: sum.targetNames }, cx);
       const projectHarnesses = sortHarnesses([...availableHarnesses, ...(selected.targets ?? [])]);
       const toggleHarness = (h, cx) => {
         const currentProj = (this.projects ?? []).find((x) => x.name === selected.name) ?? selected;

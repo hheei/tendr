@@ -23,7 +23,7 @@ export function createGlobalMethods({ request }) {
       const progress = resourceProgress(gv.raw, "global");
       const waits = gv.items.filter(waitsForSync), due = waits.length || targetList(gv.raw, "global").scopes.length;
       const sync = () => request({ op: "sync", on: ctx.on, project: null, scopes: ["global"], plugins: waits.some((i) => i.kind === "plugins") });
-      const globalBusy = this.busyAt(ctx.on);
+      const globalBusy = this.blockingBusyAt(ctx.on);
       const globalReady = Object.keys(gv.raw).length > 0 && !progress.incomplete;
       const globalSyncPrimary = Boolean(due) && globalReady && !globalBusy;
       const openGlobalImport = () => this.openInstall(ctx, {

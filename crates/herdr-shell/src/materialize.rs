@@ -131,7 +131,7 @@ use gpui_base::{
     animation::{ease_in_cubic, ease_in_out_cubic, ease_out_cubic},
     h_flex,
     input::{Input, InputBase},
-    motion::{Spring, Transition, spring, transition},
+    motion::{MotionStatus, Spring, Transition, spring, transition_with_status},
     v_flex,
 };
 
@@ -3512,26 +3512,38 @@ fn sample_f32(
             duration,
             delay,
             easing,
-        } => transition(
-            (identity, channel),
-            target,
-            transition_policy(*duration, *delay, easing),
-            window,
-            cx,
-        ),
+        } => {
+            let sampled = transition_with_status(
+                (identity, channel),
+                target,
+                transition_policy(*duration, *delay, easing),
+                window,
+                cx,
+            );
+            if matches!(sampled.status, MotionStatus::Delayed | MotionStatus::Running) {
+                wake_view_after(Duration::from_millis(16), window, cx);
+            }
+            sampled.value
+        }
         MotionPolicy::Spring {
             response,
             damping,
             epsilon,
-        } => spring(
-            (identity, channel),
-            target,
-            Spring::new(*response)
-                .with_damping(*damping)
-                .with_epsilon(*epsilon),
-            window,
-            cx,
-        ),
+        } => {
+            let sampled = spring(
+                (identity, channel),
+                target,
+                Spring::new(*response)
+                    .with_damping(*damping)
+                    .with_epsilon(*epsilon),
+                window,
+                cx,
+            );
+            if (sampled - target).abs() > *epsilon as f32 {
+                wake_view_after(Duration::from_millis(16), window, cx);
+            }
+            sampled
+        }
     }
 }
 
@@ -3548,26 +3560,38 @@ fn sample_pixels(
             duration,
             delay,
             easing,
-        } => transition(
-            (identity, channel),
-            target,
-            transition_policy(*duration, *delay, easing),
-            window,
-            cx,
-        ),
+        } => {
+            let sampled = transition_with_status(
+                (identity, channel),
+                target,
+                transition_policy(*duration, *delay, easing),
+                window,
+                cx,
+            );
+            if matches!(sampled.status, MotionStatus::Delayed | MotionStatus::Running) {
+                wake_view_after(Duration::from_millis(16), window, cx);
+            }
+            sampled.value
+        }
         MotionPolicy::Spring {
             response,
             damping,
             epsilon,
-        } => spring(
-            (identity, channel),
-            target,
-            Spring::new(*response)
-                .with_damping(*damping)
-                .with_epsilon(*epsilon),
-            window,
-            cx,
-        ),
+        } => {
+            let sampled = spring(
+                (identity, channel),
+                target,
+                Spring::new(*response)
+                    .with_damping(*damping)
+                    .with_epsilon(*epsilon),
+                window,
+                cx,
+            );
+            if f32::from(sampled - target).abs() > *epsilon as f32 {
+                wake_view_after(Duration::from_millis(16), window, cx);
+            }
+            sampled
+        }
     }
 }
 

@@ -37,7 +37,7 @@ Upstream's `AGENTS.md` describes its own project; where the two differ, this fil
 | `src/window/native.rs`, `src/window.rs`, `src/window/movable.rs`, `src/window/titlebar.rs` | real secondary OS windows (`native: true` on `openOverlay` and Settings): `NativeView` hosts mods in independent `WindowKind::Normal` windows with macOS traffic lights and active-window popup routing |
 | `src/scene3d.rs`, `src/scene3d/`, `src/main.rs`, `mods.rs`, `window.rs`, `build.rs` | `Scene3D`: balls, rods and lines drawn by the GPU, for mods (see `docs/tendr/architecture.md`) |
 | `vendor/gpui-pre`, `gpui-pre-wgpu`, `gpui-pre-apple` (`custom_pass.rs`, lines marked TENDR) | `Window::paint_custom`, which only `src/scene3d/` uses: draws with GPUI's own device |
-| `crates/herdr-shell` (`Floats`, `replace_default_with`) | a mod can pass a `Float32Array` to a component |
+| `crates/herdr-shell` (`Floats`, `replace_default_with`, `apply_motion` wake) | a mod can pass a `Float32Array` to a component; active `.transition`/`.spring` wakes the cached `ScriptView` via `wake_view_after` so animations advance inside `ShellRoot` |
 | `plugins/` | the Tendr mod, one file or folder per feature; `build.rs` installs it as `mods/tendr` |
 | `defaults/layouts/tendr.json`, `themes/` | the layout a new home opens with, and the color themes |
 | `scripts/tendr-install` | installs a package for this person, with the version before kept and put back on failure |

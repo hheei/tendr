@@ -493,6 +493,14 @@ export default class Skillshare extends View {
 
   busyAt(on) { return channel.busyAt(on); }
 
+  blockingBusyAt(on) {
+    if (!this.busyAt(on)) return false;
+    const active = this.activeOpAt(on);
+    if (!active) return true;
+    const p = opPolicy(active.op);
+    return !(p.quietBusy || (p.light && !p.phase));
+  }
+
   activeOpAt(on) {
     return this.pending.find((r) => !r.ended && (r.on ?? null) === (on ?? null)) ?? null;
   }
@@ -783,7 +791,7 @@ export default class Skillshare extends View {
       : h_flex().id("skillshare-header").h(46).flex_none().px(14).gap(8).items_center()
         .child(div().flex_none().text_size(TEXT.body).font_semibold().text_color(t.foreground).child("Skills"));
 
-    const busy = ctx ? this.busyAt(ctx.on) && this.activeOpAt(ctx.on)?.op !== "update" : false;
+    const busy = ctx ? this.blockingBusyAt(ctx.on) : false;
     const progress = resourceProgress(this.raw, this.project ? this.scope : "global");
     const unconfirmed = Boolean(this.error || progress.errors.length || progress.incomplete);
     const overviewSub = busy ? "Syncing…" : waitingTargets > 0 ? `${plural(waitingTargets, "target")} to sync` : unconfirmed ? "Unconfirmed" : this.loadedAt ? "In sync" : "Checking…";
