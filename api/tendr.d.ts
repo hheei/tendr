@@ -5,5 +5,6 @@ declare module "herdr" {
     native?: boolean;
     title?: string;
     traffic_light_y?: number;
+    confirm_close?: boolean;
   }
 }

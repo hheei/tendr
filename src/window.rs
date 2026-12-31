@@ -618,6 +618,7 @@ pub struct AppWindow {
     tab_shown: bool,
     pane_history: Vec<String>,
     window_active: bool,
+    native_active: bool,
     /// The system's appearance; a layout with a light and a dark theme follows it.
     system_dark: bool,
     /// The OS tells us when files change (`files.rs`); else the disk is polled.
@@ -744,6 +745,7 @@ impl AppWindow {
             tab_shown: true,
             pane_history: Vec::new(),
             window_active: true,
+            native_active: false,
             system_dark: is_dark(window.appearance()),
             file_events,
             polls: 0,
@@ -4558,6 +4560,9 @@ impl AppWindow {
             });
             return;
         }
+        if kind == OverlayKind::Toast && self.open_native_toast(id.clone(), spec.clone(), cx) {
+            return;
+        }
         let key = spec.get("key").and_then(Value::as_str).filter(|k| !k.is_empty() && kind == OverlayKind::Window).map(str::to_owned);
         // One window per name: opening it again replaces it, in its place.
         let mut place = key.as_deref().and_then(movable::place_of);
@@ -4912,13 +4917,19 @@ impl AppWindow {
         for id in expired {
             self.close_overlay(&id, window, cx);
         }
+        self.expire_native_toasts(now, cx);
         let active = window.is_window_active();
-        if active != self.window_active {
+        let native_active = self.any_native_active(cx);
+        if active != self.window_active || native_active != self.native_active {
+            let main_changed = active != self.window_active;
             self.window_active = active;
-            if active {
-                self.sync(window, cx);
-            } else {
-                self.looked.clear();
+            self.native_active = native_active;
+            if main_changed {
+                if active {
+                    self.sync(window, cx);
+                } else {
+                    self.looked.clear();
+                }
             }
             // Tell mods now: render publishes window() too, but a mod it refreshes
             // waits for another frame, which an idle window that just lost focus

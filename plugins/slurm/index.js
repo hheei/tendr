@@ -321,6 +321,7 @@ export function initSlurm(view, cx) {
   view.partSort = saved?.partSort?.key ? saved.partSort : { key: "nodes", dir: "desc" };
   view.modSort = saved?.modSort?.key ? saved.modSort : { key: "module", dir: "asc" };
   view.query = "";
+  view.filterFocused = false;
   view.addMenuOpen = false;
   view.overAddBtn = false;
   view.candidateHosts = /** @type {(string | null)[] | null} */ (null);
@@ -334,6 +335,8 @@ export function initSlurm(view, cx) {
     view.modulesLimit = MODULES_PAGE_STEP;
     context.notify();
   });
+  view.filterInput.on("focus", (_e, context) => { view.filterFocused = true; context.notify(); });
+  view.filterInput.on("blur", (_e, context) => { view.filterFocused = false; context.notify(); });
 
   view.addHostInput = InputState.new({ placeholder: "Host alias…" });
   view.addHostInput.on("change", (_e, context) => {
@@ -1002,7 +1005,7 @@ export function renderSlurm(view, cx) {
         if (view.addMenuOpen) { view.addMenuOpen = false; view.handle.focus(); context.notify(); }
         else if (view.query) { view.query = ""; view.filterInput.set_value(""); context.notify(); }
         else closeWindow();
-      } else if (e.key === "r" && !view.addMenuOpen && !e.modifiers?.platform && !e.modifiers?.control) {
+      } else if (e.key === "r" && !view.addMenuOpen && !view.filterFocused && !e.modifiers?.platform && !e.modifiers?.control) {
         context.stop_propagation();
         onRefresh(context);
       }

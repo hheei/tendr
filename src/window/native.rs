@@ -26,6 +26,19 @@ pub(super) struct NativeWin {
     pub(super) slot: String,
     pub(super) handle: WindowHandle<NativeView>,
     pub(super) popups: Vec<String>,
+    pub(super) toasts: Vec<(String, Instant)>,
+}
+
+struct NativeToast {
+    id: String,
+    slot: String,
+    width: f32,
+    height: f32,
+    fit: bool,
+    bare: bool,
+    mod_name: String,
+    root: Option<Entity<ShellRoot>>,
+    error: Option<String>,
 }
 
 struct NativePopup {
@@ -53,13 +66,34 @@ pub(super) struct NativeView {
     root: Option<Entity<ShellRoot>>,
     error: Option<String>,
     popups: Vec<NativePopup>,
+    toasts: Vec<NativeToast>,
     drag_from: Option<Point<Pixels>>,
     pointer: Point<Pixels>,
+    confirm_close: bool,
     closed: bool,
+    _activation: Subscription,
 }
 
 impl NativeView {
-    fn new(id: String, key: Option<String>, slot: String, mod_name: String, owner: WeakEntity<AppWindow>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        id: String,
+        key: Option<String>,
+        slot: String,
+        mod_name: String,
+        confirm_close: bool,
+        owner: WeakEntity<AppWindow>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let act_owner = owner.clone();
+        let activation = cx.observe_window_activation(window, move |_, _, cx| {
+            let act_owner = act_owner.clone();
+            gpui::App::defer(&mut **cx, move |cx| {
+                if let Some(owner) = act_owner.upgrade() {
+                    owner.update(cx, |app, app_cx| app.sync_native_active(app_cx));
+                }
+            });
+        });
         let view = Self {
             id,
             key,
@@ -70,16 +104,35 @@ impl NativeView {
             root: None,
             error: None,
             popups: Vec::new(),
+            toasts: Vec::new(),
             drag_from: None,
             pointer: Point::default(),
+            confirm_close,
             closed: false,
+            _activation: activation,
         };
         let entity = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
+            if entity.update(cx, |this, cx| this.try_confirm_close(cx)).unwrap_or(false) {
+                return false;
+            }
             let _ = entity.update(cx, |this, cx| this.cleanup(window, cx));
             true
         });
         view
+    }
+
+    fn try_confirm_close(&self, cx: &mut Context<Self>) -> bool {
+        if !self.confirm_close || self.closed || self.root.is_none() {
+            return false;
+        }
+        let Some(owner) = self.owner.upgrade() else { return false };
+        let copy_id = owner.read(cx).copies.get(&self.slot).map(|c| c.id).filter(|id| *id != 0);
+        if let Some(copy_id) = copy_id {
+            mods::send_command_to(copy_id, "close");
+            return true;
+        }
+        false
     }
 
     fn attach(&mut self, root: Option<Entity<ShellRoot>>, error: Option<String>, cx: &mut Context<Self>) {
@@ -106,10 +159,13 @@ impl NativeView {
         }
         self.closed = true;
         self.save_place(window);
-        let mut slots = Vec::with_capacity(1 + self.popups.len());
+        let mut slots = Vec::with_capacity(1 + self.popups.len() + self.toasts.len());
         slots.push(self.slot.clone());
         for popup in self.popups.drain(..) {
             slots.push(popup.slot);
+        }
+        for toast in self.toasts.drain(..) {
+            slots.push(toast.slot);
         }
         self.root = None;
         if let Some(owner) = self.owner.upgrade() {
@@ -127,11 +183,15 @@ impl NativeView {
         self.save_place(window);
         self.root = None;
         self.popups.clear();
+        self.toasts.clear();
         close_copies(copies, runtime, window, cx);
         window.remove_window();
     }
 
     fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.try_confirm_close(cx) {
+            return;
+        }
         self.cleanup(window, cx);
         window.remove_window();
     }
@@ -139,6 +199,13 @@ impl NativeView {
     fn remove_popup(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(idx) = self.popups.iter().position(|p| p.id == id) else { return false };
         self.popups.remove(idx);
+        cx.notify();
+        true
+    }
+
+    fn remove_toast(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(idx) = self.toasts.iter().position(|t| t.id == id) else { return false };
+        self.toasts.remove(idx);
         cx.notify();
         true
     }
@@ -266,6 +333,59 @@ impl NativeView {
             .collect()
     }
 
+    fn render_toasts(&self, viewport: Size<Pixels>) -> Option<AnyElement> {
+        if self.toasts.is_empty() {
+            return None;
+        }
+        let inset = settings::z(16.0);
+        let gap = settings::z(8.0);
+        let span = |v: f32, full: Pixels| if v <= 1.0 { full * v } else { settings::z(v) };
+        let cards: Vec<AnyElement> = self
+            .toasts
+            .iter()
+            .map(|toast| {
+                let (w, h) = (span(toast.width, viewport.width), span(toast.height, viewport.height));
+                let content = match (&toast.root, &toast.error) {
+                    (Some(root), _) => div()
+                        .size_full()
+                        .key_context(key_context("Mod", "mod", &toast.mod_name))
+                        .h_auto()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(root.clone())
+                        .into_any_element(),
+                    (None, Some(err)) => div().p_2().text_xs().text_color(c("blocked")).child(err.clone()).into_any_element(),
+                    (None, None) => div().into_any_element(),
+                };
+                div()
+                    .id(SharedString::from(format!("native-toast-{}", toast.id)))
+                    .w(w)
+                    .map(|d| if toast.fit { d.min_h(settings::z(72.0).min(h)).max_h(h).overflow_y_scroll() } else { d.h(h).flex_none().flex() })
+                    .max_w((viewport.width - inset * 2.0).max(px(1.0)))
+                    .when(!toast.bare, |d| crate::brand::popup(d, false))
+                    .overflow_hidden()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(content)
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            div()
+                .absolute()
+                .right(inset)
+                .bottom(inset)
+                .max_h((viewport.height - inset * 2.0).max(px(0.0)))
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(gap)
+                .children(cards)
+                .into_any_element(),
+        )
+    }
+
     #[cfg(not(any(target_os = "macos", windows)))]
     fn resize_grips(window: &Window) -> Vec<AnyElement> {
         let Decorations::Client { tiling } = window.window_decorations() else { return Vec::new() };
@@ -317,8 +437,10 @@ impl NativeView {
 
 impl Render for NativeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
         let content = self.render_content();
-        let popups = self.render_popups(window.viewport_size(), cx);
+        let popups = self.render_popups(viewport, cx);
+        let toasts = self.render_toasts(viewport);
         #[cfg(not(any(target_os = "macos", windows)))]
         let grips = Self::resize_grips(window);
         #[cfg(any(target_os = "macos", windows))]
@@ -380,6 +502,7 @@ impl Render for NativeView {
                 this.drag_from = None;
             }))
             .child(content)
+            .children(toasts)
             .children(popups)
             .children(grips)
     }
@@ -428,9 +551,25 @@ impl AppWindow {
             || self.native_windows.values().any(|w| w.key.as_deref() == Some(id_or_key))
     }
 
+    pub(super) fn any_native_active(&self, cx: &mut Context<Self>) -> bool {
+        self.native_windows.values().any(|w| {
+            w.handle.update(cx, |_, win, _| win.is_window_active()).ok() == Some(true)
+        })
+    }
+
+    pub(super) fn sync_native_active(&mut self, cx: &mut Context<Self>) {
+        let active = self.any_native_active(cx);
+        if active != self.native_active {
+            self.native_active = active;
+            cx.notify();
+        }
+    }
+
     pub(super) fn native_owns_slot(&self, slot: &str) -> bool {
         self.native_windows.values().any(|w| {
-            w.slot == slot || w.popups.iter().any(|p| format!("overlay:{p}") == slot)
+            w.slot == slot
+                || w.popups.iter().any(|p| format!("overlay:{p}") == slot)
+                || w.toasts.iter().any(|(t, _)| format!("overlay:{t}") == slot)
         })
     }
 
@@ -445,6 +584,12 @@ impl AppWindow {
                     mods_out.push((slot, c.inst.clone()));
                 }
             }
+            for (t, _) in &w.toasts {
+                let slot = format!("overlay:{t}");
+                if let Some(c) = self.copies.get(&slot) {
+                    mods_out.push((slot, c.inst.clone()));
+                }
+            }
         }
     }
 
@@ -455,6 +600,12 @@ impl AppWindow {
             }
             for p in &w.popups {
                 let slot = format!("overlay:{p}");
+                if let Some(c) = self.copies.get(&slot) {
+                    out.insert(slot, c.inst.clone());
+                }
+            }
+            for (t, _) in &w.toasts {
+                let slot = format!("overlay:{t}");
                 if let Some(c) = self.copies.get(&slot) {
                     out.insert(slot, c.inst.clone());
                 }
@@ -527,10 +678,11 @@ impl AppWindow {
         };
 
         let slot = format!("overlay:{id}");
+        let confirm_close = spec.get("confirm_close").and_then(Value::as_bool) == Some(true);
         let owner = cx.weak_entity();
         let (id_view, key_view, slot_view, name_view) = (id.clone(), key.clone(), slot.clone(), name.clone());
         let handle = match cx.open_window(options, move |child_win, child_cx| {
-            child_cx.new(|cx| NativeView::new(id_view, key_view, slot_view, name_view, owner, child_win, cx))
+            child_cx.new(|cx| NativeView::new(id_view, key_view, slot_view, name_view, confirm_close, owner, child_win, cx))
         }) {
             Ok(handle) => handle,
             Err(e) => {
@@ -545,6 +697,7 @@ impl AppWindow {
             slot: slot.clone(),
             handle,
             popups: Vec::new(),
+            toasts: Vec::new(),
         });
 
         let owner = cx.weak_entity();
@@ -656,6 +809,98 @@ impl AppWindow {
         true
     }
 
+    pub(super) fn open_native_toast(&mut self, id: String, spec: Value, cx: &mut Context<Self>) -> bool {
+        let mut active: Option<(String, WindowHandle<NativeView>)> = None;
+        for win in self.native_windows.values() {
+            if win.handle.update(cx, |_, child_win, _| child_win.is_window_active()).ok() == Some(true) {
+                active = Some((win.id.clone(), win.handle));
+                break;
+            }
+        }
+        let Some((win_id, handle)) = active else {
+            return false;
+        };
+
+        let name = self.toast_mod().to_owned();
+        let mut props = spec.get("notification").cloned().unwrap_or(Value::Null);
+        if !props.is_object() {
+            props = json!({});
+        }
+        props["overlay"] = json!(id);
+        let bundled_toast = name == "toast";
+        let fit = bundled_toast && spec.get("height").and_then(Value::as_f64).is_none();
+        if bundled_toast {
+            props["fitHeight"] = json!(fit);
+        }
+        let height = if fit { 0.85 } else { spec.get("height").and_then(Value::as_f64).map_or(72.0, |v| v as f32) };
+        let bare = spec.get("frame").and_then(Value::as_str) == Some("none");
+        let timeout = props.get("timeout").and_then(Value::as_f64).unwrap_or(match props.get("level").and_then(Value::as_str) {
+            Some("error" | "warning") => 8000.0,
+            _ => 5000.0,
+        });
+        let expires = Instant::now() + Duration::from_millis(timeout as u64);
+        let slot = format!("overlay:{id}");
+
+        if let Some(win) = self.native_windows.get_mut(&win_id) {
+            win.toasts.push((id.clone(), expires));
+        }
+
+        let owner = cx.weak_entity();
+        let inst = Instance { name: name.clone(), props };
+        gpui::App::defer(&mut **cx, move |cx| {
+            let _ = handle.update(cx, |view, child_win, child_cx| {
+                if view.closed {
+                    return;
+                }
+                let loaded = owner.upgrade().and_then(|owner| {
+                    owner.update(child_cx, |app, app_cx| {
+                        let alive = app.native_windows.get(&win_id).is_some_and(|w| w.toasts.iter().any(|(t, _)| t == &id));
+                        if !alive {
+                            return None;
+                        }
+                        let copy = app.load(inst, child_win, app_cx);
+                        if fit
+                            && let Some(root) = &copy.root
+                        {
+                            root.update(app_cx, |r, cx| r.set_fit_content(true, cx));
+                        }
+                        let res = (copy.root.clone(), copy.error.clone());
+                        app.copies.insert(slot.clone(), copy);
+                        app.publish_shown_copies();
+                        app_cx.notify();
+                        Some(res)
+                    })
+                });
+                if let Some((root, error)) = loaded {
+                    view.toasts.push(NativeToast {
+                        id,
+                        slot,
+                        width: 340.0,
+                        height,
+                        fit,
+                        bare,
+                        mod_name: name,
+                        root,
+                        error,
+                    });
+                    child_cx.notify();
+                }
+            });
+        });
+        true
+    }
+
+    pub(super) fn expire_native_toasts(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let expired: Vec<String> = self
+            .native_windows
+            .values()
+            .flat_map(|w| w.toasts.iter().filter(|(_, exp)| *exp <= now).map(|(id, _)| id.clone()))
+            .collect();
+        for id in expired {
+            self.close_native(&id, cx);
+        }
+    }
+
     pub(super) fn close_native(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if let Some(win) = self.native_windows.remove(id) {
             let mut copies = Vec::new();
@@ -667,6 +912,12 @@ impl AppWindow {
                     copies.push(copy);
                 }
             }
+            for (toast_id, _) in &win.toasts {
+                if let Some(copy) = self.copies.remove(&format!("overlay:{toast_id}")) {
+                    copies.push(copy);
+                }
+            }
+            self.native_active = self.any_native_active(cx);
             self.publish_shown_copies();
             cx.notify();
             let runtime = self.runtime.clone();
@@ -678,12 +929,12 @@ impl AppWindow {
             });
             return true;
         }
-        let parent = self.native_windows.values_mut().find_map(|w| {
+        let parent_popup = self.native_windows.values_mut().find_map(|w| {
             let idx = w.popups.iter().position(|p| p == id)?;
             w.popups.remove(idx);
             Some(w.handle)
         });
-        if let Some(handle) = parent {
+        if let Some(handle) = parent_popup {
             let copy = self.copies.remove(&format!("overlay:{id}"));
             self.publish_shown_copies();
             cx.notify();
@@ -692,6 +943,25 @@ impl AppWindow {
             gpui::App::defer(&mut **cx, move |cx| {
                 let _ = handle.update(cx, |view, child_win, child_cx| {
                     view.remove_popup(&popup_id, child_cx);
+                    close_copies(copy.into_iter().collect(), runtime, child_win, child_cx);
+                });
+            });
+            return true;
+        }
+        let parent_toast = self.native_windows.values_mut().find_map(|w| {
+            let idx = w.toasts.iter().position(|(t, _)| t == id)?;
+            w.toasts.remove(idx);
+            Some(w.handle)
+        });
+        if let Some(handle) = parent_toast {
+            let copy = self.copies.remove(&format!("overlay:{id}"));
+            self.publish_shown_copies();
+            cx.notify();
+            let runtime = self.runtime.clone();
+            let toast_id = id.to_owned();
+            gpui::App::defer(&mut **cx, move |cx| {
+                let _ = handle.update(cx, |view, child_win, child_cx| {
+                    view.remove_toast(&toast_id, child_cx);
                     close_copies(copy.into_iter().collect(), runtime, child_win, child_cx);
                 });
             });
@@ -709,6 +979,7 @@ impl AppWindow {
 
     fn detach_native(&mut self, id: &str, slots: &[String], cx: &mut Context<Self>) -> (Vec<Copy>, Option<Rc<ShellRuntime>>) {
         self.native_windows.remove(id);
+        self.native_active = self.any_native_active(cx);
         let copies = slots.iter().filter_map(|s| self.copies.remove(s)).collect();
         self.publish_shown_copies();
         cx.notify();
@@ -745,7 +1016,10 @@ impl AppWindow {
         let mut plan: Vec<(WindowHandle<NativeView>, Vec<(String, Entity<ShellRoot>)>)> = Vec::new();
         for win in self.native_windows.values() {
             let mut items = Vec::new();
-            for slot in std::iter::once(win.slot.clone()).chain(win.popups.iter().map(|p| format!("overlay:{p}"))) {
+            for slot in std::iter::once(win.slot.clone())
+                .chain(win.popups.iter().map(|p| format!("overlay:{p}")))
+                .chain(win.toasts.iter().map(|(t, _)| format!("overlay:{t}")))
+            {
                 if let Some(copy) = self.copies.get(&slot)
                     && edited.contains(&copy.inst.name)
                     && loaded.contains(&copy.id)
@@ -776,6 +1050,8 @@ impl AppWindow {
                             view.error = error.clone();
                         } else if let Some(p) = view.popups.iter_mut().find(|p| p.slot == slot) {
                             p.error = error.clone();
+                        } else if let Some(t) = view.toasts.iter_mut().find(|t| t.slot == slot) {
+                            t.error = error.clone();
                         }
                         if let Some(owner) = owner.upgrade() {
                             owner.update(child_cx, |app, _| {
@@ -796,6 +1072,7 @@ impl AppWindow {
 mod tests {
     use super::AppWindow;
     use serde_json::json;
+    use std::time::{Duration, Instant};
 
     fn run_isolated(name: &str) {
         let home = crate::test_tmp().join(format!("herdr-native-test-{name}-{}", std::process::id()));
@@ -901,15 +1178,26 @@ export default class NativeTest extends View {
             assert!(!app.copies.contains_key("overlay:win-2"));
         });
 
-        // 3. Activate native window and verify a popup routes into NativeView, not main overlays.
-        cx.update(|_, cx| {
+        // 3. Activate native window and verify native_active + popup + toast routing.
+        cx.update(|window, cx| {
             let _ = handle.update(cx, |_, w, _| w.activate_window());
+            view.update(cx, |this, cx| {
+                this.sync_native_active(cx);
+                assert!(this.native_active, "native_active tracks active native window");
+                assert_eq!(this.window_json(window)["active"], json!(true), "window().active stays true while native window is focused");
+            });
         });
         cx.update(|window, cx| {
             view.update(cx, |this, cx| {
                 this.open_overlay(
                     "pop-1".into(),
                     json!({ "mod": "nativetest", "kind": "popup", "width": 180, "height": 80, "at": { "x": 40, "y": 40 }, "props": { "tag": "menu" } }),
+                    window,
+                    cx,
+                );
+                this.open_overlay(
+                    "toast-1".into(),
+                    json!({ "kind": "toast", "notification": { "title": "Copied", "body": "/tmp/a", "level": "info", "timeout": 1000 } }),
                     window,
                     cx,
                 );
@@ -921,17 +1209,25 @@ export default class NativeTest extends View {
             assert!(!app.overlays.iter().any(|o| o.id == "pop-1"), "popup routed to active native window");
             assert!(app.native_windows.get("win-1").unwrap().popups.contains(&"pop-1".to_owned()));
             assert!(app.copies.contains_key("overlay:pop-1"));
+            assert!(!app.overlays.iter().any(|o| o.id == "toast-1"), "toast routed to active native window");
+            assert!(app.native_windows.get("win-1").unwrap().toasts.iter().any(|(id, _)| id == "toast-1"));
+            assert!(app.copies.contains_key("overlay:toast-1"));
         });
 
-        // 4. Close the popup cleanly.
+        // 4. Close the popup and expire the toast cleanly.
         cx.update(|window, cx| {
-            view.update(cx, |this, cx| this.close_overlay("pop-1", window, cx));
+            view.update(cx, |this, cx| {
+                this.close_overlay("pop-1", window, cx);
+                this.expire_native_toasts(Instant::now() + Duration::from_secs(10), cx);
+            });
         });
         cx.run_until_parked();
         cx.update(|_, cx| {
             let app = view.read(cx);
             assert!(app.native_windows.get("win-1").unwrap().popups.is_empty());
             assert!(!app.copies.contains_key("overlay:pop-1"));
+            assert!(app.native_windows.get("win-1").unwrap().toasts.is_empty());
+            assert!(!app.copies.contains_key("overlay:toast-1"));
         });
 
         // 5. Close the native window and verify cleanup + JS close() hook ran.
@@ -946,5 +1242,33 @@ export default class NativeTest extends View {
         });
         let closed = crate::mods::shared("closed").unwrap_or(json!([]));
         assert!(closed.as_array().unwrap().iter().any(|v| v == "win-1"), "mod close() hook ran on native window close: {closed}");
+
+        // 6. confirm_close: true delegates close request to mod instead of closing immediately.
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.open_overlay(
+                    "guarded-1".into(),
+                    json!({ "mod": "nativetest", "kind": "window", "native": true, "confirm_close": true, "key": "tendr-guard", "title": "Preview", "width": 720, "height": 500 }),
+                    window,
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+        let guarded = cx.update(|_, cx| view.read(cx).native_windows.get("guarded-1").unwrap().handle);
+        cx.update(|_, cx| {
+            let _ = guarded.update(cx, |v, w, cx| v.request_close(w, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(view.read(cx).is_native_open("tendr-guard"), "confirm_close keeps window open until mod calls closeOverlay");
+        });
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| this.close_overlay("guarded-1", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(view.read(cx).native_windows.is_empty());
+        });
     }
 }

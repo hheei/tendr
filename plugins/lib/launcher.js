@@ -171,6 +171,7 @@ function openPreviewOverlay({ host, path, name }) {
     mod: "tendr",
     kind: "window",
     native: true,
+    confirm_close: true,
     key: `tendr-preview:${host ?? "local"}:${path}`,
     title: fileName || "Preview",
     traffic_light_y: 12,

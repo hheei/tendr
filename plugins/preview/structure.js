@@ -1,7 +1,7 @@
 // @ts-check
 import { div, svg } from "gpui-kit";
 import { Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, theme } from "herdr";
+import { closeOverlay, settings, theme } from "herdr";
 import { Scene3D, Scene3DState } from "gpui-component";
 import { readTextHead } from "../lib/hosts.js";
 import { loadLazyModule } from "../lib/lazy.js";
@@ -138,7 +138,7 @@ export const structurePreviewer = {
           if (choosing) { choosing = false; cx.notify(); }
         };
         return div().id("structure-scene").relative().size_full().rounded_b(RADIUS.window - 1).bg(plain("popover", "#ffffff")).min_h(0).overflow_hidden()
-          .on_size_change((next, cx) => { width = next.width; cx.notify(); })
+          .on_size_change((next, cx) => { width = next.width / (Number(settings()?.zoom) || 1); cx.notify(); })
           .on_mouse_down("left", close).on_mouse_down("right", close).on_mouse_down("middle", close)
           .child(new Scene3D(scene).size_full().on_leave_view((cx) => cx.notify()))
           .child(div().absolute().right(14).top(12).text_size(TEXT.small).text_color(t.dim).child(`${steps.get(step)?.elems.length} atoms`))

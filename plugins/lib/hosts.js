@@ -52,7 +52,7 @@ function isHerdrMachine(host) {
   return Boolean(host) && machines().some((m) => m.name === host && m.layout !== "unavailable");
 }
 
-const REPORT = 's=$1; t=$2; shift 2; sh -c "$s" "$t" "$@"; echo "@exit $?" >&2';
+const REPORT = 'unset CDPATH; s=$1; t=$2; shift 2; sh -c "$s" "$t" "$@"; echo "@exit $?" >&2';
 
 const remoteCommand = (script, tag, args) => `sh -c ${[REPORT, tag, script, tag, ...args].map(shQuote).join(" ")}`;
 
@@ -64,7 +64,7 @@ function remoteResult(host, r) {
 
 export async function runHostShell(host, script, tag, args = [], { timeout = undefined } = {}) {
   if (!host || isHerdrMachine(host)) {
-    return exec("sh", ["-c", script, tag, ...args], { on: host ?? null, timeout });
+    return exec("sh", ["-c", `unset CDPATH; ${script}`, tag, ...args], { on: host ?? null, timeout });
   }
   return remoteResult(host, await exec("ssh", [...SSH_MUX_ARGS, "--", host, remoteCommand(script, tag, args)], { timeout }));
 }

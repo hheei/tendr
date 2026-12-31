@@ -1,4 +1,5 @@
 // @ts-check
+import { settings } from "herdr";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { TEXT, floating, iconButton } from "../lib/ui.js";
@@ -136,12 +137,13 @@ export function syncMinimapViewport(st, visibleSections, cx) {
  * @param {any} cx
  */
 export function handleFeedScrollWheel(st, visibleSections, event, cx) {
+  const zoom = Number(settings()?.zoom) || 1;
   const dy = typeof event?.delta?.y === "number"
-    ? event.delta.y
+    ? event.delta.y / zoom
     : (typeof event?.delta_lines?.y === "number" ? event.delta_lines.y * 20 : 0);
   const topPad = 14;
   if (typeof event?.bounds?.height === "number" && event.bounds.height > 0) {
-    st.feedContentH = event.bounds.height;
+    st.feedContentH = event.bounds.height / zoom;
   }
 
   let totalH = topPad * 2;
@@ -154,10 +156,11 @@ export function handleFeedScrollWheel(st, visibleSections, event, cx) {
 
   let baseScrollY = st.feedScrollY;
   if (typeof event?.bounds?.y === "number") {
+    const boundsY = event.bounds.y / zoom;
     if (st.feedColZeroY == null) {
-      st.feedColZeroY = event.bounds.y + st.feedScrollY;
+      st.feedColZeroY = boundsY + st.feedScrollY;
     }
-    baseScrollY = Math.max(0, st.feedColZeroY - event.bounds.y);
+    baseScrollY = Math.max(0, st.feedColZeroY - boundsY);
   }
 
   const nextY = Math.max(0, Math.min(maxScroll, baseScrollY - dy));

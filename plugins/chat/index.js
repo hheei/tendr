@@ -1,7 +1,7 @@
 // @ts-check
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState } from "gpui-base";
-import { panes, shared, theme, notify } from "herdr";
+import { panes, settings, shared, theme, notify } from "herdr";
 import { getChatConfig, loadChatConfig } from "./config.js";
 import { getAgentCapabilities, stripMachinePrefix } from "./backend.js";
 import {
@@ -631,8 +631,9 @@ export function renderChat(view, cx) {
             .pr(44)
             .py(14)
             .on_size_change((size, ctxCx) => {
-              if (typeof size?.height === "number" && Math.abs(size.height - st.feedViewportH) >= 1) {
-                st.feedViewportH = size.height;
+              const h = typeof size?.height === "number" ? size.height / (Number(settings()?.zoom) || 1) : NaN;
+              if (Number.isFinite(h) && Math.abs(h - st.feedViewportH) >= 1) {
+                st.feedViewportH = h;
                 syncMinimapViewport(st, visibleSections, ctxCx);
               }
             })
@@ -643,8 +644,9 @@ export function renderChat(view, cx) {
                 .max_w(cfg.readingMaxWidth)
                 .gap(10)
                 .on_size_change((size, ctxCx) => {
-                  if (typeof size?.height === "number" && Math.abs(size.height - st.feedContentH) >= 1) {
-                    st.feedContentH = size.height;
+                  const h = typeof size?.height === "number" ? size.height / (Number(settings()?.zoom) || 1) : NaN;
+                  if (Number.isFinite(h) && Math.abs(h - st.feedContentH) >= 1) {
+                    st.feedContentH = h;
                     syncMinimapViewport(st, visibleSections, ctxCx);
                   }
                 })
@@ -691,9 +693,10 @@ export function renderChat(view, cx) {
                   .w_full()
                   .gap(10)
                   .on_size_change((size, ctxCx) => {
+                    const h = typeof size?.height === "number" ? size.height / (Number(settings()?.zoom) || 1) : NaN;
                     const prev = st.turnHeights.get(section.id);
-                    if (typeof size?.height === "number" && (prev == null || Math.abs(size.height - prev) >= 1)) {
-                      st.turnHeights.set(section.id, size.height);
+                    if (Number.isFinite(h) && (prev == null || Math.abs(h - prev) >= 1)) {
+                      st.turnHeights.set(section.id, h);
                       syncMinimapViewport(st, visibleSections, ctxCx);
                     }
                   })

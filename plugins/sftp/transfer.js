@@ -50,7 +50,7 @@ const RX_REST = 'cd -- "$1" && cat >>"$2" && chmod "$3" "$2" && TZ=UTC0 touch -t
 const DIR_TIMES = 'cd -- "$1" && TZ=UTC0 xargs -0 -n 2 touch -t';
 const WHO = 'uname -a; id -u; ls -di -- "$1"';
 
-const inner = (script, args) => `sh -c ${shQuote(script)} sh ${args.map((a) => shQuote(a)).join(" ")}`;
+const inner = (script, args) => `sh -c ${shQuote(`unset CDPATH; ${script}`)} sh ${args.map((a) => shQuote(a)).join(" ")}`;
 const onHost = (host, script, args) => host
   ? `ssh -o ControlPath=none ${SSH_MUX_ARGS.map(shQuote).join(" ")} -- ${shQuote(host)} ${shQuote(inner(script, args))}`
   : inner(script, args);

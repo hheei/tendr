@@ -1,7 +1,7 @@
 // @ts-check
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { closeOverlay, notify, openOverlay, props, theme, window } from "herdr";
+import { closeOverlay, nextCommand, notify, openOverlay, props, theme, window } from "herdr";
 import { hostLabel } from "../lib/hosts.js";
 import { openFileButton } from "../lib/launcher.js";
 import { TEXT, button, dot, tint, windowBar, windowFrame } from "../lib/ui.js";
@@ -13,6 +13,7 @@ export function openPreviewDialog(file) {
     mod: "tendr",
     kind: "window",
     native: true,
+    confirm_close: true,
     key: `tendr-preview:${file.host ?? "local"}:${file.path}`,
     title: file.name || "Preview",
     traffic_light_y: 12,
@@ -23,14 +24,24 @@ export function openPreviewDialog(file) {
 }
 
 export function initPreviewDialog(view, cx) {
-  const { host = null, path, name } = props();
+  const { host = null, path, name, overlay = null } = props();
+  view.overlayId = overlay;
+  view.closed = false;
   view.handle = cx.focus_handle();
   view.handle.focus();
   view.confirmClose = false;
   view.preview = openPreview({ host, path, name }, { editable: true, fontSize: 12 }, cx);
+  cx.spawn(async (c) => {
+    for (;;) {
+      const cmd = await nextCommand();
+      if (view.closed) return;
+      if (cmd === "close") requestClose(view, view.overlayId ?? props()?.overlay, c);
+    }
+  });
 }
 
 export function closePreviewDialog(view) {
+  view.closed = true;
   closePreview(view.preview);
 }
 

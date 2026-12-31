@@ -1,7 +1,7 @@
 // @ts-check
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { openOverlay, settings } from "herdr";
+import { openOverlay, props, settings, window } from "herdr";
 import { RADIUS, TEXT, dot, row, stop, tag, toggle, windowBar, windowFrame } from "../lib/ui.js";
 
 export const TALL = 46;
@@ -54,9 +54,18 @@ export const mapLane = (t, last, bg, ln, rest) => h_flex().h(32).pl(MAP_INSET).g
     .child(ln))
   .children(rest.filter(Boolean));
 
-export const openDialog = (spec) => openOverlay({ mod: "tendr", kind: "dialog", ...spec, props: { view: "skillshare-dialog", ...(spec.props ?? {}) } });
+export const openDialog = (spec) => openOverlay({
+  mod: "tendr",
+  kind: "window",
+  native: true,
+  title: spec?.title ?? "Skills",
+  traffic_light_y: 12,
+  ...spec,
+  props: { view: "skillshare-dialog", ...(spec.props ?? {}) },
+});
 
 export function dialogFrame(t, id, handle, title, body, buttons, onClose, onEnter = null, o = {}) {
+  const isMacNative = Boolean(props()?.native && window()?.platform === "macos");
   return windowFrame(t, id).track_focus(handle)
     .on_key_down((e, cx) => {
       if (e.key === "escape") onClose();
@@ -65,11 +74,12 @@ export function dialogFrame(t, id, handle, title, body, buttons, onClose, onEnte
       cx.stop_propagation();
     })
     .child(windowBar(t, [
+      isMacNative ? div().w(60).h(12).flex_none() : null,
       o.mark, o.badge ? tag(t.muted, o.badge) : null,
       div().flex_none().max_w(320).truncate().font_semibold().child(title),
       div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(o.sub ?? ""),
       ...(o.tags ?? []),
-    ].filter(Boolean), [`${id}-x`, onClose]).border_b(1).border_color(t.border))
+    ].filter(Boolean), isMacNative ? null : [`${id}-x`, onClose]).border_b(1).border_color(t.border))
     .child(o.flush ? div().flex().flex_1().min_h(0).children(body.filter(Boolean)) : v_flex().flex_1().min_h(0).p(16).gap(12).children(body.filter(Boolean)))
     .child(h_flex().h(44).flex_none().px(8).gap(6).items_center().border_t(1).border_color(t.border)
       .children([...(o.lead ?? []), div().flex_1(), ...buttons].filter(Boolean)));

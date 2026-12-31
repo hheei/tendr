@@ -49,7 +49,7 @@ const hostKey = (on) => on ?? "";
 const HOST_STATES = new Map();
 const noticeTtl = (n) => (n.kind === "warn" || n.kind === "error" ? PROBLEM_MS : NOTICE_MS);
 const expired = (n) => Date.now() - n.at > noticeTtl(n);
-const PATHS = 'PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH';
+const PATHS = 'unset CDPATH; PATH="$HOME/.local/bin:$HOME/go/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH';
 
 const shell = withShell((command, args, on) => exec(command, args, { on }));
 const runner = createRunner({

@@ -93,7 +93,7 @@ impl AppWindow {
             "buttons": buttons,
             "maximized": window.is_maximized(),
             "fullscreen": window.is_fullscreen(),
-            "active": self.window_active,
+            "active": self.window_active || self.native_active,
             "visible": window.is_visible(),
         })
     }
